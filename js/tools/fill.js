@@ -1,0 +1,230 @@
+/**
+ * Fill / Paint Bucket Tool
+ * ------------------------
+ * Stack-based scanline flood fill on raw ImageData.
+ * Handles anti-aliased edges with configurable color tolerance,
+ * and accounts for devicePixelRatio when accessing pixel data.
+ */
+window.Tools = window.Tools || {};
+
+window.Tools.Fill = (() => {
+  'use strict';
+
+  /** Color tolerance for matching anti-aliased edge pixels (0–255 per channel). */
+  const TOLERANCE = 32;
+
+  /**
+   * Convert a hex color string to an RGBA array.
+   * Supports #RGB, #RRGGBB, and #RRGGBBAA formats.
+   * @param {string} hex
+   * @returns {number[]} [r, g, b, a]
+   */
+  function hexToRGBA(hex) {
+    let h = hex.replace('#', '');
+
+    // Expand shorthand (#RGB → #RRGGBB)
+    if (h.length === 3) {
+      h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    }
+    // Handle 4-char shorthand (#RGBA → #RRGGBBAA)
+    if (h.length === 4) {
+      h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2] + h[3] + h[3];
+    }
+
+    const r = parseInt(h.substring(0, 2), 16);
+    const g = parseInt(h.substring(2, 4), 16);
+    const b = parseInt(h.substring(4, 6), 16);
+    const a = h.length >= 8 ? parseInt(h.substring(6, 8), 16) : 255;
+
+    return [r, g, b, a];
+  }
+
+  /**
+   * Parse any CSS color string to RGBA by rendering it on a tiny canvas.
+   * Falls back from hex parsing to this method for rgb(), hsl(), named colors, etc.
+   * @param {string} color
+   * @returns {number[]} [r, g, b, a]
+   */
+  function colorToRGBA(color) {
+    // Try hex first (fast path)
+    if (color.startsWith('#')) {
+      return hexToRGBA(color);
+    }
+
+    // Use a 1×1 canvas to resolve any CSS color
+    const c = document.createElement('canvas');
+    c.width = c.height = 1;
+    const tempCtx = c.getContext('2d');
+    tempCtx.fillStyle = color;
+    tempCtx.fillRect(0, 0, 1, 1);
+    const d = tempCtx.getImageData(0, 0, 1, 1).data;
+    return [d[0], d[1], d[2], d[3]];
+  }
+
+  /**
+   * Get the RGBA values of a pixel at (x, y) from the ImageData buffer.
+   * @param {Uint8ClampedArray} data - Pixel data
+   * @param {number} x
+   * @param {number} y
+   * @param {number} width - Image width in pixels
+   * @returns {number[]} [r, g, b, a]
+   */
+  function getPixel(data, x, y, width) {
+    const idx = (y * width + x) * 4;
+    return [data[idx], data[idx + 1], data[idx + 2], data[idx + 3]];
+  }
+
+  /**
+   * Set the RGBA values of a pixel at (x, y) in the ImageData buffer.
+   */
+  function setPixel(data, x, y, width, rgba) {
+    const idx = (y * width + x) * 4;
+    data[idx]     = rgba[0];
+    data[idx + 1] = rgba[1];
+    data[idx + 2] = rgba[2];
+    data[idx + 3] = rgba[3];
+  }
+
+  /**
+   * Check whether two RGBA colors match within the tolerance threshold.
+   */
+  function colorsMatch(a, b) {
+    return (
+      Math.abs(a[0] - b[0]) <= TOLERANCE &&
+      Math.abs(a[1] - b[1]) <= TOLERANCE &&
+      Math.abs(a[2] - b[2]) <= TOLERANCE &&
+      Math.abs(a[3] - b[3]) <= TOLERANCE
+    );
+  }
+
+  /**
+   * Check whether two RGBA colors are exactly equal.
+   */
+  function colorsEqual(a, b) {
+    return a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3];
+  }
+
+  /**
+   * Stack-based scanline flood fill.
+   *
+   * Algorithm:
+   * 1. Get the target color from the clicked pixel.
+   * 2. If it already matches the fill color, bail out (nothing to do).
+   * 3. Push the initial (x, y) onto a stack.
+   * 4. For each position popped from the stack:
+   *    a. Scan left and right to find the full horizontal span of matching pixels.
+   *    b. Fill that span with the fill color.
+   *    c. For the row above and below, scan the span for contiguous regions of
+   *       matching pixels and push one seed per region onto the stack.
+   *
+   * @param {Uint8ClampedArray} data  - Pixel data buffer
+   * @param {number} width            - Image width
+   * @param {number} height           - Image height
+   * @param {number} startX           - Start X (pixel coords)
+   * @param {number} startY           - Start Y (pixel coords)
+   * @param {number[]} fillColor      - [r, g, b, a] fill color
+   */
+  function floodFill(data, width, height, startX, startY, fillColor) {
+    const targetColor = getPixel(data, startX, startY, width);
+
+    // Don't fill if the target is already the fill color
+    if (colorsEqual(targetColor, fillColor)) return;
+
+    const stack = [{ x: startX, y: startY }];
+
+    while (stack.length > 0) {
+      const { x, y } = stack.pop();
+
+      // Verify this pixel still matches the target (it may have been filled already)
+      if (!colorsMatch(getPixel(data, x, y, width), targetColor)) continue;
+
+      // --- Scan left to find the start of this span ---
+      let left = x;
+      while (left > 0 && colorsMatch(getPixel(data, left - 1, y, width), targetColor)) {
+        left--;
+      }
+
+      // --- Scan right to find the end of this span ---
+      let right = x;
+      while (right < width - 1 && colorsMatch(getPixel(data, right + 1, y, width), targetColor)) {
+        right++;
+      }
+
+      // --- Fill the entire span ---
+      for (let i = left; i <= right; i++) {
+        setPixel(data, i, y, width, fillColor);
+      }
+
+      // --- Seed adjacent rows (above and below) ---
+      for (const dy of [-1, 1]) {
+        const ny = y + dy;
+        if (ny < 0 || ny >= height) continue;
+
+        let inSpan = false;
+        for (let i = left; i <= right; i++) {
+          const matches = colorsMatch(getPixel(data, i, ny, width), targetColor);
+          if (matches && !inSpan) {
+            // Start of a new span — push one seed
+            stack.push({ x: i, y: ny });
+            inSpan = true;
+          } else if (!matches) {
+            inSpan = false;
+          }
+        }
+      }
+    }
+  }
+
+  return {
+    name: 'Fill',
+
+    /**
+     * Perform a flood fill from the clicked position.
+     */
+    onPointerDown(ctx, x, y, state) {
+      const canvas = ctx.canvas;
+      const dpr = window.devicePixelRatio || 1;
+
+      // Convert logical coordinates to physical pixel coordinates
+      const px = Math.floor(x * dpr);
+      const py = Math.floor(y * dpr);
+
+      const width = canvas.width;   // Physical pixel width
+      const height = canvas.height; // Physical pixel height
+
+      // Bounds check
+      if (px < 0 || px >= width || py < 0 || py >= height) return;
+
+      // Read the full canvas pixel data
+      const imageData = ctx.getImageData(0, 0, width, height);
+      const data = imageData.data;
+
+      // Parse the fill color
+      const fillColor = colorToRGBA(state.color);
+
+      // Execute flood fill
+      floodFill(data, width, height, px, py, fillColor);
+
+      // Write the modified pixel data back to the canvas
+      ctx.putImageData(imageData, 0, 0);
+    },
+
+    /**
+     * No-op — fill happens entirely on pointer down.
+     */
+    onPointerMove(ctx, x, y, state) {
+      // Intentionally empty
+    },
+
+    /**
+     * No-op — fill happens entirely on pointer down.
+     */
+    onPointerUp(ctx, x, y, state) {
+      // Intentionally empty
+    },
+
+    getCursor() {
+      return 'crosshair';
+    }
+  };
+})();

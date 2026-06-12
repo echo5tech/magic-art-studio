@@ -1,0 +1,10 @@
+# Firebase local artifacts
+.firebase/
+firebase-debug.log
+firebase-debug.*.log
+
+# OS
+.DS_Store
+
+# Dependencies (none currently, but just in case)
+node_modules/

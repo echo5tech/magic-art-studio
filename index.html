@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="Magic Art Studio — A fun, magical coloring and drawing app for kids with sparkle brushes, stickers, layers, and easy-to-use tools!">
+  <meta name="theme-color" content="#FAF7F2">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <title>Magic Art Studio ✨</title>
+  <link rel="stylesheet" href="styles.css?v=6">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <meta name="apple-mobile-web-app-title" content="Art Studio">
+</head>
+<body>
+  <div class="app" id="app">
+
+    <!-- ===== Welcome / Mode Picker ===== -->
+    <div class="welcome-overlay" id="welcomeOverlay" role="dialog" aria-modal="true" aria-labelledby="welcomeTitle">
+      <div class="welcome-card">
+        <div class="welcome-card__emoji" aria-hidden="true">🎨✨</div>
+        <h1 class="welcome-card__title" id="welcomeTitle">Magic Art Studio</h1>
+        <p class="welcome-card__question">Who's drawing today?</p>
+        <div class="welcome-choices">
+          <button class="welcome-choice" data-pick-mode="kids">
+            <span class="welcome-choice__emoji" aria-hidden="true">🧸</span>
+            <span class="welcome-choice__title">Little Artist</span>
+            <span class="welcome-choice__sub">Ages 3–6 · big &amp; simple</span>
+          </button>
+          <button class="welcome-choice" data-pick-mode="studio">
+            <span class="welcome-choice__emoji" aria-hidden="true">🎛️</span>
+            <span class="welcome-choice__title">Studio Artist</span>
+            <span class="welcome-choice__sub">Ages 7+ · all the tools</span>
+          </button>
+        </div>
+        <p class="welcome-card__hint">You can switch anytime with the 🧸 / 🎛️ button</p>
+      </div>
+    </div>
+
+    <!-- ===== Top Toolbar ===== -->
+    <header class="toolbar" id="toolbar">
+      <div class="toolbar__brand">
+        <span class="toolbar__brand-icon" aria-hidden="true">🎨</span>
+        <span>Magic Art Studio</span>
+      </div>
+
+      <div class="toolbar__separator"></div>
+
+      <!-- Drawing Tools -->
+      <div class="toolbar__tools" role="group" aria-label="Drawing tools">
+        <button class="tool-btn active" data-tool="paintbrush" data-tooltip="Magic Brush" id="tool-paintbrush" aria-label="Magic Brush" aria-pressed="true">
+          🖌️
+        </button>
+        <button class="tool-btn" data-tool="pencil" data-tooltip="Pencil" id="tool-pencil" aria-label="Pencil" aria-pressed="false">
+          ✏️
+        </button>
+        <button class="tool-btn" data-tool="marker" data-tooltip="Marker" id="tool-marker" aria-label="Marker" aria-pressed="false">
+          🖊️
+        </button>
+        <button class="tool-btn" data-tool="highlighter" data-tooltip="Highlighter" id="tool-highlighter" aria-label="Highlighter" aria-pressed="false">
+          🟨
+        </button>
+        <button class="tool-btn" data-tool="crayon" data-tooltip="Crayon" id="tool-crayon" aria-label="Crayon" aria-pressed="false">
+          🖍️
+        </button>
+        <button class="tool-btn" data-tool="calligraphy" data-tooltip="Calligraphy Pen" id="tool-calligraphy" aria-label="Calligraphy Pen" aria-pressed="false">
+          🖋️
+        </button>
+        <button class="tool-btn" data-tool="watercolor" data-tooltip="Watercolor" id="tool-watercolor" aria-label="Watercolor" aria-pressed="false">
+          💧
+        </button>
+        <button class="tool-btn" data-tool="rainbow" data-tooltip="Rainbow Brush" id="tool-rainbow" aria-label="Rainbow Brush" aria-pressed="false">
+          🌈
+        </button>
+        <button class="tool-btn" data-tool="sparkle" data-tooltip="Sparkle Brush" id="tool-sparkle" aria-label="Sparkle Brush" aria-pressed="false">
+          ✨
+        </button>
+        <button class="tool-btn" data-tool="glow" data-tooltip="Glow Brush" id="tool-glow" aria-label="Glow Brush" aria-pressed="false">
+          💡
+        </button>
+        <button class="tool-btn" data-tool="kaleido" data-tooltip="Kaleidoscope" id="tool-kaleido" aria-label="Kaleidoscope Brush" aria-pressed="false">
+          ❄️
+        </button>
+        <button class="tool-btn" data-tool="spray" data-tooltip="Spray Paint" id="tool-spray" aria-label="Spray Paint" aria-pressed="false">
+          💨
+        </button>
+        <button class="tool-btn" data-tool="fill" data-tooltip="Paint Bucket" id="tool-fill" aria-label="Paint Bucket" aria-pressed="false">
+          🪣
+        </button>
+        <button class="tool-btn" data-tool="eyedropper" data-tooltip="Color Picker" id="tool-eyedropper" aria-label="Color Picker" aria-pressed="false">
+          🎯
+        </button>
+        <button class="tool-btn" data-tool="shape" data-tooltip="Shapes" id="tool-shape" aria-label="Shapes" aria-pressed="false">
+          ⬟
+        </button>
+        <button class="tool-btn" data-tool="text" data-tooltip="Text" id="tool-text" aria-label="Text" aria-pressed="false">
+          🔤
+        </button>
+        <button class="tool-btn" data-tool="stamp" data-tooltip="Stickers" id="tool-stamp" aria-label="Stickers" aria-pressed="false">
+          😃
+        </button>
+        <button class="tool-btn" data-tool="eraser" data-tooltip="Eraser" id="tool-eraser" aria-label="Eraser" aria-pressed="false">
+          🧹
+        </button>
+      </div>
+
+      <button class="current-color-btn" id="currentColorDot" aria-label="Current color — open color picker"></button>
+
+      <div class="toolbar__separator"></div>
+
+      <!-- Action Buttons -->
+      <div class="toolbar__actions" role="group" aria-label="Actions">
+        <button class="tool-btn" data-action="undo" data-tooltip="Undo" id="btn-undo" aria-label="Undo">
+          ↩️
+        </button>
+        <button class="tool-btn" data-action="redo" data-tooltip="Redo" id="btn-redo" aria-label="Redo">
+          ↪️
+        </button>
+        <div class="toolbar__separator"></div>
+        <button class="tool-btn" data-action="gallery" data-tooltip="Gallery" id="btn-gallery" aria-label="My Gallery">
+          🖼️
+        </button>
+        <button class="tool-btn" data-action="templates" data-tooltip="Templates" id="btn-templates" aria-label="Coloring Templates">
+          📋
+        </button>
+        <button class="tool-btn" data-action="layers" data-tooltip="Layers" id="btn-layers" aria-label="Layers">
+          📑
+        </button>
+        <div class="toolbar__separator"></div>
+        <button class="tool-btn" data-action="save" data-tooltip="Save" id="btn-save" aria-label="Save drawing">
+          💾
+        </button>
+        <button class="tool-btn" data-action="share" data-tooltip="Share" id="btn-share" aria-label="Share drawing">
+          📤
+        </button>
+        <button class="tool-btn" data-action="new" data-tooltip="New Drawing" id="btn-new" aria-label="New drawing">
+          📄
+        </button>
+        <div class="toolbar__separator"></div>
+        <button class="tool-btn" data-action="mode" data-tooltip="Mode" id="btn-mode" aria-label="Switch mode">
+          🧸
+        </button>
+        <button class="tool-btn" data-action="audio-toggle" data-tooltip="Sound" id="btn-audio" aria-label="Sound" aria-pressed="true">
+          🔊
+        </button>
+      </div>
+    </header>
+
+    <!-- ===== Side Panel ===== -->
+    <div class="panel-overlay" id="panelOverlay"></div>
+    <!-- Panel Toggle (mobile) -->
+    <button class="panel-toggle-btn" id="panelToggleBtn" aria-label="Open colors and options panel">🎨</button>
+    <aside class="side-panel open" id="sidePanel" aria-label="Colors and options">
+      <div class="side-panel__header">
+        <span class="side-panel__title" id="panelTitle">Colors & Options</span>
+        <button class="side-panel__close" id="panelClose" aria-label="Close panel">✕</button>
+      </div>
+      <div class="side-panel__content" id="panelContent">
+
+        <!-- Color Picker Section -->
+        <div class="panel-section" id="section-colors">
+          <div class="panel-section__title">Colors</div>
+          <!-- Recent colors -->
+          <div class="color-history-row" id="colorHistoryRow" style="display:none;"></div>
+          <div class="color-grid" id="colorGrid" role="group" aria-label="Color palette">
+            <!-- Colors injected by JS -->
+          </div>
+          <button class="color-more-btn" id="colorMoreBtn">
+            🎨 More Colors
+          </button>
+          <div class="color-input-wrapper" id="colorInputWrapper">
+            <input type="color" id="colorPicker" value="#3D3A35" aria-label="Custom color">
+          </div>
+        </div>
+
+        <!-- Brush Size Section -->
+        <div class="panel-section" id="section-size">
+          <div class="panel-section__title" id="sizeSectionTitle">Brush Size</div>
+          <div class="size-slider-container">
+            <div class="size-preview">
+              <div class="size-preview__dot" id="sizePreviewDot"></div>
+            </div>
+            <input type="range" class="size-slider" id="sizeSlider" min="2" max="50" value="8" aria-label="Brush size">
+          </div><!-- end size-slider-container -->
+          <!-- Opacity (Studio mode) -->
+          <div class="opacity-slider-container" id="opacityRow" style="margin-top: var(--space-md);">
+            <input type="range" class="opacity-slider" id="opacitySlider" min="5" max="100" value="100" aria-label="Opacity">
+            <span class="opacity-label" id="opacityLabel">100%</span>
+          </div>
+          <!-- Smoothing toggle (Studio mode) -->
+          <div class="smoothing-row" id="smoothingRow">
+            <span class="smoothing-label" id="smoothingLabel">✨ Smooth strokes</span>
+            <label class="smoothing-toggle">
+              <input type="checkbox" id="smoothingToggle" checked aria-labelledby="smoothingLabel">
+              <span class="smoothing-toggle__track"></span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Sticker Section (shown when stamp tool is active) -->
+        <div class="panel-section" id="section-stickers" style="display: none;">
+          <div class="panel-section__title">Stickers</div>
+          <div class="sticker-tabs" id="stickerTabs" role="group" aria-label="Sticker categories">
+            <!-- Tabs injected by JS -->
+          </div>
+          <div class="sticker-grid" id="stickerGrid" role="group" aria-label="Stickers">
+            <!-- Stickers injected by JS -->
+          </div>
+        </div>
+
+        <!-- Shape Section (shown when shape tool is active) -->
+        <div class="panel-section" id="section-shapes" style="display: none;">
+          <div class="panel-section__title">Shapes</div>
+          <div class="shape-grid" id="shapeGrid" role="group" aria-label="Shapes">
+            <button class="shape-btn active" data-shape="circle" title="Circle" aria-label="Circle">⬤</button>
+            <button class="shape-btn" data-shape="square" title="Square" aria-label="Square">⬜</button>
+            <button class="shape-btn" data-shape="triangle" title="Triangle" aria-label="Triangle">△</button>
+            <button class="shape-btn" data-shape="star" title="Star" aria-label="Star">⭐</button>
+            <button class="shape-btn" data-shape="heart" title="Heart" aria-label="Heart">❤️</button>
+            <button class="shape-btn" data-shape="hexagon" title="Hexagon" aria-label="Hexagon">⬡</button>
+            <button class="shape-btn" data-shape="diamond" title="Diamond" aria-label="Diamond">◆</button>
+            <button class="shape-btn" data-shape="arrow" title="Arrow" aria-label="Arrow">➜</button>
+            <button class="shape-btn" data-shape="lightning" title="Lightning" aria-label="Lightning">⚡</button>
+            <button class="shape-btn" data-shape="crescent" title="Moon" aria-label="Crescent moon">🌙</button>
+            <button class="shape-btn" data-shape="bubble" title="Speech bubble" aria-label="Speech bubble">💬</button>
+          </div>
+          <div style="margin-top: var(--space-md);">
+            <label style="display: flex; align-items: center; gap: var(--space-sm); font-size: 0.85rem; cursor: pointer;">
+              <input type="checkbox" id="shapeFilled" checked>
+              <span>Filled shape</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Layer Section (Studio mode, toggled from toolbar) -->
+        <div class="panel-section" id="section-layers" style="display: none;">
+          <div class="panel-section__title">Layers</div>
+          <div class="layer-list" id="layerList">
+            <!-- Layers injected by JS -->
+          </div>
+          <div class="layer-actions">
+            <button id="addLayerBtn">+ Add</button>
+            <button id="mergeLayersBtn">Merge All</button>
+          </div>
+        </div>
+
+        <!-- Background Pattern (Studio mode) -->
+        <div class="panel-section" id="section-bg-pattern">
+          <div class="panel-section__title">Canvas Background</div>
+          <div class="bg-pattern-grid" role="group" aria-label="Canvas background pattern">
+            <button class="bg-pattern-btn active" data-pattern="plain" id="bg-plain" title="Plain white" aria-label="Plain white background">⬜</button>
+            <button class="bg-pattern-btn" data-pattern="dots" id="bg-dots" title="Dots" aria-label="Dots background">⠿</button>
+            <button class="bg-pattern-btn" data-pattern="grid" id="bg-grid" title="Grid" aria-label="Grid background">⊞</button>
+            <button class="bg-pattern-btn" data-pattern="lines" id="bg-lines" title="Lines" aria-label="Lines background">≡</button>
+          </div>
+        </div>
+
+        <!-- Sounds -->
+        <div class="panel-section" id="section-sounds">
+          <div class="panel-section__title">Sounds</div>
+          <div class="smoothing-row">
+            <span class="smoothing-label" id="sfxLabel">🔔 Sound effects</span>
+            <label class="smoothing-toggle">
+              <input type="checkbox" id="sfxToggle" checked aria-labelledby="sfxLabel">
+              <span class="smoothing-toggle__track"></span>
+            </label>
+          </div>
+          <div class="smoothing-row">
+            <span class="smoothing-label" id="musicLabel">🎵 Music</span>
+            <label class="smoothing-toggle">
+              <input type="checkbox" id="musicToggle" checked aria-labelledby="musicLabel">
+              <span class="smoothing-toggle__track"></span>
+            </label>
+          </div>
+        </div>
+
+      </div>
+    </aside>
+
+    <!-- ===== Canvas Area ===== -->
+    <main class="canvas-area" id="canvasArea">
+      <div class="canvas-container" id="canvasContainer">
+        <!-- Canvas elements created by JS -->
+      </div>
+
+      <!-- Zoom Controls -->
+      <div class="zoom-controls" id="zoomControls" role="group" aria-label="Zoom">
+        <button class="zoom-btn" id="zoomOut" data-tooltip="Zoom Out" aria-label="Zoom out">−</button>
+        <span class="zoom-level" id="zoomLevel">100%</span>
+        <button class="zoom-btn" id="zoomIn" data-tooltip="Zoom In" aria-label="Zoom in">+</button>
+        <button class="zoom-btn" id="zoomReset" data-tooltip="Reset" aria-label="Reset zoom">⟲</button>
+      </div>
+    </main>
+
+    <!-- ===== Text Input Popup ===== -->
+    <div class="text-input-popup" id="textPopup" role="dialog" aria-label="Add text">
+      <input type="text" id="textInput" placeholder="Type something fun!" maxlength="50" aria-label="Text to place">
+      <div class="text-font-options" role="group" aria-label="Font">
+        <button class="text-font-btn active" data-font="Nunito" style="font-family: Nunito;" aria-label="Rounded font">Aa</button>
+        <button class="text-font-btn" data-font="cursive" style="font-family: cursive;" aria-label="Cursive font">Aa</button>
+        <button class="text-font-btn" data-font="monospace" style="font-family: monospace;" aria-label="Typewriter font">Aa</button>
+      </div>
+      <button class="text-submit-btn" id="textSubmit">Place Text ✨</button>
+    </div>
+
+    <!-- ===== Gallery Modal ===== -->
+    <div class="modal-overlay" id="galleryModal" role="dialog" aria-modal="true" aria-labelledby="galleryTitle">
+      <div class="modal">
+        <div class="modal__header">
+          <h2 class="modal__title" id="galleryTitle">🖼️ My Gallery</h2>
+          <button class="modal__close" id="galleryClose" aria-label="Close gallery">✕</button>
+        </div>
+        <div class="modal__body">
+          <div class="gallery-grid" id="galleryGrid">
+            <div class="gallery-empty">
+              <div class="gallery-empty__icon" aria-hidden="true">🎨</div>
+              <p>No saved drawings yet!<br>Tap 💾 to save your artwork.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== Template Modal ===== -->
+    <div class="modal-overlay" id="templateModal" role="dialog" aria-modal="true" aria-labelledby="templateTitle">
+      <div class="modal">
+        <div class="modal__header">
+          <h2 class="modal__title" id="templateTitle">📋 Coloring Templates</h2>
+          <button class="modal__close" id="templateClose" aria-label="Close templates">✕</button>
+        </div>
+        <div class="modal__body">
+          <div class="template-grid" id="templateGrid">
+            <!-- Templates injected by JS -->
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== Confirmation Dialog ===== -->
+    <div class="confirm-dialog" id="confirmDialog" role="alertdialog" aria-modal="true" aria-describedby="confirmMessage">
+      <div class="confirm-dialog__box">
+        <div class="confirm-dialog__icon" id="confirmIcon" aria-hidden="true">🗑️</div>
+        <div class="confirm-dialog__message" id="confirmMessage">Start a new drawing? Your current work will be lost!</div>
+        <div class="confirm-dialog__actions">
+          <button class="confirm-dialog__cancel" id="confirmCancel">Cancel</button>
+          <button class="confirm-dialog__confirm" id="confirmOk">Yes!</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Cursor Preview -->
+    <div class="cursor-preview" id="cursorPreview" aria-hidden="true"></div>
+
+    <!-- Toast Container -->
+    <div class="toast-container" id="toastContainer" role="status" aria-live="polite"></div>
+
+    <!-- Fullscreen Button -->
+    <button class="fullscreen-btn" id="fullscreenBtn" title="Fullscreen" aria-label="Fullscreen">⛶</button>
+
+  </div>
+
+  <!-- Scripts -->
+  <script src="js/canvas-manager.js?v=7"></script>
+  <script src="js/stickers.js?v=5"></script>
+  <script src="js/tools/paintbrush.js?v=5"></script>
+  <script src="js/tools/pencil.js?v=5"></script>
+  <script src="js/tools/marker.js?v=5"></script>
+  <script src="js/tools/highlighter.js?v=5"></script>
+  <script src="js/tools/crayon.js?v=5"></script>
+  <script src="js/tools/calligraphy.js?v=1"></script>
+  <script src="js/tools/watercolor.js?v=1"></script>
+  <script src="js/tools/rainbow-brush.js?v=5"></script>
+  <script src="js/tools/sparkle-brush.js?v=3"></script>
+  <script src="js/tools/kaleido-brush.js?v=1"></script>
+  <script src="js/tools/eraser.js?v=5"></script>
+  <script src="js/tools/fill.js?v=3"></script>
+  <script src="js/tools/eyedropper.js?v=1"></script>
+  <script src="js/tools/shape.js?v=4"></script>
+  <script src="js/tools/spray.js?v=3"></script>
+  <script src="js/tools/glow-brush.js?v=3"></script>
+  <script src="js/tools/text.js?v=3"></script>
+  <script src="js/tools/stamp.js?v=3"></script>
+  <script src="js/gallery.js?v=3"></script>
+  <script src="js/layers.js?v=4"></script>
+  <script src="js/zoom.js?v=3"></script>
+  <script src="js/templates.js?v=4"></script>
+  <script src="js/audio.js?v=5"></script>
+  <script src="js/app.js?v=11"></script>
+  <script>
+    // Register service worker for offline support + update notification
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').then((reg) => {
+          reg.addEventListener('updatefound', () => {
+            const newWorker = reg.installing;
+            if (!newWorker) return;
+            newWorker.addEventListener('statechange', () => {
+              // An update is installed and an old version is still controlling
+              if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                if (window.showToast) {
+                  window.showToast('✨ Update ready — close and reopen to refresh!', 4000);
+                }
+              }
+            });
+          });
+        }).catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,116 @@
+/**
+ * Marker Tool
+ * ---------------------
+ * A bold, thick, solid line that mimics a felt-tip marker.
+ * Minimal pressure variance for a consistently bold stroke.
+ */
+window.Tools = window.Tools || {};
+
+window.Tools.Marker = (() => {
+  'use strict';
+
+  let points = [];
+  let isDrawing = false;
+  let currentX = 0;
+  let currentY = 0;
+
+  function catmullRom(t, p0, p1, p2, p3) {
+    const t2 = t * t;
+    const t3 = t2 * t;
+    return 0.5 * (
+      (2 * p1) +
+      (-p0 + p2) * t +
+      (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
+      (-p0 + 3 * p1 - 3 * p2 + p3) * t3
+    );
+  }
+
+  function drawSplineSegment(ctx, p0, p1, p2, p3, lineWidth) {
+    const steps = 8;
+    ctx.beginPath();
+    ctx.moveTo(p1.x, p1.y);
+
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      const x = catmullRom(t, p0.x, p1.x, p2.x, p3.x);
+      const y = catmullRom(t, p0.y, p1.y, p2.y, p3.y);
+      ctx.lineTo(x, y);
+    }
+
+    ctx.lineWidth = lineWidth;
+    ctx.stroke();
+  }
+
+  function applyStyle(ctx, color, baseSize) {
+    ctx.strokeStyle = color;
+    // Marker is consistently bold
+    ctx.lineWidth = baseSize * 1.5;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+  }
+
+  return {
+    name: 'Marker',
+
+    onPointerDown(ctx, x, y, state) {
+      isDrawing = true;
+      currentX = x;
+      currentY = y;
+      points = [{ x, y }];
+
+      applyStyle(ctx, state.color, state.size);
+      
+      ctx.beginPath();
+      ctx.arc(x, y, (state.size * 1.5) / 2, 0, Math.PI * 2);
+      ctx.fillStyle = state.color;
+      ctx.fill();
+    },
+
+    onPointerMove(ctx, x, y, state) {
+      if (!isDrawing) return;
+
+      let drawX = x;
+      let drawY = y;
+      if (state.smoothing) {
+        currentX += (x - currentX) * 0.25;
+        currentY += (y - currentY) * 0.25;
+        drawX = currentX;
+        drawY = currentY;
+      } else {
+        currentX = x;
+        currentY = y;
+      }
+
+      points.push({ x: drawX, y: drawY });
+      applyStyle(ctx, state.color, state.size);
+
+      const n = points.length;
+      if (n < 4) {
+        const prev = points[n - 2];
+        ctx.beginPath();
+        ctx.moveTo(prev.x, prev.y);
+        ctx.lineTo(drawX, drawY);
+        ctx.stroke();
+      } else {
+        drawSplineSegment(ctx, points[n - 4], points[n - 3], points[n - 2], points[n - 1], state.size * 1.5);
+      }
+    },
+
+    onPointerUp(ctx, x, y, state) {
+      if (!isDrawing) return;
+      isDrawing = false;
+      points.push({ x, y });
+
+      const n = points.length;
+      if (n >= 4) {
+        applyStyle(ctx, state.color, state.size);
+        drawSplineSegment(ctx, points[n - 4], points[n - 3], points[n - 2], points[n - 1], state.size * 1.5);
+      }
+      points = [];
+    },
+
+    getCursor() {
+      return 'crosshair';
+    }
+  };
+})();
