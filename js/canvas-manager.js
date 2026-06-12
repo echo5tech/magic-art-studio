@@ -339,7 +339,10 @@ window.CanvasManager = (function () {
 
   function screenToCanvas(clientX, clientY) {
     const rect = displayCanvas.getBoundingClientRect();
-    const zoom = (window.Zoom && window.Zoom.getZoom) ? window.Zoom.getZoom() : 1;
+    // Derive zoom from the live rect rather than Zoom.getZoom(): during an
+    // animated zoom the rendered transform lags the target value, and the
+    // rect always reflects what's actually on screen.
+    const zoom = (rect.width > 0 && canvasWidth > 0) ? rect.width / canvasWidth : 1;
     return {
       x: (clientX - rect.left) / zoom,
       y: (clientY - rect.top) / zoom

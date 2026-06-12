@@ -57,32 +57,43 @@ window.Zoom = (function () {
    * Zoom in by one step.
    */
   function zoomIn() {
-    setZoom(currentZoom + ZOOM_STEP);
+    setZoom(currentZoom + ZOOM_STEP, true);
   }
 
   /**
    * Zoom out by one step.
    */
   function zoomOut() {
-    setZoom(currentZoom - ZOOM_STEP);
+    setZoom(currentZoom - ZOOM_STEP, true);
   }
 
   /**
    * Reset zoom to 100%.
    */
   function resetZoom() {
-    currentZoom = 1;
     panX = 0;
     panY = 0;
-    applyTransform();
-    updateDisplay();
+    setZoom(1, true);
   }
 
   /**
    * Set zoom level.
+   * @param {boolean} animated - ease the transform (button/reset zoom only;
+   *   pinch and wheel stay direct-manipulation)
    */
-  function setZoom(level) {
+  function setZoom(level, animated) {
     currentZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, level));
+    const nextTransform = `translate(${panX}px, ${panY}px) scale(${currentZoom})`;
+
+    if (animated && canvasContainer && canvasContainer.style.transform !== nextTransform) {
+      canvasContainer.classList.add('zoom-animated');
+      const cleanup = () => canvasContainer.classList.remove('zoom-animated');
+      // transitioncancel covers interruption (e.g. a pinch landing mid-flight)
+      canvasContainer.addEventListener('transitionend', cleanup, { once: true });
+      canvasContainer.addEventListener('transitioncancel', cleanup, { once: true });
+    } else if (canvasContainer) {
+      canvasContainer.classList.remove('zoom-animated');
+    }
     applyTransform();
     updateDisplay();
   }
@@ -104,12 +115,16 @@ window.Zoom = (function () {
   }
 
   /**
-   * Update the zoom level display.
+   * Update the zoom level display and clamp-state of the buttons.
    */
   function updateDisplay() {
     if (zoomLevelEl) {
       zoomLevelEl.textContent = Math.round(currentZoom * 100) + '%';
     }
+    const inBtn = document.getElementById('zoomIn');
+    const outBtn = document.getElementById('zoomOut');
+    if (inBtn) inBtn.disabled = currentZoom >= MAX_ZOOM;
+    if (outBtn) outBtn.disabled = currentZoom <= MIN_ZOOM;
   }
 
   /**
@@ -130,6 +145,8 @@ window.Zoom = (function () {
   function handleTouchStart(e) {
     if (e.touches.length === 2) {
       e.preventDefault();
+      // Pinch is direct manipulation — never animated
+      if (canvasContainer) canvasContainer.classList.remove('zoom-animated');
       isPinching = true;
       isPanning = true;
 

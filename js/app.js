@@ -177,16 +177,22 @@
     setupBackgroundPattern();
     setupPanelToggle();
     setupFullscreen();
+    setupTooltips();
+    setupActionOverflow();
+    setupToolbarScrollAffordance();
 
     // Initialize audio on first interaction
     document.addEventListener('pointerdown', initAudioOnce, { once: true });
 
-    // Mode: restore, or show the first-run picker
+    // Mode: URL override (?mode=kids|studio) > stored > first-run picker
+    const urlMode = new URLSearchParams(window.location.search).get('mode');
     const storedMode = localStorage.getItem(MODE_KEY);
-    if (storedMode === 'kids' || storedMode === 'studio') {
+    if (urlMode === 'kids' || urlMode === 'studio') {
+      applyMode(urlMode, { persist: false });
+    } else if (storedMode === 'kids' || storedMode === 'studio') {
       applyMode(storedMode);
     } else {
-      applyMode('kids');
+      applyMode('kids', { persist: false });
       showWelcomeOverlay();
     }
     setupModeButton();
@@ -219,9 +225,17 @@
   }
 
   // ─── Experience Modes ────────────────────────────────────
-  function applyMode(mode) {
+  /**
+   * @param {object} [opts]
+   * @param {boolean} [opts.persist=true] - false for transient applications
+   *   (?mode= URL override, pre-welcome default) so a shared link or first
+   *   paint never clobbers the stored preference or suppresses the picker.
+   */
+  function applyMode(mode, opts) {
     state.mode = mode;
-    localStorage.setItem(MODE_KEY, mode);
+    if (!opts || opts.persist !== false) {
+      localStorage.setItem(MODE_KEY, mode);
+    }
 
     document.body.classList.toggle('mode-kids', mode === 'kids');
     document.body.classList.toggle('mode-studio', mode === 'studio');
@@ -263,6 +277,8 @@
     }
 
     updateModeButton();
+    // Tool widths changed — re-evaluate the scroller fade mask
+    requestAnimationFrame(updateToolbarScrollAffordance);
   }
 
   function updateModeButton() {
@@ -279,10 +295,25 @@
     }
   }
 
+  let modeSwitchInFlight = false;
+
   function setupModeButton() {
     document.getElementById('btn-mode')?.addEventListener('click', () => {
+      // Kids mash buttons: ignore taps while a switch is animating so a
+      // double-tap can't compute `next` from stale state
+      if (modeSwitchInFlight) return;
+      modeSwitchInFlight = true;
+
       const next = state.mode === 'kids' ? 'studio' : 'kids';
-      applyMode(next);
+      // Crossfade the chrome so the big reflow reads as a scene change
+      document.body.classList.add('mode-switching');
+      setTimeout(() => {
+        applyMode(next);
+        requestAnimationFrame(() => {
+          document.body.classList.remove('mode-switching');
+          modeSwitchInFlight = false;
+        });
+      }, 150);
       window.AudioManager.play('click');
       window.showToast && window.showToast(
         next === 'kids' ? '🧸 Little Artists mode!' : '🎛️ Studio mode — all tools unlocked!',
@@ -301,7 +332,14 @@
     overlay.querySelectorAll('[data-pick-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
         applyMode(btn.dataset.pickMode);
+        // Choreographed exit: fade + card scale, then remove
         overlay.classList.remove('visible');
+        overlay.classList.add('exiting');
+        overlay.addEventListener('animationend', function onEnd(e) {
+          if (e.target !== overlay) return; // ignore the card's animation
+          overlay.classList.remove('exiting');
+          overlay.removeEventListener('animationend', onEnd);
+        });
         window.AudioManager.play('save');
         window.showToast && window.showToast(
           btn.dataset.pickMode === 'kids' ? '🧸 Have fun, little artist!' : '🎛️ Welcome to the Studio!',
@@ -339,6 +377,10 @@
     if (e.pointerType === 'mouse' && e.button !== 0) return;
 
     e.preventDefault();
+
+    // If a button-zoom animation is mid-flight, land it instantly so the
+    // canvas isn't moving underneath the stroke
+    canvasContainer.classList.remove('zoom-animated');
 
     const pos = window.CanvasManager.screenToCanvas(e.clientX, e.clientY);
 
@@ -479,6 +521,16 @@
     window.AudioManager.play('click');
   }
 
+  /** Show a panel section with a soft entrance if it was hidden. */
+  function revealSection(el) {
+    if (!el) return;
+    if (el.style.display === 'none') {
+      el.classList.add('section-enter');
+      el.addEventListener('animationend', () => el.classList.remove('section-enter'), { once: true });
+    }
+    el.style.display = '';
+  }
+
   function updatePanelSections(toolName) {
     const sectionColors = document.getElementById('section-colors');
     const sectionSize = document.getElementById('section-size');
@@ -486,8 +538,8 @@
     const sectionShapes = document.getElementById('section-shapes');
     const sectionLayers = document.getElementById('section-layers');
 
-    sectionColors.style.display = '';
-    sectionSize.style.display = '';
+    revealSection(sectionColors);
+    revealSection(sectionSize);
     sectionStickers.style.display = 'none';
     sectionShapes.style.display = 'none';
     sectionLayers.style.display = 'none';
@@ -500,11 +552,11 @@
     }
 
     if (toolName === 'stamp') {
-      sectionStickers.style.display = '';
+      revealSection(sectionStickers);
       panelTitle.textContent = 'Stickers & Options';
       if (window.innerWidth < 768 && !state.panelOpen) openPanel();
     } else if (toolName === 'shape') {
-      sectionShapes.style.display = '';
+      revealSection(sectionShapes);
       panelTitle.textContent = 'Shapes & Options';
       if (window.innerWidth < 768 && !state.panelOpen) openPanel();
     } else if (toolName === 'eraser') {
@@ -639,7 +691,6 @@
       const btn = document.createElement('button');
       btn.className = 'color-history-dot';
       btn.style.backgroundColor = color;
-      if (color === '#FFFFFF') btn.style.border = '1.5px solid rgba(0,0,0,0.15)';
       btn.title = color;
       btn.setAttribute('aria-label', `Recent color ${color}`);
       btn.addEventListener('click', () => {
@@ -661,16 +712,14 @@
     COLORS.forEach((color, i) => {
       const swatch = document.createElement('button');
       swatch.className = 'color-swatch' + (color === state.color ? ' active' : '');
+      // Light swatches get a dark selection ring/check via CSS
+      if (colorLuminance(color) > 0.6) swatch.classList.add('light-swatch');
       swatch.style.backgroundColor = color;
       swatch.style.color = color;
       swatch.dataset.color = color;
       swatch.title = COLOR_NAMES[i] || `Color ${i + 1}`;
       swatch.setAttribute('aria-label', COLOR_NAMES[i] || `Color ${i + 1}`);
       swatch.id = `color-${i}`;
-
-      if (color === '#FFFFFF') {
-        swatch.style.border = '1.5px solid rgba(0,0,0,0.12)';
-      }
 
       swatch.addEventListener('click', () => {
         setColor(color);
@@ -695,6 +744,15 @@
     });
 
     renderColorHistory();
+  }
+
+  /** Relative luminance (0–1) of a #RRGGBB color. */
+  function colorLuminance(hex) {
+    const h = hex.replace('#', '');
+    const r = parseInt(h.substring(0, 2), 16) / 255;
+    const g = parseInt(h.substring(2, 4), 16) / 255;
+    const b = parseInt(h.substring(4, 6), 16) / 255;
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   }
 
   function setColor(color, opts) {
@@ -797,12 +855,13 @@
 
     grid.innerHTML = '';
 
-    cat.items.forEach((item) => {
+    cat.items.forEach((item, i) => {
       const btn = document.createElement('button');
       btn.className = 'sticker-item';
       btn.textContent = item.emoji;
       btn.title = item.name;
       btn.setAttribute('aria-label', `${item.name} sticker`);
+      btn.style.setProperty('--i', i); // entrance stagger
 
       btn.addEventListener('click', () => {
         const stamp = window.Tools?.Stamp;
@@ -851,7 +910,8 @@
     textPlacement = { x, y };
 
     const rect = mainCanvas.getBoundingClientRect();
-    const zoom = (window.Zoom && window.Zoom.getZoom) ? window.Zoom.getZoom() : 1;
+    // Live zoom from the rect (correct even mid zoom animation)
+    const zoom = (rect.width > 0) ? rect.width / window.CanvasManager.getWidth() : 1;
     let popupX = rect.left + (x * zoom) + 10;
     let popupY = rect.top + (y * zoom) - 10;
 
@@ -1012,6 +1072,8 @@
       const btn = document.getElementById('btn-save');
       const original = btn.textContent;
       btn.textContent = '✅';
+      btn.classList.add('glyph-swap');
+      btn.addEventListener('animationend', () => btn.classList.remove('glyph-swap'), { once: true });
       setTimeout(() => { btn.textContent = original; }, 1500);
     } catch (err) {
       console.error('Failed to save:', err);
@@ -1153,6 +1215,7 @@
           document.getElementById('textPopup')?.classList.remove('visible');
           closeModal('galleryModal');
           closeModal('templateModal');
+          if (closeActionPopover) closeActionPopover();
           break;
       }
 
@@ -1182,8 +1245,8 @@
       preview.style.display = 'block';
       preview.style.width  = size + 'px';
       preview.style.height = size + 'px';
-      preview.style.left   = e.clientX + 'px';
-      preview.style.top    = e.clientY + 'px';
+      // Compositor-only movement — left/top would relayout at pointer rate
+      preview.style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0) translate(-50%, -50%)`;
 
       if (toolName === 'eraser') {
         preview.style.borderColor = 'rgba(100,100,100,0.6)';
@@ -1276,7 +1339,10 @@
   }
 
   // ─── Tool Wiggle ─────────────────────────────────────────
+  const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
   function wiggleTool(toolName) {
+    if (prefersReducedMotion.matches) return;
     const btn = document.querySelector(`.tool-btn[data-tool="${toolName}"]`);
     if (!btn) return;
     btn.classList.remove('wiggle');
@@ -1340,6 +1406,131 @@
     document.addEventListener('fullscreenchange', () => {
       btn.textContent = document.fullscreenElement ? '✕' : '⛶';
     });
+  }
+
+  // ─── Toolbar scroll affordance ────────────────────────────
+  // Fade-edge mask only appears when tools actually overflow
+  function updateToolbarScrollAffordance() {
+    const strip = document.querySelector('.toolbar__tools');
+    if (!strip) return;
+    strip.classList.toggle('is-scrollable', strip.scrollWidth > strip.clientWidth + 2);
+  }
+
+  function setupToolbarScrollAffordance() {
+    window.addEventListener('resize', updateToolbarScrollAffordance);
+    updateToolbarScrollAffordance();
+  }
+
+  // ─── Tooltips — single fixed element, macOS-style 500ms delay ────
+  function setupTooltips() {
+    if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+
+    const tip = document.createElement('div');
+    tip.className = 'app-tooltip';
+    tip.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(tip);
+
+    let showTimer = null;
+    let currentTarget = null;
+    let lastTouchAt = 0;
+
+    function hide() {
+      clearTimeout(showTimer);
+      currentTarget = null;
+      tip.classList.remove('visible');
+    }
+
+    document.addEventListener('mouseover', (e) => {
+      // Touch taps on hybrid devices fire compatibility mouseover AFTER
+      // pointerup — without this guard the tooltip appears and sticks
+      if (Date.now() - lastTouchAt < 1000) return;
+      const target = e.target.closest('[data-tooltip]');
+      if (!target || target.closest('.action-popover')) {
+        hide();
+        return;
+      }
+      if (target === currentTarget) return;
+      hide();
+      currentTarget = target;
+      showTimer = setTimeout(() => {
+        tip.textContent = target.dataset.tooltip;
+        const r = target.getBoundingClientRect();
+        // Measure after setting content, then clamp inside the viewport
+        const tw = tip.offsetWidth;
+        const x = Math.max(8, Math.min(r.left + r.width / 2 - tw / 2, window.innerWidth - tw - 8));
+        tip.style.left = x + 'px';
+        tip.style.top = (r.bottom + 8) + 'px';
+        tip.classList.add('visible');
+      }, 500);
+    });
+
+    document.addEventListener('mouseout', (e) => {
+      if (currentTarget && !currentTarget.contains(e.relatedTarget)) hide();
+    });
+    document.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'mouse') lastTouchAt = Date.now();
+      hide();
+    });
+  }
+
+  // ─── Action overflow (phones): secondary actions in a popover ────
+  let closeActionPopover = null;
+
+  function setupActionOverflow() {
+    const moreBtn = document.getElementById('btn-more');
+    const popover = document.getElementById('actionPopover');
+    const actionsRow = document.querySelector('.toolbar__actions');
+    const secondary = document.getElementById('actionsSecondary');
+    if (!moreBtn || !popover || !actionsRow || !secondary) return;
+
+    const mq = window.matchMedia('(max-width: 767px)');
+
+    function close() {
+      // Don't strand keyboard/AT focus inside the now-hidden popover
+      if (popover.contains(document.activeElement)) {
+        moreBtn.focus();
+      }
+      popover.classList.remove('visible');
+      moreBtn.setAttribute('aria-expanded', 'false');
+    }
+    closeActionPopover = close;
+
+    // Moving the wrapper preserves button order and all listeners;
+    // display:contents lets children join either flex row or popover grid
+    function place() {
+      if (mq.matches) {
+        popover.appendChild(secondary);
+      } else {
+        actionsRow.insertBefore(secondary, moreBtn);
+        close();
+      }
+    }
+
+    moreBtn.addEventListener('click', () => {
+      const open = !popover.classList.contains('visible');
+      popover.classList.toggle('visible', open);
+      moreBtn.setAttribute('aria-expanded', String(open));
+      window.AudioManager.play('click');
+    });
+
+    // Capture phase: an outside tap dismisses the popover and is fully
+    // consumed — otherwise a dismissal tap on the canvas would paint a dot
+    document.addEventListener('pointerdown', (e) => {
+      if (!popover.classList.contains('visible')) return;
+      if (popover.contains(e.target) || moreBtn.contains(e.target)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    }, { capture: true });
+
+    // Choosing an action dismisses the popover (audio toggle stays open)
+    popover.addEventListener('click', (e) => {
+      const btn = e.target.closest('button');
+      if (btn && btn.id !== 'btn-audio') close();
+    });
+
+    mq.addEventListener('change', place);
+    place();
   }
 
   // ─── Start the app ──────────────────────────────────────

@@ -49,18 +49,19 @@ window.Layers = (function () {
     const thumb = document.createElement('canvas');
     thumb.className = 'layer-item__thumb';
     thumb.width = 40;
-    thumb.height = 30;
+    thumb.height = 32;
     const tctx = thumb.getContext('2d');
-    // Checkerboard backdrop so transparency is visible
-    tctx.fillStyle = '#EEE';
-    tctx.fillRect(0, 0, 40, 30);
-    tctx.fillStyle = '#DDD';
-    for (let y = 0; y < 30; y += 6) {
+    // Warm checkerboard backdrop (matches the paper palette) so
+    // transparency is visible
+    tctx.fillStyle = '#F3EDE4';
+    tctx.fillRect(0, 0, 40, 32);
+    tctx.fillStyle = '#E6DFD4';
+    for (let y = 0; y < 32; y += 6) {
       for (let x = (y / 6) % 2 === 0 ? 0 : 6; x < 40; x += 12) {
         tctx.fillRect(x, y, 6, 6);
       }
     }
-    tctx.drawImage(layer.canvas, 0, 0, 40, 30);
+    tctx.drawImage(layer.canvas, 0, 0, 40, 32);
     return thumb;
   }
 

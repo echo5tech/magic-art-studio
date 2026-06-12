@@ -126,8 +126,9 @@ window.Gallery = (function () {
       if (artworks.length === 0) {
         container.innerHTML = `
           <div class="gallery-empty">
-            <div class="gallery-empty__icon">🎨</div>
-            <p>No saved drawings yet!<br>Tap 💾 to save your artwork.</p>
+            <div class="gallery-empty__icon" aria-hidden="true">🎨</div>
+            <div class="gallery-empty__title">No drawings yet</div>
+            <p>Your saved masterpieces will live here.<br>Tap 💾 in the toolbar to save one!</p>
           </div>
         `;
         return;
@@ -166,8 +167,9 @@ window.Gallery = (function () {
       console.error('Failed to render gallery:', err);
       container.innerHTML = `
         <div class="gallery-empty">
-          <div class="gallery-empty__icon">❌</div>
-          <p>Could not load gallery.</p>
+          <div class="gallery-empty__icon" aria-hidden="true">😢</div>
+          <div class="gallery-empty__title">Couldn't open the gallery</div>
+          <p>Please try again in a moment.</p>
         </div>
       `;
     }
