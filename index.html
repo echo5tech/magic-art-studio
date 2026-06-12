@@ -85,7 +85,7 @@
             ✨
           </button>
           <button class="tool-btn" data-tool="glow" data-tooltip="Glow Brush" id="tool-glow" aria-label="Glow Brush" aria-pressed="false">
-            💡
+            🔆
           </button>
           <button class="tool-btn" data-tool="kaleido" data-tooltip="Kaleidoscope" id="tool-kaleido" aria-label="Kaleidoscope Brush" aria-pressed="false">
             ❄️
@@ -219,6 +219,30 @@
               <input type="checkbox" id="smoothingToggle" checked aria-labelledby="smoothingLabel">
               <span class="smoothing-toggle__track"></span>
             </label>
+          </div>
+        </div>
+
+        <!-- Sparkle Style Section (shown when sparkle brush is active) -->
+        <div class="panel-section" id="section-sparkle" style="display: none;">
+          <div class="panel-section__title">Sparkle Style</div>
+          <div class="shape-grid" role="group" aria-label="Sparkle styles">
+            <button class="shape-btn active" data-sparkle="stars" title="Stars" aria-label="Star sparkles">⭐</button>
+            <button class="shape-btn" data-sparkle="hearts" title="Hearts" aria-label="Heart sparkles">💖</button>
+            <button class="shape-btn" data-sparkle="bubbles" title="Bubbles" aria-label="Bubble sparkles">🫧</button>
+            <button class="shape-btn" data-sparkle="confetti" title="Confetti" aria-label="Confetti sparkles">🎊</button>
+            <button class="shape-btn" data-sparkle="stardust" title="Stardust" aria-label="Stardust sparkles">🌫️</button>
+          </div>
+        </div>
+
+        <!-- Kaleidoscope Pattern Section (shown when kaleidoscope is active) -->
+        <div class="panel-section" id="section-kaleido" style="display: none;">
+          <div class="panel-section__title">Mirror Pattern</div>
+          <div class="shape-grid" role="group" aria-label="Kaleidoscope patterns">
+            <button class="shape-btn" data-segments="2" title="Butterfly" aria-label="Butterfly — 2-way mirror">🦋</button>
+            <button class="shape-btn" data-segments="4" title="Clover" aria-label="Clover — 4-way mirror">🍀</button>
+            <button class="shape-btn active" data-segments="6" title="Snowflake" aria-label="Snowflake — 6-way mirror">❄️</button>
+            <button class="shape-btn" data-segments="8" title="Star" aria-label="Star — 8-way mirror">✳️</button>
+            <button class="shape-btn" data-segments="12" title="Mandala" aria-label="Mandala — 12-way mirror">🌸</button>
           </div>
         </div>
 
@@ -398,8 +422,8 @@
   <script src="js/tools/calligraphy.js?v=1"></script>
   <script src="js/tools/watercolor.js?v=1"></script>
   <script src="js/tools/rainbow-brush.js?v=5"></script>
-  <script src="js/tools/sparkle-brush.js?v=3"></script>
-  <script src="js/tools/kaleido-brush.js?v=1"></script>
+  <script src="js/tools/sparkle-brush.js?v=4"></script>
+  <script src="js/tools/kaleido-brush.js?v=2"></script>
   <script src="js/tools/eraser.js?v=5"></script>
   <script src="js/tools/fill.js?v=3"></script>
   <script src="js/tools/eyedropper.js?v=1"></script>
@@ -413,7 +437,7 @@
   <script src="js/zoom.js?v=4"></script>
   <script src="js/templates.js?v=4"></script>
   <script src="js/audio.js?v=5"></script>
-  <script src="js/app.js?v=12"></script>
+  <script src="js/app.js?v=13"></script>
   <script>
     // Register service worker for offline support + atomic updates.
     // When a new worker takes control mid-session, the page is running new

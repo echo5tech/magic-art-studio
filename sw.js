@@ -11,7 +11,7 @@
  *  - Google Fonts: cache-first runtime cache (font files are immutable).
  */
 
-const VERSION = 'v4';
+const VERSION = 'v5';
 const PRECACHE = `magic-art-studio-${VERSION}`;
 const FONT_CACHE = 'magic-art-fonts-v1';
 

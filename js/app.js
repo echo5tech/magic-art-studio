@@ -120,8 +120,14 @@
     highlighter: 'Highlighter Size',
     spray: 'Spray Size',
     calligraphy: 'Pen Size',
-    shape: 'Outline Size'
+    shape: 'Outline Size',
+    sparkle: 'Sparkle Size'
   };
+
+  // The eraser gets double the size range (it's already 3x-scaled per
+  // stroke, so max 100 → a ~300px wipe for clearing big areas fast)
+  const SIZE_MAX = { eraser: 100 };
+  const SIZE_MAX_DEFAULT = 50;
 
   // ─── DOM references ──────────────────────────────────────
   let canvasContainer, canvasArea, mainCanvas;
@@ -537,18 +543,37 @@
     const sectionStickers = document.getElementById('section-stickers');
     const sectionShapes = document.getElementById('section-shapes');
     const sectionLayers = document.getElementById('section-layers');
+    const sectionSparkle = document.getElementById('section-sparkle');
+    const sectionKaleido = document.getElementById('section-kaleido');
 
     revealSection(sectionColors);
     revealSection(sectionSize);
     sectionStickers.style.display = 'none';
     sectionShapes.style.display = 'none';
     sectionLayers.style.display = 'none';
+    if (sectionSparkle) sectionSparkle.style.display = 'none';
+    if (sectionKaleido) sectionKaleido.style.display = 'none';
 
     panelTitle.textContent = 'Colors & Options';
 
     const sizeSectionTitle = document.getElementById('sizeSectionTitle');
     if (sizeSectionTitle) {
       sizeSectionTitle.textContent = SIZE_TITLES[toolName] || 'Brush Size';
+    }
+
+    // Per-tool size range (eraser gets a larger one); clamp the live value
+    // when the range shrinks so the stroke width matches the slider
+    const slider = document.getElementById('sizeSlider');
+    if (slider) {
+      const max = SIZE_MAX[toolName] || SIZE_MAX_DEFAULT;
+      if (slider.max !== String(max)) {
+        slider.max = String(max);
+        if (state.size > max) {
+          state.size = max;
+          slider.value = String(max);
+          updateSizePreview();
+        }
+      }
     }
 
     if (toolName === 'stamp') {
@@ -558,6 +583,14 @@
     } else if (toolName === 'shape') {
       revealSection(sectionShapes);
       panelTitle.textContent = 'Shapes & Options';
+      if (window.innerWidth < 768 && !state.panelOpen) openPanel();
+    } else if (toolName === 'sparkle') {
+      revealSection(sectionSparkle);
+      panelTitle.textContent = 'Sparkle Magic';
+      if (window.innerWidth < 768 && !state.panelOpen) openPanel();
+    } else if (toolName === 'kaleido') {
+      revealSection(sectionKaleido);
+      panelTitle.textContent = 'Kaleidoscope';
       if (window.innerWidth < 768 && !state.panelOpen) openPanel();
     } else if (toolName === 'eraser') {
       sectionColors.style.display = 'none';
@@ -886,7 +919,8 @@
         const shape = window.Tools?.Shape;
         if (shape) shape.setShape(btn.dataset.shape);
 
-        document.querySelectorAll('.shape-btn').forEach(b => b.classList.remove('active'));
+        // Scope to shape buttons — sparkle/kaleido pickers share the class
+        document.querySelectorAll('.shape-btn[data-shape]').forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
 
         window.AudioManager.play('click');
@@ -896,6 +930,41 @@
     document.getElementById('shapeFilled')?.addEventListener('change', (e) => {
       const shape = window.Tools?.Shape;
       if (shape) shape.setFilled(e.target.checked);
+    });
+  }
+
+  // ─── Sparkle Style Panel ─────────────────────────────────
+  function setupSparklePanel() {
+    document.querySelectorAll('.shape-btn[data-sparkle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const sparkle = window.Tools?.SparkleBrush;
+        if (sparkle) sparkle.setStyle(btn.dataset.sparkle);
+
+        document.querySelectorAll('.shape-btn[data-sparkle]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+
+        // Picking a style means they want to use it
+        if (state.currentTool !== 'sparkle') setTool('sparkle');
+
+        window.AudioManager.play('sparkle');
+      });
+    });
+  }
+
+  // ─── Kaleidoscope Pattern Panel ──────────────────────────
+  function setupKaleidoPanel() {
+    document.querySelectorAll('.shape-btn[data-segments]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const kaleido = window.Tools?.KaleidoBrush;
+        if (kaleido) kaleido.setSegments(parseInt(btn.dataset.segments, 10));
+
+        document.querySelectorAll('.shape-btn[data-segments]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+
+        if (state.currentTool !== 'kaleido') setTool('kaleido');
+
+        window.AudioManager.play('sparkle');
+      });
     });
   }
 
@@ -983,6 +1052,10 @@
       document.getElementById('section-size').style.display = 'none';
       document.getElementById('section-stickers').style.display = 'none';
       document.getElementById('section-shapes').style.display = 'none';
+      const sparkleSection = document.getElementById('section-sparkle');
+      if (sparkleSection) sparkleSection.style.display = 'none';
+      const kaleidoSection = document.getElementById('section-kaleido');
+      if (kaleidoSection) kaleidoSection.style.display = 'none';
       sectionLayers.style.display = '';
       panelTitle.textContent = 'Layers';
       window.Layers.render();
@@ -1017,6 +1090,8 @@
     });
 
     setupShapePanel();
+    setupSparklePanel();
+    setupKaleidoPanel();
   }
 
   function openModal(id) {

@@ -13,6 +13,9 @@ window.Tools.SparkleBrush = (() => {
   let points = [];
   let isDrawing = false;
 
+  // Particle style: 'stars' | 'hearts' | 'bubbles' | 'confetti' | 'stardust'
+  let currentStyle = 'stars';
+
   /**
    * Catmull-Rom interpolation on a single axis.
    */
@@ -102,12 +105,69 @@ window.Tools.SparkleBrush = (() => {
   }
 
   /**
-   * Spawn sparkle particles at (x, y).
+   * Draw a small heart at (cx, cy) — path drawn in a 10-unit space.
+   */
+  function drawHeart(ctx, cx, cy, size, rotation) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rotation);
+    ctx.scale(size / 8, size / 8);
+    ctx.beginPath();
+    ctx.moveTo(0, 4);
+    ctx.bezierCurveTo(-6, -1, -3.5, -7, 0, -3);
+    ctx.bezierCurveTo(3.5, -7, 6, -1, 0, 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /**
+   * Draw a soap-bubble: translucent fill, bright rim, tiny highlight.
+   */
+  function drawBubble(ctx, cx, cy, radius, color) {
+    ctx.save();
+    ctx.globalAlpha = 0.18;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.globalAlpha = 0.65;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Highlight glint
+    ctx.globalAlpha = 0.8;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.arc(cx - radius * 0.35, cy - radius * 0.35, Math.max(0.6, radius * 0.22), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /**
+   * Draw a confetti piece: a small rotated rectangle in a party color.
+   */
+  function drawConfetti(ctx, cx, cy, size, rotation) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rotation);
+    ctx.fillStyle = `hsl(${Math.floor(Math.random() * 360)}, 85%, 60%)`;
+    ctx.fillRect(-size / 2, -size, size, size * 2);
+    ctx.restore();
+  }
+
+  /**
+   * Spawn particles at (x, y) according to the current style.
    */
   function spawnSparkles(ctx, x, y, state) {
     const { r, g, b } = parseColor(state.color);
     const spread = state.size * 2; // Scatter radius
-    const count = Math.floor(rand(3, 7)); // 3–6 particles
+    // Stardust is a fine mist — more, smaller particles
+    const count = currentStyle === 'stardust'
+      ? Math.floor(rand(8, 15))
+      : Math.floor(rand(3, 7));
 
     for (let i = 0; i < count; i++) {
       // Random offset within the spread radius (circular distribution)
@@ -117,19 +177,43 @@ window.Tools.SparkleBrush = (() => {
       const py = y + Math.sin(angle) * distance;
 
       const size = rand(2, 6);
-      const opacity = rand(0.3, 1.0);
-      const rotation = Math.random() * Math.PI; // Random rotation
+      const rotation = Math.random() * Math.PI;
 
       // Vary lightness slightly for visual depth
       const lightnessShift = Math.floor(rand(-30, 30));
       const cr = Math.min(255, Math.max(0, r + lightnessShift));
       const cg = Math.min(255, Math.max(0, g + lightnessShift));
       const cb = Math.min(255, Math.max(0, b + lightnessShift));
+      const color = `rgb(${cr}, ${cg}, ${cb})`;
 
       ctx.save();
-      ctx.globalAlpha = opacity;
-      ctx.fillStyle = `rgb(${cr}, ${cg}, ${cb})`;
-      drawStar(ctx, px, py, size, rotation);
+      switch (currentStyle) {
+        case 'hearts':
+          ctx.globalAlpha = rand(0.4, 1.0);
+          ctx.fillStyle = color;
+          drawHeart(ctx, px, py, rand(3, 7), rotation - Math.PI / 2 + rand(-0.5, 0.5));
+          break;
+        case 'bubbles':
+          drawBubble(ctx, px, py, rand(2, 7), color);
+          break;
+        case 'confetti':
+          ctx.globalAlpha = rand(0.6, 1.0);
+          drawConfetti(ctx, px, py, rand(2, 4), rotation);
+          break;
+        case 'stardust':
+          ctx.globalAlpha = rand(0.15, 0.5);
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.arc(px, py, rand(0.5, 1.8), 0, Math.PI * 2);
+          ctx.fill();
+          break;
+        case 'stars':
+        default:
+          ctx.globalAlpha = rand(0.3, 1.0);
+          ctx.fillStyle = color;
+          drawStar(ctx, px, py, size, rotation);
+          break;
+      }
       ctx.restore();
     }
   }
@@ -154,6 +238,14 @@ window.Tools.SparkleBrush = (() => {
 
   return {
     name: 'SparkleBrush',
+
+    /** Change the particle style. */
+    setStyle(name) {
+      const valid = ['stars', 'hearts', 'bubbles', 'confetti', 'stardust'];
+      if (valid.includes(name)) currentStyle = name;
+    },
+
+    get currentStyle() { return currentStyle; },
 
     /**
      * Start a new sparkle stroke.

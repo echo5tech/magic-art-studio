@@ -11,7 +11,9 @@ window.Tools = window.Tools || {};
 window.Tools.KaleidoBrush = (() => {
   'use strict';
 
-  const SEGMENTS = 6; // wedges; with mirroring → 12-fold symmetry
+  // Wedge count; with mirroring → 2x-fold symmetry.
+  // 2=butterfly, 4=clover, 6=snowflake, 8=star, 12=mandala
+  let segments = 6;
 
   let isDrawing = false;
   let lastX = 0;
@@ -34,8 +36,8 @@ window.Tools.KaleidoBrush = (() => {
     const dy = y - c.y;
     const points = [];
 
-    for (let i = 0; i < SEGMENTS; i++) {
-      const angle = (Math.PI * 2 * i) / SEGMENTS;
+    for (let i = 0; i < segments; i++) {
+      const angle = (Math.PI * 2 * i) / segments;
       const cos = Math.cos(angle);
       const sin = Math.sin(angle);
       // rotated
@@ -87,6 +89,14 @@ window.Tools.KaleidoBrush = (() => {
 
   return {
     name: 'KaleidoBrush',
+
+    /** Change the symmetry (wedge count). */
+    setSegments(n) {
+      const valid = [2, 4, 6, 8, 12];
+      if (valid.includes(n)) segments = n;
+    },
+
+    get segments() { return segments; },
 
     onPointerDown(ctx, x, y, state) {
       isDrawing = true;
