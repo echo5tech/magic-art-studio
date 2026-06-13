@@ -333,6 +333,15 @@ input:focus-visible,
   display: none;
 }
 
+/* Inline SVG tool glyphs (e.g. the eraser) sized like the emoji glyphs —
+   em-based so they scale with the button font-size in kids mode too */
+.tool-icon {
+  width: 1.35em;
+  height: 1.35em;
+  display: block;
+  pointer-events: none;
+}
+
 /* ============================================================
    Tooltip — single fixed element managed by JS (never clipped,
    500ms show delay like macOS, soft material)
