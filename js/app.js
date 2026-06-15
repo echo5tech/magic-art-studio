@@ -260,6 +260,10 @@
     setTimeout(() => window.showToast && window.showToast('✨ Welcome to Magic Art Studio!', 2500), 800);
     updateUndoRedoState();
 
+    // The bottom action bar (phones) shrinks the canvas area after the
+    // canvas was first sized — re-fit so it isn't clipped.
+    requestAnimationFrame(() => window.CanvasManager.resize());
+
     console.log('✨ Magic Art Studio v2 initialized!');
   }
 
@@ -1755,11 +1759,16 @@
     const popover = document.getElementById('actionPopover');
     const actionsRow = document.querySelector('.toolbar__actions');
     const secondary = document.getElementById('actionsSecondary');
+    const primary = document.getElementById('primaryActions');
+    const bottomBar = document.getElementById('bottomBar');
     if (!moreBtn || !popover || !actionsRow || !secondary) return;
 
     // Below 1200px the secondary actions live in the More popover so the
     // toolbar has room for the tool families without horizontal scrolling.
     const mq = window.matchMedia('(max-width: 1199px)');
+    // On phones the primary actions (New/Templates/Gallery/Share) move to a
+    // bottom bar so they stay one tap away while the top bar holds the tools.
+    const mqPhone = window.matchMedia('(max-width: 767px)');
 
     function close() {
       // Don't strand keyboard/AT focus inside the now-hidden popover
@@ -1772,13 +1781,22 @@
     closeActionPopover = close;
 
     // Moving the wrapper preserves button order and all listeners;
-    // display:contents lets children join either flex row or popover grid
+    // display:contents lets children join either flex row, popover grid or
+    // the bottom bar. Place secondary first so primary can anchor to it.
     function place() {
       if (mq.matches) {
         popover.appendChild(secondary);
       } else {
         actionsRow.insertBefore(secondary, moreBtn);
         close();
+      }
+      if (primary && bottomBar) {
+        if (mqPhone.matches) {
+          bottomBar.appendChild(primary);
+        } else {
+          const ref = actionsRow.contains(secondary) ? secondary : moreBtn;
+          actionsRow.insertBefore(primary, ref);
+        }
       }
     }
 
@@ -1806,6 +1824,7 @@
     });
 
     mq.addEventListener('change', place);
+    mqPhone.addEventListener('change', place);
     place();
   }
 

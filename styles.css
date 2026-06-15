@@ -94,6 +94,7 @@
 
   /* Floating-control stack (safe-area aware) */
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --bottom-bar-h: 0px;   /* height of the phone bottom action bar (set <768) */
   --float-1: calc(var(--space-lg) + var(--safe-bottom));
   --float-2: calc(var(--float-1) + 48px + var(--space-sm));
 
@@ -630,7 +631,8 @@ summary:focus-visible,
 
 /* Secondary actions live in this wrapper; display:contents lets the same
    buttons flow in the toolbar row on desktop and the popover grid on phones */
-.toolbar__actions-secondary {
+.toolbar__actions-secondary,
+.toolbar__actions-primary {
   display: contents;
 }
 
@@ -638,23 +640,98 @@ summary:focus-visible,
   display: none;
 }
 
+/* Visible labels only appear in the bottom bar (icon-only in the toolbar) */
+.action-label {
+  display: none;
+}
+
+/* ============================================================
+   Bottom action bar — phones only. Keeps the key document actions
+   (New, Templates, Gallery, Share) one tap away beneath the canvas.
+   ============================================================ */
+.bottom-bar {
+  display: flex;
+  align-items: stretch;
+  justify-content: space-around;
+  gap: var(--space-xs);
+  flex-shrink: 0;
+  z-index: 90;
+  background: var(--material-thick);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: var(--material-blur);
+  border-top: 1px solid var(--border-light);
+  box-shadow: 0 -1px 2px rgba(61, 58, 53, 0.04), 0 -8px 24px rgba(61, 58, 53, 0.06);
+  padding:
+    var(--space-xs)
+    calc(var(--space-sm) + env(safe-area-inset-right, 0px))
+    calc(var(--space-xs) + env(safe-area-inset-bottom, 0px))
+    calc(var(--space-sm) + env(safe-area-inset-left, 0px));
+}
+
+@supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .bottom-bar { background: var(--bg-panel-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+/* Empty (its actions are inline in the toolbar on tablet/desktop) → no bar */
+.bottom-bar:empty {
+  display: none;
+}
+
+.bottom-bar .tool-btn {
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 2px;
+  width: auto;
+  height: auto;
+  min-height: 48px;
+  padding: var(--space-xs) var(--space-xs) calc(var(--space-xs) + 1px);
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  font-size: 1.45rem;
+}
+
+.bottom-bar .tool-btn .action-label {
+  display: block;
+  font-family: var(--font-display);
+  font-size: 0.625rem;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--text-muted);
+}
+
+.mode-kids .bottom-bar .tool-btn {
+  font-size: 1.7rem;
+}
+
+.mode-kids .bottom-bar .tool-btn .action-label {
+  font-size: var(--text-caption);
+}
+
 /* The ⋯ trigger only exists on phones */
 #btn-more { display: none; }
 
 /* Tablets & landscape phones: secondary actions collapse into the More
    popover (relocated by JS) so the tool families never need to scroll. */
+/* Tablets & landscape phones: secondary actions collapse into the More
+   popover (relocated by JS) so the tool families never need to scroll. The
+   decorative brand is dropped too — only desktop (>=1200) has room for it. */
 @media (max-width: 1199px) {
   #btn-more { display: flex; }
   .toolbar__actions > .toolbar__separator { display: none; }
+  .toolbar__brand { display: none; }
 }
 
 @media (max-width: 767px) {
+  /* The bottom action bar is present on phones; lift the fixed fullscreen
+     button above it (the zoom pill is inside the canvas and auto-clears) */
+  :root {
+    --bottom-bar-h: calc(56px + var(--safe-bottom));
+  }
+
   .toolbar__separator { display: none; }
 
-  /* Give the tool families the whole bar on phones: the brand and the
-     current-colour dot are dropped (colour lives in the panel), and redo
-     has moved into the More popover. */
-  .toolbar__brand,
+  /* The current-colour dot is dropped on phones (colour lives in the panel)
+     and redo has moved into the More popover, giving the families the bar. */
   .current-color-btn {
     display: none;
   }
@@ -2565,7 +2642,7 @@ summary:focus-visible,
    ============================================================ */
 .fullscreen-btn {
   position: fixed;
-  bottom: var(--float-2);
+  bottom: calc(var(--float-2) + var(--bottom-bar-h));
   right: calc(var(--space-lg) + env(safe-area-inset-right, 0px));
   z-index: 50;
   width: 40px;

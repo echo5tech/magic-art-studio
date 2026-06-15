@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap">
-  <link rel="stylesheet" href="styles.css?v=10">
+  <link rel="stylesheet" href="styles.css?v=11">
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <meta name="apple-mobile-web-app-title" content="Art Studio">
@@ -99,31 +99,33 @@
           ↩️
         </button>
         <div class="toolbar__separator"></div>
-        <!-- On phones this wrapper relocates into the More popover -->
+        <!-- Primary actions: inline on tablet/desktop, relocate to the
+             bottom action bar on phones -->
+        <div class="toolbar__actions-primary" id="primaryActions">
+          <button class="tool-btn" data-action="new" data-tooltip="New Drawing" id="btn-new" aria-label="New drawing">
+            <span class="action-emoji" aria-hidden="true">📄</span><span class="action-label">New</span>
+          </button>
+          <button class="tool-btn" data-action="templates" data-tooltip="Templates" id="btn-templates" aria-label="Coloring Templates">
+            <span class="action-emoji" aria-hidden="true">📋</span><span class="action-label">Templates</span>
+          </button>
+          <button class="tool-btn" data-action="gallery" data-tooltip="Gallery" id="btn-gallery" aria-label="My Gallery">
+            <span class="action-emoji" aria-hidden="true">🖼️</span><span class="action-label">Gallery</span>
+          </button>
+          <button class="tool-btn" data-action="share" data-tooltip="Share" id="btn-share" aria-label="Share drawing">
+            <span class="action-emoji" aria-hidden="true">📤</span><span class="action-label">Share</span>
+          </button>
+        </div>
+        <!-- Secondary actions relocate into the More popover below 1200px -->
         <div class="toolbar__actions-secondary" id="actionsSecondary">
           <button class="tool-btn" data-action="redo" data-tooltip="Redo" id="btn-redo" aria-label="Redo">
             ↪️
           </button>
-          <button class="tool-btn" data-action="gallery" data-tooltip="Gallery" id="btn-gallery" aria-label="My Gallery">
-            🖼️
-          </button>
-          <button class="tool-btn" data-action="templates" data-tooltip="Templates" id="btn-templates" aria-label="Coloring Templates">
-            📋
+          <button class="tool-btn" data-action="save" data-tooltip="Save" id="btn-save" aria-label="Save drawing">
+            💾
           </button>
           <button class="tool-btn" data-action="layers" data-tooltip="Layers" id="btn-layers" aria-label="Layers">
             📑
           </button>
-          <div class="toolbar__separator"></div>
-          <button class="tool-btn" data-action="save" data-tooltip="Save" id="btn-save" aria-label="Save drawing">
-            💾
-          </button>
-          <button class="tool-btn" data-action="share" data-tooltip="Share" id="btn-share" aria-label="Share drawing">
-            📤
-          </button>
-          <button class="tool-btn" data-action="new" data-tooltip="New Drawing" id="btn-new" aria-label="New drawing">
-            📄
-          </button>
-          <div class="toolbar__separator"></div>
           <button class="tool-btn" data-action="mode" data-tooltip="Mode" id="btn-mode" aria-label="Switch mode">
             🧸
           </button>
@@ -350,6 +352,10 @@
       </div>
     </main>
 
+    <!-- ===== Bottom Action Bar (phones) — keeps the key document actions
+         one tap away while the top bar holds the tools ===== -->
+    <nav class="bottom-bar" id="bottomBar" aria-label="Drawing actions"></nav>
+
     <!-- ===== Text Input Popup ===== -->
     <div class="text-input-popup" id="textPopup" role="dialog" aria-label="Add text">
       <input type="text" id="textInput" placeholder="Type something fun!" maxlength="50" aria-label="Text to place">
@@ -444,7 +450,7 @@
   <script src="js/zoom.js?v=4"></script>
   <script src="js/templates.js?v=4"></script>
   <script src="js/audio.js?v=5"></script>
-  <script src="js/app.js?v=14"></script>
+  <script src="js/app.js?v=15"></script>
   <script>
     // Register service worker for offline support + atomic updates.
     // When a new worker takes control mid-session, the page is running new
