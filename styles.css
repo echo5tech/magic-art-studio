@@ -261,6 +261,155 @@ summary:focus-visible,
   display: none;
 }
 
+/* ============================================================
+   Tool family buttons (toolbar) — one per family, no scrolling.
+   Each shows the active tool in its family; variants are chosen in
+   the side panel's "Tool" section.
+   ============================================================ */
+.family-btn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  height: var(--control-size);
+  min-width: var(--control-size);
+  padding: 0 var(--space-xs);
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+  scroll-snap-align: start;
+  transition:
+    background var(--duration-fast) var(--ease-smooth),
+    color var(--duration-fast) var(--ease-smooth),
+    transform var(--duration-normal) var(--ease-spring);
+}
+
+.family-btn__icon {
+  font-size: 1.2rem;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.family-btn__icon .tool-icon {
+  width: 1.35em;
+  height: 1.35em;
+}
+
+.family-btn__label {
+  display: none;          /* phones: icon only (shown >=768 below) */
+  font-family: var(--font-display);
+  font-size: 0.625rem;
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .family-btn:hover {
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+  }
+}
+
+.family-btn:active {
+  transform: scale(0.94);
+  transition-duration: 0ms;
+}
+
+.family-btn.active {
+  background: var(--accent-primary);
+  color: var(--text-primary);
+  box-shadow: 0 2px 8px rgba(168, 213, 186, 0.35);
+}
+
+/* On wide screens there's room for the family word beside the icon */
+@media (min-width: 1000px) {
+  .family-btn {
+    flex-direction: row;
+    gap: var(--space-xs);
+    padding: 0 var(--space-sm);
+  }
+  .family-btn__label {
+    display: block;
+    font-size: var(--text-caption);
+  }
+}
+
+/* ============================================================
+   Tool variant picker — drops down under the tapped family button.
+   A floating popover (JS positions it), so it costs no panel/canvas space.
+   ============================================================ */
+.tool-variant-popover {
+  position: fixed;
+  z-index: 250;
+  display: none;
+  padding: var(--space-sm);
+  background: var(--material-thick);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: var(--material-blur);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lifted);
+  max-width: min(94vw, 360px);
+}
+
+@supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .tool-variant-popover { background: var(--bg-panel-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+.tool-variant-popover.visible {
+  display: block;
+  animation: popIn var(--duration-normal) var(--ease-spring);
+}
+
+.tool-variant-group {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(48px, 1fr));
+  gap: var(--space-sm);
+}
+
+.tool-variant-popover .tool-btn {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  font-size: 1.5rem;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  scroll-snap-align: none;
+}
+
+/* Keep variants colourful even in Studio mode (ID selector beats the
+   toolbar's grayscale-inactive rule regardless of source order) */
+.mode-studio #toolVariantPopover .tool-btn[data-tool] {
+  filter: none;
+  opacity: 1;
+}
+
+.tool-variant-popover .tool-btn .tool-icon {
+  width: 1.5em;
+  height: 1.5em;
+}
+
+.tool-variant-popover .tool-btn.active {
+  background: var(--accent-primary);
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 2px var(--accent-primary);
+}
+
+.mode-kids .tool-variant-popover .tool-btn {
+  font-size: 1.9rem;
+}
+
 /* Related tools cluster with breathing room between groups */
 .tool-group {
   display: flex;
@@ -492,9 +641,46 @@ summary:focus-visible,
 /* The ⋯ trigger only exists on phones */
 #btn-more { display: none; }
 
-@media (max-width: 767px) {
+/* Tablets & landscape phones: secondary actions collapse into the More
+   popover (relocated by JS) so the tool families never need to scroll. */
+@media (max-width: 1199px) {
   #btn-more { display: flex; }
-  .toolbar__actions .toolbar__separator { display: none; }
+  .toolbar__actions > .toolbar__separator { display: none; }
+}
+
+@media (max-width: 767px) {
+  .toolbar__separator { display: none; }
+
+  /* Give the tool families the whole bar on phones: the brand and the
+     current-colour dot are dropped (colour lives in the panel), and redo
+     has moved into the More popover. */
+  .toolbar__brand,
+  .current-color-btn {
+    display: none;
+  }
+
+  .toolbar {
+    gap: var(--space-xs);
+    padding-left: calc(var(--space-xs) + env(safe-area-inset-left, 0px));
+    padding-right: calc(var(--space-xs) + env(safe-area-inset-right, 0px));
+  }
+
+  /* Families share the available width evenly, staying tappable */
+  .toolbar__tools {
+    gap: 2px;
+    justify-content: space-between;
+    overflow: visible;            /* nothing to scroll now */
+    scroll-snap-type: none;
+    padding: var(--space-xs) 0;
+  }
+
+  .family-btn {
+    flex: 1 1 0;
+    min-width: 44px;
+    max-width: 72px;
+    min-height: 44px;   /* keep a >=44px touch target even in Studio (40px) */
+    padding: 0;
+  }
 }
 
 /* ============================================================
@@ -1906,6 +2092,10 @@ summary:focus-visible,
     font-size: 1.3rem;
   }
 
+  .family-btn__icon {
+    font-size: 1.3rem;
+  }
+
   .toolbar {
     gap: var(--space-sm);
     padding-left: calc(var(--space-lg) + env(safe-area-inset-left, 0px));
@@ -2353,12 +2543,14 @@ summary:focus-visible,
   100% { transform: rotate(0deg) scale(1); }
 }
 
-.tool-btn.wiggle {
+.tool-btn.wiggle,
+.family-btn.wiggle {
   animation: toolWiggle 0.4s ease-in-out forwards;
 }
 
 /* Studio mode keeps it composed: a simple settle pulse */
-.mode-studio .tool-btn.wiggle {
+.mode-studio .tool-btn.wiggle,
+.mode-studio .family-btn.wiggle {
   animation: studioPulse 0.3s var(--ease-out-soft) forwards;
 }
 

@@ -88,6 +88,42 @@
     'spray', 'fill', 'shape', 'stamp', 'eraser'
   ];
 
+  // Tool families — the toolbar shows one button per family (no horizontal
+  // scrolling); the specific variant is chosen in the panel's "Tool" section.
+  const TOOL_FAMILIES = [
+    { id: 'draw',   label: 'Brush',       tools: ['paintbrush', 'pencil', 'marker', 'highlighter', 'crayon', 'calligraphy', 'watercolor'] },
+    { id: 'magic',  label: 'Magic Brush', tools: ['rainbow', 'sparkle', 'glow', 'kaleido', 'spray'] },
+    { id: 'fill',   label: 'Color Tools', tools: ['fill', 'eyedropper'] },
+    { id: 'make',   label: 'Create',      tools: ['shape', 'text', 'stamp'] },
+    { id: 'eraser', label: 'Eraser',      tools: ['eraser'] }
+  ];
+
+  // Glyph shown on each family button (= its currently-selected tool).
+  // Eraser uses the inline SVG already in its button, so it's omitted here.
+  const TOOL_EMOJI = {
+    paintbrush: '🖌️', pencil: '✏️', marker: '🖊️', highlighter: '🟨',
+    crayon: '🖍️', calligraphy: '🖋️', watercolor: '💧',
+    rainbow: '🌈', sparkle: '✨', glow: '🔆', kaleido: '❄️', spray: '💨',
+    fill: '🪣', eyedropper: '🎯', shape: '⬟', text: '🔤', stamp: '😃'
+  };
+
+  // Last-used tool per family (sensible first-run defaults)
+  const familyCurrent = { draw: 'paintbrush', magic: 'sparkle', fill: 'fill', make: 'shape', eraser: 'eraser' };
+
+  function familyOf(toolName) {
+    return TOOL_FAMILIES.find((f) => f.tools.includes(toolName)) || null;
+  }
+
+  // The tool a family button should activate: its last-used tool if that's
+  // allowed in the current mode, else the first allowed tool in the family.
+  function familyTargetTool(familyId) {
+    const fam = TOOL_FAMILIES.find((f) => f.id === familyId);
+    if (!fam) return null;
+    const cur = familyCurrent[familyId];
+    if (cur && isToolAllowed(cur)) return cur;
+    return fam.tools.find((t) => isToolAllowed(t)) || cur;
+  }
+
   // SFX map per tool
   const toolSFX = {
     paintbrush:  'brush',
@@ -185,6 +221,7 @@
     setupFullscreen();
     setupTooltips();
     setupActionOverflow();
+    setupVariantPopover();
     setupToolbarScrollAffordance();
 
     // Initialize audio on first interaction
@@ -281,6 +318,11 @@
       // Re-apply section visibility (e.g. leaving layers view)
       updatePanelSections(state.currentTool);
     }
+
+    // Refresh family-button glyphs (a family's last tool may now be
+    // disallowed and should fall back to an allowed one)
+    updateFamilyBar(state.currentTool);
+    closeVariantPopover();
 
     updateModeButton();
     // Tool widths changed — re-evaluate the scroller fade mask
@@ -494,6 +536,8 @@
   function setTool(toolName) {
     if (!isToolAllowed(toolName)) return;
 
+    closeVariantPopover();
+
     // Never switch tools mid-stroke
     if (state.isDrawing) cancelActiveStroke();
 
@@ -514,6 +558,11 @@
       btn.setAttribute('aria-pressed', String(isActive));
     });
 
+    // Remember this as the family's current tool and refresh the family bar
+    const fam = familyOf(toolName);
+    if (fam) familyCurrent[fam.id] = toolName;
+    updateFamilyBar(toolName);
+
     const tool = getActiveTool();
     mainCanvas.style.cursor = (tool && tool.getCursor) ? tool.getCursor() : 'crosshair';
 
@@ -525,6 +574,139 @@
     updateSizePreview();
     wiggleTool(toolName);
     window.AudioManager.play('click');
+  }
+
+  /**
+   * Reflect the active tool on the family bar: highlight its family, and
+   * show each family button's current tool glyph. Eraser keeps its inline SVG.
+   */
+  function updateFamilyBar(activeTool) {
+    const activeFamily = familyOf(activeTool);
+    document.querySelectorAll('.family-btn[data-family]').forEach((btn) => {
+      const id = btn.dataset.family;
+      const isActive = !!activeFamily && activeFamily.id === id;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-pressed', String(isActive));
+      if (id !== 'eraser') {
+        const iconEl = btn.querySelector('.family-btn__icon');
+        if (iconEl) {
+          const glyph = TOOL_EMOJI[familyTargetTool(id)];
+          if (glyph) iconEl.textContent = glyph;
+        }
+      }
+    });
+  }
+
+  // ─── Tool variant popover ────────────────────────────────
+  let closeVariantPopover = () => {};
+
+  /** Show only the given family's variant group (mode-allowed ones). */
+  function populateVariantPopover(familyId) {
+    const pop = document.getElementById('toolVariantPopover');
+    if (!pop) return 0;
+    let allowed = 0;
+    pop.querySelectorAll('.tool-variant-group').forEach((group) => {
+      const isActive = group.dataset.family === familyId;
+      group.style.display = isActive ? 'grid' : 'none';
+      group.querySelectorAll('.tool-btn[data-tool]').forEach((btn) => {
+        const ok = isActive && isToolAllowed(btn.dataset.tool);
+        btn.hidden = !ok;
+        if (ok) allowed += 1;
+      });
+    });
+    return allowed;
+  }
+
+  /** Open the variant popover anchored under a family button. */
+  function openVariantPopover(familyId, anchorBtn) {
+    const pop = document.getElementById('toolVariantPopover');
+    if (!pop || !anchorBtn) return;
+    const count = populateVariantPopover(familyId);
+    if (count < 2) { closeVariantPopover(); return; }
+
+    // Lay the variants in a tidy grid (the popover is shrink-to-fit, so the
+    // columns + width are set explicitly rather than via auto-fit). Shrink
+    // the cell to the available width so it never overflows tiny phones.
+    const margin = 8;
+    const gap = 8;   // var(--space-sm)
+    const pad = 16;  // popover padding (8 each side)
+    const cols = Math.min(count, 5);
+    const ideal = (state.mode === 'kids') ? 58 : 52;
+    const avail = (window.innerWidth - margin * 2) - pad - gap * (cols - 1);
+    const cell = Math.max(40, Math.min(ideal, Math.floor(avail / cols)));
+    const group = pop.querySelector(`.tool-variant-group[data-family="${familyId}"]`);
+    if (group) group.style.gridTemplateColumns = `repeat(${cols}, ${cell}px)`;
+    pop.style.maxWidth = (window.innerWidth - margin * 2) + 'px';
+
+    pop.classList.add('visible');
+    anchorBtn.setAttribute('aria-expanded', 'true');
+
+    // Position: centred under the button, clamped within the viewport.
+    // offsetWidth is the untransformed width (popIn animates scale).
+    const r = anchorBtn.getBoundingClientRect();
+    const pw = pop.offsetWidth;
+    let left = r.left + r.width / 2 - pw / 2;
+    left = Math.max(margin, Math.min(left, window.innerWidth - pw - margin));
+    pop.style.left = Math.round(left) + 'px';
+    pop.style.top = Math.round(r.bottom + 6) + 'px';
+
+    // Move focus into the popover for keyboard/AT users (preventScroll:
+    // the popover is position:fixed, so a plain focus could scroll the page)
+    if (group) {
+      const first = group.querySelector('.tool-btn[data-tool]:not([hidden]).active')
+        || group.querySelector('.tool-btn[data-tool]:not([hidden])');
+      if (first) first.focus({ preventScroll: true });
+    }
+  }
+
+  function setupVariantPopover() {
+    const pop = document.getElementById('toolVariantPopover');
+    if (!pop) return;
+
+    closeVariantPopover = function close() {
+      if (!pop.classList.contains('visible')) return;
+      const refocusFamily = pop.contains(document.activeElement);
+      pop.classList.remove('visible');
+      document.querySelectorAll('.family-btn[aria-expanded]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
+      if (refocusFamily) {
+        const fam = familyOf(state.currentTool);
+        const fb = fam && document.getElementById('family-' + fam.id);
+        if (fb) fb.focus();
+      }
+    };
+
+    // Picking a variant dismisses the popover (setTool already does too)
+    pop.addEventListener('click', (e) => {
+      if (e.target.closest('.tool-btn[data-tool]')) closeVariantPopover();
+    });
+
+    // An outside tap dismisses and is consumed so it can't paint on the
+    // canvas; taps on a family button are left for its own handler.
+    // (No resize/scroll auto-close — those fire spuriously on mobile when
+    // the URL bar shows/hides and would make the popover flaky.)
+    document.addEventListener('pointerdown', (e) => {
+      if (!pop.classList.contains('visible')) return;
+      if (pop.contains(e.target) || e.target.closest('.family-btn[data-family]')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      closeVariantPopover();
+    }, { capture: true });
+
+    document.addEventListener('keydown', (e) => {
+      if (!pop.classList.contains('visible')) return;
+      if (e.key === 'Escape') { closeVariantPopover(); return; }
+      if (e.key !== 'Tab') return;
+      // Trap Tab within the visible variants so keyboard users stay in the popover
+      const items = [...pop.querySelectorAll('.tool-btn[data-tool]:not([hidden])')]
+        .filter((b) => b.offsetParent !== null);
+      if (!items.length) return;
+      const firstEl = items[0], lastEl = items[items.length - 1];
+      if (e.shiftKey && document.activeElement === firstEl) {
+        e.preventDefault(); lastEl.focus({ preventScroll: true });
+      } else if (!e.shiftKey && document.activeElement === lastEl) {
+        e.preventDefault(); firstEl.focus({ preventScroll: true });
+      }
+    });
   }
 
   /** Show a panel section with a soft entrance if it was hidden. */
@@ -606,9 +788,21 @@
 
   // ─── Toolbar Events ──────────────────────────────────────
   function setupToolbarEvents() {
+    // Variant buttons (in the panel) select a specific tool
     document.querySelectorAll('.tool-btn[data-tool]').forEach((btn) => {
       btn.addEventListener('click', () => {
         setTool(btn.dataset.tool);
+      });
+    });
+
+    // Family buttons (in the toolbar) select that family's current tool,
+    // then drop down a popover to pick a specific variant
+    document.querySelectorAll('.family-btn[data-family]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.family;
+        const target = familyTargetTool(id);
+        if (target) setTool(target);     // also closes any open popover
+        openVariantPopover(id, btn);     // no-op for single-variant families
       });
     });
 
@@ -1418,7 +1612,12 @@
 
   function wiggleTool(toolName) {
     if (prefersReducedMotion.matches) return;
-    const btn = document.querySelector(`.tool-btn[data-tool="${toolName}"]`);
+    // Wiggle the family button in the toolbar (always visible) so tool
+    // selection gives feedback even when the panel is closed
+    const fam = familyOf(toolName);
+    const btn = fam
+      ? document.getElementById('family-' + fam.id)
+      : document.querySelector(`.tool-btn[data-tool="${toolName}"]`);
     if (!btn) return;
     btn.classList.remove('wiggle');
     // Force reflow so animation re-triggers
@@ -1558,7 +1757,9 @@
     const secondary = document.getElementById('actionsSecondary');
     if (!moreBtn || !popover || !actionsRow || !secondary) return;
 
-    const mq = window.matchMedia('(max-width: 767px)');
+    // Below 1200px the secondary actions live in the More popover so the
+    // toolbar has room for the tool families without horizontal scrolling.
+    const mq = window.matchMedia('(max-width: 1199px)');
 
     function close() {
       // Don't strand keyboard/AT focus inside the now-hidden popover

@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap">
-  <link rel="stylesheet" href="styles.css?v=9">
+  <link rel="stylesheet" href="styles.css?v=10">
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <meta name="apple-mobile-web-app-title" content="Art Studio">
@@ -52,69 +52,28 @@
 
       <div class="toolbar__separator"></div>
 
-      <!-- Drawing Tools (scrollable strip, grouped by family) -->
-      <div class="toolbar__tools" role="group" aria-label="Drawing tools">
-        <div class="tool-group" role="group" aria-label="Pens and brushes">
-          <button class="tool-btn active" data-tool="paintbrush" data-tooltip="Magic Brush" id="tool-paintbrush" aria-label="Magic Brush" aria-pressed="true">
-            🖌️
-          </button>
-          <button class="tool-btn" data-tool="pencil" data-tooltip="Pencil" id="tool-pencil" aria-label="Pencil" aria-pressed="false">
-            ✏️
-          </button>
-          <button class="tool-btn" data-tool="marker" data-tooltip="Marker" id="tool-marker" aria-label="Marker" aria-pressed="false">
-            🖊️
-          </button>
-          <button class="tool-btn" data-tool="highlighter" data-tooltip="Highlighter" id="tool-highlighter" aria-label="Highlighter" aria-pressed="false">
-            🟨
-          </button>
-          <button class="tool-btn" data-tool="crayon" data-tooltip="Crayon" id="tool-crayon" aria-label="Crayon" aria-pressed="false">
-            🖍️
-          </button>
-          <button class="tool-btn" data-tool="calligraphy" data-tooltip="Calligraphy Pen" id="tool-calligraphy" aria-label="Calligraphy Pen" aria-pressed="false">
-            🖋️
-          </button>
-          <button class="tool-btn" data-tool="watercolor" data-tooltip="Watercolor" id="tool-watercolor" aria-label="Watercolor" aria-pressed="false">
-            💧
-          </button>
-        </div>
-        <div class="tool-group" role="group" aria-label="Magic brushes">
-          <button class="tool-btn" data-tool="rainbow" data-tooltip="Rainbow Brush" id="tool-rainbow" aria-label="Rainbow Brush" aria-pressed="false">
-            🌈
-          </button>
-          <button class="tool-btn" data-tool="sparkle" data-tooltip="Sparkle Brush" id="tool-sparkle" aria-label="Sparkle Brush" aria-pressed="false">
-            ✨
-          </button>
-          <button class="tool-btn" data-tool="glow" data-tooltip="Glow Brush" id="tool-glow" aria-label="Glow Brush" aria-pressed="false">
-            🔆
-          </button>
-          <button class="tool-btn" data-tool="kaleido" data-tooltip="Kaleidoscope" id="tool-kaleido" aria-label="Kaleidoscope Brush" aria-pressed="false">
-            ❄️
-          </button>
-          <button class="tool-btn" data-tool="spray" data-tooltip="Spray Paint" id="tool-spray" aria-label="Spray Paint" aria-pressed="false">
-            💨
-          </button>
-        </div>
-        <div class="tool-group" role="group" aria-label="Color tools">
-          <button class="tool-btn" data-tool="fill" data-tooltip="Paint Bucket" id="tool-fill" aria-label="Paint Bucket" aria-pressed="false">
-            🪣
-          </button>
-          <button class="tool-btn" data-tool="eyedropper" data-tooltip="Color Picker" id="tool-eyedropper" aria-label="Color Picker" aria-pressed="false">
-            🎯
-          </button>
-        </div>
-        <div class="tool-group" role="group" aria-label="Objects">
-          <button class="tool-btn" data-tool="shape" data-tooltip="Shapes" id="tool-shape" aria-label="Shapes" aria-pressed="false">
-            ⬟
-          </button>
-          <button class="tool-btn" data-tool="text" data-tooltip="Text" id="tool-text" aria-label="Text" aria-pressed="false">
-            🔤
-          </button>
-          <button class="tool-btn" data-tool="stamp" data-tooltip="Stickers" id="tool-stamp" aria-label="Stickers" aria-pressed="false">
-            😃
-          </button>
-        </div>
-        <div class="tool-group" role="group" aria-label="Eraser">
-          <button class="tool-btn" data-tool="eraser" data-tooltip="Eraser" id="tool-eraser" aria-label="Eraser" aria-pressed="false">
+      <!-- Tool families — one button per family, no horizontal scrolling.
+           Each shows the family's current tool; specific variants are
+           picked in the "Tool" section of the side panel. -->
+      <div class="toolbar__tools" role="group" aria-label="Tools">
+        <button class="family-btn active" data-family="draw" id="family-draw" data-tooltip="Brushes &amp; pens" aria-label="Brushes and pens" aria-pressed="true" aria-haspopup="true" aria-expanded="false" aria-controls="toolVariantPopover">
+          <span class="family-btn__icon" aria-hidden="true">🖌️</span>
+          <span class="family-btn__label">Draw</span>
+        </button>
+        <button class="family-btn" data-family="magic" id="family-magic" data-tooltip="Magic brushes" aria-label="Magic brushes" aria-pressed="false" aria-haspopup="true" aria-expanded="false" aria-controls="toolVariantPopover">
+          <span class="family-btn__icon" aria-hidden="true">✨</span>
+          <span class="family-btn__label">Magic</span>
+        </button>
+        <button class="family-btn" data-family="fill" id="family-fill" data-tooltip="Fill &amp; color picker" aria-label="Fill and color picker" aria-pressed="false" aria-haspopup="true" aria-expanded="false" aria-controls="toolVariantPopover">
+          <span class="family-btn__icon" aria-hidden="true">🪣</span>
+          <span class="family-btn__label">Fill</span>
+        </button>
+        <button class="family-btn" data-family="make" id="family-make" data-tooltip="Shapes, text &amp; stickers" aria-label="Create shapes, text and stickers" aria-pressed="false" aria-haspopup="true" aria-expanded="false" aria-controls="toolVariantPopover">
+          <span class="family-btn__icon" aria-hidden="true">⬟</span>
+          <span class="family-btn__label">Create</span>
+        </button>
+        <button class="family-btn" data-family="eraser" id="family-eraser" data-tooltip="Eraser" aria-label="Eraser" aria-pressed="false">
+          <span class="family-btn__icon" aria-hidden="true">
             <svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true">
               <g transform="rotate(-32 12 12)">
                 <clipPath id="eraserBody"><rect x="3" y="8" width="18" height="9" rx="2.6"/></clipPath>
@@ -125,8 +84,9 @@
                 <rect x="3" y="8" width="18" height="9" rx="2.6" fill="none" stroke="#3D3A35" stroke-width="1.5" stroke-linejoin="round"/>
               </g>
             </svg>
-          </button>
-        </div>
+          </span>
+          <span class="family-btn__label">Erase</span>
+        </button>
       </div>
 
       <button class="current-color-btn" id="currentColorDot" aria-label="Current color — open color picker"></button>
@@ -138,12 +98,12 @@
         <button class="tool-btn" data-action="undo" data-tooltip="Undo" id="btn-undo" aria-label="Undo">
           ↩️
         </button>
-        <button class="tool-btn" data-action="redo" data-tooltip="Redo" id="btn-redo" aria-label="Redo">
-          ↪️
-        </button>
         <div class="toolbar__separator"></div>
         <!-- On phones this wrapper relocates into the More popover -->
         <div class="toolbar__actions-secondary" id="actionsSecondary">
+          <button class="tool-btn" data-action="redo" data-tooltip="Redo" id="btn-redo" aria-label="Redo">
+            ↪️
+          </button>
           <button class="tool-btn" data-action="gallery" data-tooltip="Gallery" id="btn-gallery" aria-label="My Gallery">
             🖼️
           </button>
@@ -179,6 +139,35 @@
 
     <!-- Overflow popover for secondary actions (phones) -->
     <div class="action-popover" id="actionPopover" role="group" aria-label="More actions"></div>
+
+    <!-- Tool variant picker — drops down under the tapped family button -->
+    <div class="tool-variant-popover" id="toolVariantPopover" role="group" aria-label="Choose a tool">
+      <div class="tool-variant-group" data-family="draw">
+        <button class="tool-btn active" data-tool="paintbrush" data-tooltip="Magic Brush" id="tool-paintbrush" aria-label="Magic Brush" aria-pressed="true">🖌️</button>
+        <button class="tool-btn" data-tool="pencil" data-tooltip="Pencil" id="tool-pencil" aria-label="Pencil" aria-pressed="false">✏️</button>
+        <button class="tool-btn" data-tool="marker" data-tooltip="Marker" id="tool-marker" aria-label="Marker" aria-pressed="false">🖊️</button>
+        <button class="tool-btn" data-tool="highlighter" data-tooltip="Highlighter" id="tool-highlighter" aria-label="Highlighter" aria-pressed="false">🟨</button>
+        <button class="tool-btn" data-tool="crayon" data-tooltip="Crayon" id="tool-crayon" aria-label="Crayon" aria-pressed="false">🖍️</button>
+        <button class="tool-btn" data-tool="calligraphy" data-tooltip="Calligraphy Pen" id="tool-calligraphy" aria-label="Calligraphy Pen" aria-pressed="false">🖋️</button>
+        <button class="tool-btn" data-tool="watercolor" data-tooltip="Watercolor" id="tool-watercolor" aria-label="Watercolor" aria-pressed="false">💧</button>
+      </div>
+      <div class="tool-variant-group" data-family="magic">
+        <button class="tool-btn" data-tool="rainbow" data-tooltip="Rainbow Brush" id="tool-rainbow" aria-label="Rainbow Brush" aria-pressed="false">🌈</button>
+        <button class="tool-btn" data-tool="sparkle" data-tooltip="Sparkle Brush" id="tool-sparkle" aria-label="Sparkle Brush" aria-pressed="false">✨</button>
+        <button class="tool-btn" data-tool="glow" data-tooltip="Glow Brush" id="tool-glow" aria-label="Glow Brush" aria-pressed="false">🔆</button>
+        <button class="tool-btn" data-tool="kaleido" data-tooltip="Kaleidoscope" id="tool-kaleido" aria-label="Kaleidoscope Brush" aria-pressed="false">❄️</button>
+        <button class="tool-btn" data-tool="spray" data-tooltip="Spray Paint" id="tool-spray" aria-label="Spray Paint" aria-pressed="false">💨</button>
+      </div>
+      <div class="tool-variant-group" data-family="fill">
+        <button class="tool-btn" data-tool="fill" data-tooltip="Paint Bucket" id="tool-fill" aria-label="Paint Bucket" aria-pressed="false">🪣</button>
+        <button class="tool-btn" data-tool="eyedropper" data-tooltip="Color Picker" id="tool-eyedropper" aria-label="Color Picker" aria-pressed="false">🎯</button>
+      </div>
+      <div class="tool-variant-group" data-family="make">
+        <button class="tool-btn" data-tool="shape" data-tooltip="Shapes" id="tool-shape" aria-label="Shapes" aria-pressed="false">⬟</button>
+        <button class="tool-btn" data-tool="text" data-tooltip="Text" id="tool-text" aria-label="Text" aria-pressed="false">🔤</button>
+        <button class="tool-btn" data-tool="stamp" data-tooltip="Stickers" id="tool-stamp" aria-label="Stickers" aria-pressed="false">😃</button>
+      </div>
+    </div>
 
     <!-- ===== Side Panel ===== -->
     <div class="panel-overlay" id="panelOverlay"></div>
@@ -455,7 +444,7 @@
   <script src="js/zoom.js?v=4"></script>
   <script src="js/templates.js?v=4"></script>
   <script src="js/audio.js?v=5"></script>
-  <script src="js/app.js?v=13"></script>
+  <script src="js/app.js?v=14"></script>
   <script>
     // Register service worker for offline support + atomic updates.
     // When a new worker takes control mid-session, the page is running new
