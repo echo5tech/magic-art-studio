@@ -77,8 +77,20 @@
 
   /* Layout */
   --toolbar-height: 56px;
-  --panel-width: 260px;
+  /* Phones: a wide slide-over overlay fits more swatches per row so the
+     16-colour grid stays ~3 rows. Tablet/desktop override to a fixed rail. */
+  --panel-width: min(92vw, 340px);
   --control-size: 40px;
+
+  /* Responsive side-panel layout (defaults = single page on phones;
+     regime media queries below retune these for short/landscape viewports) */
+  --panel-width-wide: clamp(340px, 50vw, 480px);
+  --panel-cols: 1;          /* grid columns for the option cards */
+  --panel-gap: var(--space-md);   /* inter-card spacing (was .panel-section margin) */
+  --panel-pad: var(--space-md);   /* .side-panel__content padding */
+  /* Color/sticker/shape sub-grids auto-fit as many >=--swatch-min swatches
+     as the card is wide — adapts to any resolution & to 1- or 2-col panels */
+  --swatch-min: 36px;
 
   /* Floating-control stack (safe-area aware) */
   --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -106,7 +118,8 @@
 }
 
 html, body {
-  height: 100%;
+  height: 100vh;        /* legacy fallback */
+  height: 100dvh;       /* tracks the visible viewport (mobile URL bar) */
   overflow: hidden;
   overscroll-behavior: none;
   -webkit-user-select: none;
@@ -132,6 +145,7 @@ button {
 /* --- Keyboard focus (visible only when navigating by keyboard) --- */
 button:focus-visible,
 input:focus-visible,
+summary:focus-visible,
 [tabindex]:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
@@ -147,7 +161,8 @@ input:focus-visible,
 .app {
   display: flex;
   flex-direction: column;
-  height: 100%;
+  height: 100vh;        /* legacy fallback */
+  height: 100dvh;       /* tracks the visible viewport (mobile URL bar) */
   width: 100%;
   position: relative;
 }
@@ -578,9 +593,17 @@ input:focus-visible,
 
 .side-panel__content {
   flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--panel-cols), minmax(0, 1fr));
+  grid-auto-rows: min-content;
+  align-content: start;
+  gap: var(--panel-gap);
+  /* overflow-y:auto is a WCAG 1.4.10 safety valve for extreme zoom only —
+     at default text size the grid fits and never scrolls */
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--space-lg) var(--space-lg) calc(var(--space-lg) + var(--safe-bottom));
+  padding: var(--panel-pad) var(--panel-pad) calc(var(--panel-pad) + var(--safe-bottom));
   scrollbar-width: thin;
   scrollbar-color: var(--border-medium) transparent;
 }
@@ -594,19 +617,14 @@ input:focus-visible,
   border-radius: var(--radius-pill);
 }
 
-/* --- Panel Sections as grouped cards --- */
+/* --- Panel Sections as grouped cards (grid `gap` owns inter-card spacing) --- */
 .panel-section {
-  margin-bottom: var(--space-lg);
+  min-width: 0;
   background: var(--bg-panel-solid);
   border: 1px solid var(--border-light);
   border-radius: var(--radius-lg);
   padding: var(--space-md);
   box-shadow: var(--shadow-soft);
-}
-
-/* App-level settings sit apart from tool options */
-#section-bg-pattern {
-  margin-top: var(--space-xl);
 }
 
 .panel-section__title {
@@ -616,7 +634,7 @@ input:focus-visible,
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--text-muted);
-  margin-bottom: var(--space-md);
+  margin-bottom: var(--space-sm);
 }
 
 /* Section entrance when a tool reveals it */
@@ -628,12 +646,93 @@ input:focus-visible,
   from { opacity: 0; transform: translateY(6px); }
 }
 
+/* --- App-settings disclosure footer ---
+   Canvas Background + Sounds live here, collapsed by default, so they
+   never compete with tool options for vertical space. Always spans the
+   full panel width and sits last. */
+.panel-settings {
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--border-light);
+  margin-top: var(--space-xs);
+  padding-top: var(--space-sm);
+}
+
+.panel-settings > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: 44px;
+  padding: 0 var(--space-sm);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  list-style: none;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: var(--text-footnote);
+  color: var(--text-secondary);
+  transition: background var(--duration-fast) var(--ease-smooth);
+}
+
+.panel-settings > summary::-webkit-details-marker {
+  display: none;
+}
+
+/* Chevron affordance; flips when open (reduced-motion neutralizes it) */
+.panel-settings > summary::after {
+  content: '⌄';
+  margin-left: auto;
+  font-size: 1rem;
+  line-height: 1;
+  transition: transform var(--duration-fast) var(--ease-smooth);
+}
+
+.panel-settings[open] > summary::after {
+  transform: rotate(180deg);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .panel-settings > summary:hover {
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+  }
+}
+
+.panel-settings__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+  padding-top: var(--space-sm);
+  /* If opened on a short screen the settings scroll within themselves
+     rather than pushing tool options off the page (dvh matches the shell) */
+  max-height: min(46vh, 340px);
+  max-height: min(46dvh, 340px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-medium) transparent;
+}
+
+.panel-settings__body::-webkit-scrollbar {
+  width: 4px;
+}
+
+.panel-settings__body::-webkit-scrollbar-thumb {
+  background: var(--border-medium);
+  border-radius: var(--radius-pill);
+}
+
+/* Bigger, clearer summary in kids mode */
+.mode-kids .panel-settings > summary {
+  min-height: 48px;
+  font-size: var(--text-subhead);
+}
+
 /* ============================================================
    Color Picker
    ============================================================ */
 .color-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(var(--swatch-min), 1fr));
   gap: var(--space-sm);
 }
 
@@ -703,9 +802,9 @@ input:focus-visible,
   justify-content: center;
   gap: var(--space-xs);
   width: 100%;
-  margin-top: var(--space-sm);
-  padding: var(--space-sm) var(--space-md);
-  min-height: 40px;
+  margin-top: var(--space-xs);
+  padding: var(--space-xs) var(--space-md);
+  min-height: 36px;
   border: 1px dashed var(--border-medium);
   border-radius: var(--radius-md);
   background: transparent;
@@ -932,8 +1031,29 @@ input:focus-visible,
 
 .sticker-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(var(--swatch-min), 1fr));
   gap: var(--space-sm);
+  /* Gallery scrolls inside its own box so the panel structure
+     (title, tabs, other sections) never scrolls off the page */
+  max-height: clamp(140px, 32vh, 320px);
+  max-height: clamp(140px, 32dvh, 320px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  align-content: start;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-medium) transparent;
+}
+
+.sticker-grid::-webkit-scrollbar,
+.layer-list::-webkit-scrollbar {
+  width: 4px;
+}
+
+.sticker-grid::-webkit-scrollbar-thumb,
+.layer-list::-webkit-scrollbar-thumb {
+  background: var(--border-medium);
+  border-radius: var(--radius-pill);
 }
 
 .sticker-item {
@@ -981,7 +1101,7 @@ input:focus-visible,
    ============================================================ */
 .shape-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(var(--swatch-min), 1fr));
   gap: var(--space-sm);
 }
 
@@ -1382,6 +1502,15 @@ input:focus-visible,
   display: flex;
   flex-direction: column;
   gap: var(--space-xs);
+  /* Unbounded layer count scrolls inside its box; the +Add / Merge
+     actions below stay reachable and the panel never overflows */
+  max-height: clamp(150px, 38vh, 360px);
+  max-height: clamp(150px, 38dvh, 360px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-medium) transparent;
 }
 
 .layer-item {
@@ -1769,7 +1898,7 @@ input:focus-visible,
 @media (min-width: 768px) {
   :root {
     --toolbar-height: 60px;
-    --panel-width: 280px;
+    --panel-width: 312px;
     --control-size: 44px;
   }
 
@@ -1800,10 +1929,6 @@ input:focus-visible,
   .canvas-area {
     margin-left: var(--panel-width);
   }
-
-  .sticker-grid {
-    grid-template-columns: repeat(5, 1fr);
-  }
 }
 
 /* ============================================================
@@ -1811,19 +1936,121 @@ input:focus-visible,
    ============================================================ */
 @media (min-width: 1200px) {
   :root {
-    --panel-width: 300px;
+    --panel-width: 336px;
   }
 
   .toolbar {
     gap: var(--space-md);
   }
 
-  .sticker-grid {
-    grid-template-columns: repeat(6, 1fr);
-  }
-
   .gallery-grid {
     grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  }
+}
+
+/* ============================================================
+   Responsive — Short viewport compaction  (the no-scroll guarantee, pt.1)
+   ------------------------------------------------------------
+   On any short viewport (small phones in portrait, landscape phones,
+   short laptop windows) the non-interactive chrome — inter-card gaps,
+   panel padding, card padding, title margins, the decorative size
+   preview — tightens so the option cards fit a single page. Interactive
+   rows (sliders, toggles, buttons, swatches) keep their >=44px targets;
+   only spacing/decoration shrinks. Placed AFTER the width breakpoints so
+   it wins by source order on overlap.
+   ============================================================ */
+@media (max-height: 880px) {
+  :root {
+    --panel-gap: var(--space-sm);
+    --panel-pad: var(--space-sm);
+  }
+
+  .panel-section {
+    padding: var(--space-sm) var(--space-md);
+  }
+
+  .panel-section__title {
+    margin-bottom: var(--space-sm);
+  }
+
+  /* Decorative only — never an interactive target */
+  .size-preview {
+    width: 32px;
+    height: 32px;
+  }
+
+  /* Slightly smaller kid swatches on short screens cut a row off the
+     tall 16-colour grid while staying comfortably tappable. Set directly
+     on .side-panel__content so it wins by inheritance proximity over the
+     base `.mode-kids { --swatch-min }` further down (which sets it on
+     <body>, an ancestor): a value on the element itself always beats one
+     inherited from an ancestor, regardless of source order. */
+  .mode-kids .side-panel__content {
+    --swatch-min: 38px;
+  }
+}
+
+/* ============================================================
+   Responsive — Two-column regime  (no-scroll guarantee, pt.2)
+   ------------------------------------------------------------
+   The cards reflow into two columns whenever the viewport is short
+   enough that one column would overflow but wide enough to hold two:
+     • short + >=480px wide  → landscape phones, short laptops
+     • >=700px wide + <=860px tall → landscape tablets, short windows
+   Every card pairs two-up; a row's height is the TALLER of its two
+   cards, which packs far tighter than forcing wide cards onto their own
+   full-width row. Gated so tall portrait phones/tablets (1-col, plenty
+   of height — all are >860px tall) and narrow phones never go 2-column.
+   ============================================================ */
+@media (max-height: 600px) and (min-width: 480px),
+       (min-width: 700px) and (max-height: 860px) {
+  :root {
+    --panel-cols: 2;
+    --panel-width: var(--panel-width-wide);
+  }
+
+  /* `dense` lets a short card backfill a gap left by a taller neighbour. */
+  .side-panel__content {
+    grid-auto-flow: row dense;
+  }
+
+  /* The settings footer pairs two-up here too; drop its full-width
+     footer divider so it doesn't render as a stray underline on one column. */
+  .panel-settings {
+    grid-column: auto;
+    border-top: none;
+    margin-top: 0;
+  }
+
+  /* Galleries scroll tighter in the short regime */
+  .sticker-grid {
+    max-height: clamp(96px, 24vh, 150px);
+    max-height: clamp(96px, 24dvh, 150px);
+  }
+
+  .layer-list {
+    max-height: clamp(104px, 26vh, 168px);
+    max-height: clamp(104px, 26dvh, 168px);
+  }
+}
+
+/* Kids mode is ALWAYS single-column: the big kid cards don't pack two-up,
+   and a wide 1-col sheet keeps the 16-colour grid to ~2 rows anyway. This
+   forces 1-col back over BOTH two-column regime branches. Scoped to
+   .mode-kids (set on <body>, so the panel width AND canvas margin stay in
+   sync) — never relying on a bare-.mode-kids vs :root specificity tie.
+   Placed AFTER the regime so it also wins by source order. */
+@media (max-height: 600px) and (min-width: 480px),
+       (min-width: 700px) and (max-height: 860px) {
+  .mode-kids {
+    --panel-cols: 1;
+  }
+}
+
+/* On short/landscape, widen the kids sheet so colours stay ~2 rows */
+@media (orientation: landscape) and (max-height: 600px) {
+  .mode-kids {
+    --panel-width: clamp(320px, 60vw, 460px);
   }
 }
 
@@ -2071,7 +2298,9 @@ input:focus-visible,
    ============================================================ */
 .bg-pattern-grid {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  /* auto-fit with a floor so the 5 buttons wrap to a second row in a
+     narrow (2-column-regime) settings card instead of shrinking to ~24px */
+  grid-template-columns: repeat(auto-fit, minmax(40px, 1fr));
   gap: var(--space-xs);
 }
 
@@ -2566,6 +2795,9 @@ input:focus-visible,
 .mode-kids {
   --toolbar-height: 68px;
   --control-size: 52px;
+  /* Bigger minimum swatch so kid targets stay large; auto-fit still
+     reduces row count vs a fixed 3-col grid */
+  --swatch-min: 40px;
 }
 
 .mode-kids .tool-btn {
@@ -2583,7 +2815,6 @@ input:focus-visible,
 }
 
 .mode-kids .color-grid {
-  grid-template-columns: repeat(3, 1fr);
   gap: var(--space-md);
 }
 
@@ -2610,10 +2841,6 @@ input:focus-visible,
   height: 10px;
 }
 
-.mode-kids .sticker-grid {
-  grid-template-columns: repeat(3, 1fr);
-}
-
 .mode-kids .sticker-item {
   font-size: 2rem;
 }
@@ -2622,10 +2849,6 @@ input:focus-visible,
   padding: var(--space-md) var(--space-lg);
   font-size: var(--text-subhead);
   min-height: 44px;
-}
-
-.mode-kids .shape-grid {
-  grid-template-columns: repeat(3, 1fr);
 }
 
 .mode-kids .shape-btn {

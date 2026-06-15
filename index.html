@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap">
-  <link rel="stylesheet" href="styles.css?v=8">
+  <link rel="stylesheet" href="styles.css?v=9">
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <meta name="apple-mobile-web-app-title" content="Art Studio">
@@ -303,36 +303,45 @@
           </div>
         </div>
 
-        <!-- Background Pattern (Studio mode) -->
-        <div class="panel-section" id="section-bg-pattern">
-          <div class="panel-section__title">Canvas Background</div>
-          <div class="bg-pattern-grid" role="group" aria-label="Canvas background pattern">
-            <button class="bg-pattern-btn active" data-pattern="plain" id="bg-plain" title="Plain white" aria-label="Plain white background">⬜</button>
-            <button class="bg-pattern-btn" data-pattern="dots" id="bg-dots" title="Dots" aria-label="Dots background">⠿</button>
-            <button class="bg-pattern-btn" data-pattern="grid" id="bg-grid" title="Grid" aria-label="Grid background">⊞</button>
-            <button class="bg-pattern-btn" data-pattern="lines" id="bg-lines" title="Lines" aria-label="Lines background">≡</button>
-            <button class="bg-pattern-btn" data-pattern="checkers" id="bg-checkers" title="Checkers" aria-label="Checkers background">▦</button>
-          </div>
-        </div>
+        <!-- App-level settings — collapsed by default so they never push
+             tool options off a single page -->
+        <details class="panel-settings" id="panelSettings">
+          <summary><span aria-hidden="true">⚙️</span> More settings</summary>
+          <div class="panel-settings__body">
 
-        <!-- Sounds -->
-        <div class="panel-section" id="section-sounds">
-          <div class="panel-section__title">Sounds</div>
-          <div class="smoothing-row">
-            <span class="smoothing-label" id="sfxLabel">🔔 Sound effects</span>
-            <label class="smoothing-toggle">
-              <input type="checkbox" id="sfxToggle" checked aria-labelledby="sfxLabel">
-              <span class="smoothing-toggle__track"></span>
-            </label>
+            <!-- Background Pattern (Studio mode) -->
+            <div class="panel-section" id="section-bg-pattern">
+              <div class="panel-section__title">Canvas Background</div>
+              <div class="bg-pattern-grid" role="group" aria-label="Canvas background pattern">
+                <button class="bg-pattern-btn active" data-pattern="plain" id="bg-plain" title="Plain white" aria-label="Plain white background">⬜</button>
+                <button class="bg-pattern-btn" data-pattern="dots" id="bg-dots" title="Dots" aria-label="Dots background">⠿</button>
+                <button class="bg-pattern-btn" data-pattern="grid" id="bg-grid" title="Grid" aria-label="Grid background">⊞</button>
+                <button class="bg-pattern-btn" data-pattern="lines" id="bg-lines" title="Lines" aria-label="Lines background">≡</button>
+                <button class="bg-pattern-btn" data-pattern="checkers" id="bg-checkers" title="Checkers" aria-label="Checkers background">▦</button>
+              </div>
+            </div>
+
+            <!-- Sounds -->
+            <div class="panel-section" id="section-sounds">
+              <div class="panel-section__title">Sounds</div>
+              <div class="smoothing-row">
+                <span class="smoothing-label" id="sfxLabel">🔔 Sound effects</span>
+                <label class="smoothing-toggle">
+                  <input type="checkbox" id="sfxToggle" checked aria-labelledby="sfxLabel">
+                  <span class="smoothing-toggle__track"></span>
+                </label>
+              </div>
+              <div class="smoothing-row">
+                <span class="smoothing-label" id="musicLabel">🎵 Music</span>
+                <label class="smoothing-toggle">
+                  <input type="checkbox" id="musicToggle" checked aria-labelledby="musicLabel">
+                  <span class="smoothing-toggle__track"></span>
+                </label>
+              </div>
+            </div>
+
           </div>
-          <div class="smoothing-row">
-            <span class="smoothing-label" id="musicLabel">🎵 Music</span>
-            <label class="smoothing-toggle">
-              <input type="checkbox" id="musicToggle" checked aria-labelledby="musicLabel">
-              <span class="smoothing-toggle__track"></span>
-            </label>
-          </div>
-        </div>
+        </details>
 
       </div>
     </aside>
