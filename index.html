@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap">
-  <link rel="stylesheet" href="styles.css?v=11">
+  <link rel="stylesheet" href="styles.css?v=12">
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <meta name="apple-mobile-web-app-title" content="Art Studio">
@@ -123,6 +123,12 @@
           <button class="tool-btn" data-action="save" data-tooltip="Save" id="btn-save" aria-label="Save drawing">
             💾
           </button>
+          <button class="tool-btn" data-action="photo" data-tooltip="Add a Photo" id="btn-photo" aria-label="Add a photo to draw on">
+            📷
+          </button>
+          <button class="tool-btn" data-action="print" data-tooltip="Print" id="btn-print" aria-label="Print drawing">
+            🖨️
+          </button>
           <button class="tool-btn" data-action="layers" data-tooltip="Layers" id="btn-layers" aria-label="Layers">
             📑
           </button>
@@ -141,6 +147,9 @@
 
     <!-- Overflow popover for secondary actions (phones) -->
     <div class="action-popover" id="actionPopover" role="group" aria-label="More actions"></div>
+
+    <!-- Hidden picker for the "Add a Photo" action -->
+    <input type="file" id="photoInput" accept="image/*" style="display:none" aria-hidden="true">
 
     <!-- Tool variant picker — drops down under the tapped family button -->
     <div class="tool-variant-popover" id="toolVariantPopover" role="group" aria-label="Choose a tool">
@@ -243,6 +252,18 @@
             <button class="shape-btn active" data-segments="6" title="Snowflake" aria-label="Snowflake — 6-way mirror">❄️</button>
             <button class="shape-btn" data-segments="8" title="Star" aria-label="Star — 8-way mirror">✳️</button>
             <button class="shape-btn" data-segments="12" title="Mandala" aria-label="Mandala — 12-way mirror">🌸</button>
+          </div>
+        </div>
+
+        <!-- Symmetry Section (shown for free-stroke brushes) -->
+        <div class="panel-section" id="section-symmetry" style="display: none;">
+          <div class="panel-section__title">Magic Mirror</div>
+          <div class="shape-grid" role="group" aria-label="Symmetry mode">
+            <button class="shape-btn active" data-symmetry="off" title="Off" aria-label="Mirror off">🚫</button>
+            <button class="shape-btn" data-symmetry="vertical" title="Mirror left & right" aria-label="Mirror left and right">↔️</button>
+            <button class="shape-btn" data-symmetry="horizontal" title="Mirror top & bottom" aria-label="Mirror top and bottom">↕️</button>
+            <button class="shape-btn" data-symmetry="quad" title="4-way mirror" aria-label="Four-way mirror">➕</button>
+            <button class="shape-btn" data-symmetry="radial" title="Mandala" aria-label="Mandala — radial mirror">❇️</button>
           </div>
         </div>
 
@@ -394,6 +415,7 @@
           <button class="modal__close" id="templateClose" aria-label="Close templates">✕</button>
         </div>
         <div class="modal__body">
+          <button class="surprise-btn" id="btn-surprise">🎲 Surprise me!</button>
           <div class="template-grid" id="templateGrid">
             <!-- Templates injected by JS -->
           </div>
@@ -424,8 +446,11 @@
 
   </div>
 
+  <!-- Print surface (only visible during printing) -->
+  <div id="printArea" aria-hidden="true"></div>
+
   <!-- Scripts -->
-  <script src="js/canvas-manager.js?v=7"></script>
+  <script src="js/canvas-manager.js?v=8"></script>
   <script src="js/stickers.js?v=5"></script>
   <script src="js/tools/paintbrush.js?v=5"></script>
   <script src="js/tools/pencil.js?v=5"></script>
@@ -450,7 +475,7 @@
   <script src="js/zoom.js?v=4"></script>
   <script src="js/templates.js?v=4"></script>
   <script src="js/audio.js?v=5"></script>
-  <script src="js/app.js?v=15"></script>
+  <script src="js/app.js?v=16"></script>
   <script>
     // Register service worker for offline support + atomic updates.
     // When a new worker takes control mid-session, the page is running new

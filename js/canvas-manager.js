@@ -45,6 +45,14 @@ window.CanvasManager = (function () {
   let rafId = null;
   let strokeActive = false;
 
+  // ── Symmetry ───────────────────────────────────────────────
+  // A symmetric stroke is drawn to an offscreen buffer; the buffer is mirrored
+  // N ways live (composite) and baked into the active layer on stroke end. This
+  // keeps it tool-agnostic — any brush "just works" mirrored.
+  const symmetry = { mode: 'off', segments: 6 }; // off|vertical|horizontal|quad|radial
+  let strokeBuffer = null, strokeBufferCtx = null;
+  let symStrokeActive = false;
+
   // ═══════════════════════════════════════════════════════════
   // Init / resize
   // ═══════════════════════════════════════════════════════════
@@ -97,6 +105,10 @@ window.CanvasManager = (function () {
     computeSize();
     // Spurious resizes (mobile browser chrome show/hide) must not wipe history
     if (isInitialized && canvasWidth === oldW && canvasHeight === oldH) return;
+
+    // A genuine resize mid-symmetric-stroke would bake a stale-sized buffer at
+    // the new centre — discard the in-progress mirror.
+    if (symStrokeActive) clearStrokeBuffer();
 
     applyDisplaySize();
 
@@ -307,6 +319,11 @@ window.CanvasManager = (function () {
       if (!layer.visible || layer.opacity === 0) continue;
       displayCtx.globalAlpha = layer.opacity;
       displayCtx.drawImage(layer.canvas, 0, 0);
+      // Live mirror preview, drawn at the ACTIVE layer's z-position and
+      // opacity so it matches exactly where/how the stroke will bake in.
+      if (symStrokeActive && strokeBuffer && layer.id === activeLayerId) {
+        drawSymmetricImages(displayCtx, (canvasWidth * dpr) / 2, (canvasHeight * dpr) / 2);
+      }
     }
     displayCtx.restore();
   }
@@ -325,6 +342,7 @@ window.CanvasManager = (function () {
 
   /** Stop live compositing (stroke finished or aborted). */
   function endStroke() {
+    if (symStrokeActive) bakeSymmetricStroke();   // commit the mirrored stroke
     strokeActive = false;
     if (rafId !== null) {
       cancelAnimationFrame(rafId);
@@ -519,6 +537,7 @@ window.CanvasManager = (function () {
 
   /** Discard in-progress drawing on the active layer (pinch/cancel rescue). */
   function abortStroke() {
+    if (symStrokeActive) clearStrokeBuffer();   // discard the in-progress mirror
     const layer = getActiveLayer();
     if (!layer) return;
     const baseline = baselines.get(layer.id);
@@ -528,6 +547,86 @@ window.CanvasManager = (function () {
     layer.ctx.putImageData(baseline, 0, 0);
     layer.ctx.restore();
     composite();
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  // Symmetry
+  // ═══════════════════════════════════════════════════════════
+
+  function setSymmetry(mode, segments) {
+    symmetry.mode = mode || 'off';
+    if (segments) symmetry.segments = segments;
+  }
+  function getSymmetry() { return { mode: symmetry.mode, segments: symmetry.segments }; }
+  function symmetryEnabled() { return symmetry.mode !== 'off'; }
+
+  function ensureStrokeBuffer() {
+    const dw = canvasWidth * dpr, dh = canvasHeight * dpr;
+    if (!strokeBuffer || strokeBuffer.width !== dw || strokeBuffer.height !== dh) {
+      strokeBuffer = document.createElement('canvas');
+      strokeBuffer.width = dw;
+      strokeBuffer.height = dh;
+      strokeBufferCtx = strokeBuffer.getContext('2d', { willReadFrequently: true });
+    }
+    strokeBufferCtx.setTransform(1, 0, 0, 1, 0, 0);
+    strokeBufferCtx.scale(dpr, dpr);
+    strokeBufferCtx.lineCap = 'round';
+    strokeBufferCtx.lineJoin = 'round';
+    strokeBufferCtx.imageSmoothingEnabled = true;
+  }
+
+  function clearStrokeBuffer() {
+    if (strokeBufferCtx) {
+      strokeBufferCtx.save();
+      strokeBufferCtx.setTransform(1, 0, 0, 1, 0, 0);
+      strokeBufferCtx.clearRect(0, 0, strokeBuffer.width, strokeBuffer.height);
+      strokeBufferCtx.restore();
+    }
+    symStrokeActive = false;
+  }
+
+  /** Start routing tool drawing into the symmetry buffer for this stroke. */
+  function beginSymmetricStroke() {
+    ensureStrokeBuffer();
+    strokeBufferCtx.save();
+    strokeBufferCtx.setTransform(1, 0, 0, 1, 0, 0);
+    strokeBufferCtx.clearRect(0, 0, strokeBuffer.width, strokeBuffer.height);
+    strokeBufferCtx.restore();
+    symStrokeActive = true;
+  }
+
+  /** Draw the buffer + all its mirror images onto a target ctx (device px). */
+  function drawSymmetricImages(tctx, cx, cy) {
+    const place = (fn) => { tctx.save(); fn(); tctx.drawImage(strokeBuffer, 0, 0); tctx.restore(); };
+    const m = symmetry.mode;
+    if (m === 'radial') {
+      const N = Math.max(2, symmetry.segments || 6);
+      for (let i = 0; i < N; i++) {
+        const a = (Math.PI * 2 * i) / N;
+        place(() => { tctx.translate(cx, cy); tctx.rotate(a); tctx.translate(-cx, -cy); });
+        place(() => { tctx.translate(cx, cy); tctx.rotate(a); tctx.scale(-1, 1); tctx.translate(-cx, -cy); });
+      }
+      return;
+    }
+    place(() => {});  // original
+    if (m === 'vertical' || m === 'quad') place(() => { tctx.translate(cx, cy); tctx.scale(-1, 1); tctx.translate(-cx, -cy); });
+    if (m === 'horizontal' || m === 'quad') place(() => { tctx.translate(cx, cy); tctx.scale(1, -1); tctx.translate(-cx, -cy); });
+    if (m === 'quad') place(() => { tctx.translate(cx, cy); tctx.scale(-1, -1); tctx.translate(-cx, -cy); });
+  }
+
+  /** Bake the mirrored stroke into the active layer, then clear the buffer. */
+  function bakeSymmetricStroke() {
+    const layer = getActiveLayer();
+    if (layer) {
+      const lctx = layer.ctx;
+      lctx.save();
+      lctx.setTransform(1, 0, 0, 1, 0, 0);    // device px
+      lctx.globalAlpha = 1;                   // don't inherit a stale sub-1 alpha
+      lctx.globalCompositeOperation = 'source-over';
+      drawSymmetricImages(lctx, (canvasWidth * dpr) / 2, (canvasHeight * dpr) / 2);
+      lctx.restore();
+    }
+    clearStrokeBuffer();
   }
 
   // ═══════════════════════════════════════════════════════════
@@ -594,8 +693,10 @@ window.CanvasManager = (function () {
 
   function getCanvas() { return displayCanvas; }
 
-  /** The context tools draw on: the ACTIVE layer's context. */
+  /** The context tools draw on: the symmetry buffer mid-symmetric-stroke,
+      otherwise the ACTIVE layer's context. */
   function getCtx() {
+    if (symStrokeActive && strokeBufferCtx) return strokeBufferCtx;
     const layer = getActiveLayer();
     return layer ? layer.ctx : null;
   }
@@ -662,6 +763,11 @@ window.CanvasManager = (function () {
     endStroke,
     abortStroke,
     composite,
+    // symmetry
+    setSymmetry,
+    getSymmetry,
+    symmetryEnabled,
+    beginSymmetricStroke,
     // history
     saveState,
     undo,

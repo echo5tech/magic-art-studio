@@ -88,6 +88,15 @@
     'spray', 'fill', 'shape', 'stamp', 'eraser'
   ];
 
+  // Free-stroke brushes that symmetry mirroring applies to. Tools whose
+  // effect reads the destination pixels can't survive the offscreen-buffer
+  // bake, so they opt out: kaleido (own symmetry), watercolor + highlighter
+  // (read/blend with what's underneath), fill/eyedropper/shape/text/stamp/eraser.
+  const SYMMETRY_TOOLS = new Set([
+    'paintbrush', 'pencil', 'marker', 'crayon',
+    'calligraphy', 'rainbow', 'sparkle', 'glow', 'spray'
+  ]);
+
   // Tool families — the toolbar shows one button per family (no horizontal
   // scrolling); the specific variant is chosen in the panel's "Tool" section.
   const TOOL_FAMILIES = [
@@ -451,6 +460,12 @@
     // reliably even if the pointer lifts elsewhere
     try { mainCanvas.setPointerCapture(e.pointerId); } catch (err) { /* no-op */ }
 
+    // Symmetry routes this stroke through the mirror buffer (brush tools only).
+    // Must run before activeCtx() so the tool draws into the buffer.
+    if (window.CanvasManager.symmetryEnabled() && SYMMETRY_TOOLS.has(state.currentTool)) {
+      window.CanvasManager.beginSymmetricStroke();
+    }
+
     window.CanvasManager.beginStroke();
 
     const ctx = activeCtx();
@@ -731,6 +746,7 @@
     const sectionLayers = document.getElementById('section-layers');
     const sectionSparkle = document.getElementById('section-sparkle');
     const sectionKaleido = document.getElementById('section-kaleido');
+    const sectionSymmetry = document.getElementById('section-symmetry');
 
     revealSection(sectionColors);
     revealSection(sectionSize);
@@ -739,6 +755,16 @@
     sectionLayers.style.display = 'none';
     if (sectionSparkle) sectionSparkle.style.display = 'none';
     if (sectionKaleido) sectionKaleido.style.display = 'none';
+    // Magic Mirror is offered for every free-stroke brush
+    if (sectionSymmetry) {
+      const showSym = SYMMETRY_TOOLS.has(toolName);
+      sectionSymmetry.style.display = showSym ? '' : 'none';
+      if (showSym) {
+        const mode = window.CanvasManager.getSymmetry().mode;
+        sectionSymmetry.querySelectorAll('.shape-btn[data-symmetry]').forEach((b) =>
+          b.classList.toggle('active', b.dataset.symmetry === mode));
+      }
+    }
 
     panelTitle.textContent = 'Colors & Options';
 
@@ -854,6 +880,15 @@
     document.getElementById('btn-templates')?.addEventListener('click', () => {
       openModal('templateModal');
     });
+
+    document.getElementById('btn-photo')?.addEventListener('click', () => {
+      document.getElementById('photoInput')?.click();
+    });
+    document.getElementById('photoInput')?.addEventListener('change', onPhotoChosen);
+
+    document.getElementById('btn-print')?.addEventListener('click', printArtwork);
+
+    document.getElementById('btn-surprise')?.addEventListener('click', loadRandomTemplate);
 
     document.getElementById('btn-layers')?.addEventListener('click', () => {
       toggleLayerPanel();
@@ -1254,6 +1289,8 @@
       if (sparkleSection) sparkleSection.style.display = 'none';
       const kaleidoSection = document.getElementById('section-kaleido');
       if (kaleidoSection) kaleidoSection.style.display = 'none';
+      const symmetrySection = document.getElementById('section-symmetry');
+      if (symmetrySection) symmetrySection.style.display = 'none';
       sectionLayers.style.display = '';
       panelTitle.textContent = 'Layers';
       window.Layers.render();
@@ -1290,6 +1327,29 @@
     setupShapePanel();
     setupSparklePanel();
     setupKaleidoPanel();
+    setupSymmetryPanel();
+  }
+
+  // ─── Symmetry (Magic Mirror) Panel ───────────────────────
+  const SYMMETRY_LABELS = {
+    off: '🪞 Mirror off',
+    vertical: '🪞 Left–right mirror on!',
+    horizontal: '🪞 Top–bottom mirror on!',
+    quad: '🪞 4-way mirror on!',
+    radial: '🪞 Mandala mode on!'
+  };
+  function setupSymmetryPanel() {
+    document.querySelectorAll('.shape-btn[data-symmetry]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.symmetry;
+        window.CanvasManager.setSymmetry(mode);
+        document.querySelectorAll('.shape-btn[data-symmetry]').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        window.AudioManager.play('click');
+        // Make the (otherwise silent, persistent) mode change perceivable
+        window.showToast && window.showToast(SYMMETRY_LABELS[mode] || '🪞 Mirror', 1600);
+      });
+    });
   }
 
   function openModal(id) {
@@ -1403,6 +1463,73 @@
       };
       img.src = artwork.fullImage;
     });
+  }
+
+  // ─── Add a Photo ─────────────────────────────────────────
+  function onPhotoChosen(e) {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';   // let the same file be re-picked later
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      // A hidden active layer would swallow the photo silently — show it
+      const active = window.CanvasManager.getActiveLayer && window.CanvasManager.getActiveLayer();
+      if (active && active.visible === false) window.CanvasManager.setLayerVisible(active.id, true);
+      const cw = window.CanvasManager.getWidth();
+      const ch = window.CanvasManager.getHeight();
+      // contain-fit, centred, with a little margin
+      const scale = Math.min((cw * 0.94) / img.width, (ch * 0.94) / img.height);
+      const w = img.width * scale, h = img.height * scale;
+      window.CanvasManager.drawImage(img, (cw - w) / 2, (ch - h) / 2, w, h);
+      window.CanvasManager.saveState();
+      updateUndoRedoState();
+      window.AudioManager.play('save');
+      window.showToast && window.showToast('📷 Photo added — draw on it!', 2200);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      window.showToast && window.showToast("😕 Couldn't open that photo", 2200);
+    };
+    img.src = url;
+  }
+
+  // ─── Print ───────────────────────────────────────────────
+  function printArtwork() {
+    const area = document.getElementById('printArea');
+    if (!area) return;
+    let done = false;
+    const cleanup = () => {
+      if (done) return;
+      done = true;
+      area.innerHTML = '';                 // free the full-res data-URL <img>
+      window.removeEventListener('afterprint', cleanup);
+    };
+    const img = new Image();
+    img.alt = 'My drawing';
+    img.onload = () => {
+      area.innerHTML = '';
+      area.appendChild(img);
+      window.addEventListener('afterprint', cleanup);
+      window.print();
+      // iOS Safari never fires afterprint — free resources on a fallback timer
+      setTimeout(cleanup, 60000);
+    };
+    img.onerror = () => {
+      cleanup();
+      window.showToast && window.showToast("😕 Couldn't prepare the print", 2000);
+    };
+    img.src = window.CanvasManager.exportDataURL();
+    window.AudioManager.play('click');
+  }
+
+  // ─── Surprise me (random coloring page) ──────────────────
+  function loadRandomTemplate() {
+    const all = window.Templates.getAll ? window.Templates.getAll() : [];
+    if (!all.length) return;
+    const pick = all[Math.floor(Math.random() * all.length)];
+    onTemplateSelect(pick);
   }
 
   // ─── Template Load ───────────────────────────────────────
