@@ -611,7 +611,7 @@ summary:focus-visible,
 .action-popover {
   position: fixed;
   top: calc(var(--toolbar-height) + var(--space-sm));
-  right: var(--space-sm);
+  right: calc(var(--space-sm) + env(safe-area-inset-right, 0px));
   z-index: 400;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -747,8 +747,6 @@ summary:focus-visible,
 #btn-more { display: none; }
 
 /* Tablets & landscape phones: secondary actions collapse into the More
-   popover (relocated by JS) so the tool families never need to scroll. */
-/* Tablets & landscape phones: secondary actions collapse into the More
    popover (relocated by JS) so the tool families never need to scroll. The
    decorative brand is dropped too — only desktop (>=1200) has room for it. */
 @media (max-width: 1199px) {
@@ -757,13 +755,16 @@ summary:focus-visible,
   .toolbar__brand { display: none; }
 }
 
-@media (max-width: 767px) {
-  /* The bottom action bar is present on phones; lift the fixed fullscreen
-     button above it (the zoom pill is inside the canvas and auto-clears) */
+/* The bottom action bar exists on PORTRAIT phones only. In landscape the
+   height is precious and the toolbar has spare width, so JS keeps the
+   primary actions inline up top (mirror of mqPhone in setupActionOverflow). */
+@media (max-width: 767px) and (min-height: 501px) {
   :root {
     --bottom-bar-h: calc(56px + var(--safe-bottom));
   }
+}
 
+@media (max-width: 767px) {
   .toolbar__separator { display: none; }
 
   /* The current-colour dot is dropped on phones (colour lives in the panel)
@@ -1578,6 +1579,8 @@ summary:focus-visible,
     max-height: 88dvh;
     border-radius: var(--radius-xl) var(--radius-xl) 0 0;
     padding-bottom: var(--safe-bottom);
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
     transform: translateY(100%);
     transition: transform var(--duration-sheet) var(--ease-sheet), opacity var(--duration-fast) linear;
   }
@@ -2221,7 +2224,11 @@ summary:focus-visible,
 /* ============================================================
    Responsive — Tablet (≥ 768px)
    ============================================================ */
-@media (min-width: 768px) {
+/* Tablet+ = fixed panel rail. Gated on height too: a landscape phone is
+   >=768px wide but a permanent rail would eat half its drawing space, so
+   short viewports keep the phone-style overlay panel (mirror of
+   overlayPanelMq in app.js). */
+@media (min-width: 768px) and (min-height: 501px) {
   :root {
     --toolbar-height: 60px;
     --panel-width: 312px;
@@ -2239,6 +2246,7 @@ summary:focus-visible,
     transform: translateX(0);
     box-shadow: none;
     border-right: 1px solid var(--border-light);
+    transition: none;   /* rotate flips overlay->rail; no stale slide-in */
   }
 
   .side-panel.open {
@@ -2322,7 +2330,7 @@ summary:focus-visible,
    full-width row. Gated so tall portrait phones/tablets (1-col, plenty
    of height — all are >860px tall) and narrow phones never go 2-column.
    ============================================================ */
-@media (max-height: 600px) and (min-width: 480px),
+@media (max-height: 600px) and (min-width: 640px),
        (min-width: 700px) and (max-height: 860px) {
   :root {
     --panel-cols: 2;
@@ -2361,6 +2369,16 @@ summary:focus-visible,
      value regardless of source order. */
   .mode-kids {
     --panel-cols: 1;
+    /* 1-col kids sheet must not inherit the 2-col width budget */
+    --panel-width: clamp(320px, 42vw, 460px);
+  }
+
+  /* Kids stays 1-col, so its settings footer keeps the full-width divider
+     the 2-col rule above removes */
+  .mode-kids .panel-settings {
+    grid-column: 1 / -1;
+    border-top: 1px solid var(--border-light);
+    margin-top: var(--space-xs);
   }
 }
 
@@ -2583,8 +2601,9 @@ summary:focus-visible,
   transition-duration: 0ms;
 }
 
-/* On tablet+, hide toggle since panel is always open */
-@media (min-width: 768px) {
+/* On tablet+ (real rail, not short-viewport overlay) the panel is always
+   open, so the toggle disappears — must mirror the rail media gate above */
+@media (min-width: 768px) and (min-height: 501px) {
   .panel-toggle-btn {
     display: none;
   }
@@ -3444,5 +3463,76 @@ summary:focus-visible,
   .layer-item__controls button {
     width: 44px;
     height: 30px;
+  }
+}
+
+/* ============================================================
+   Compact chrome — short viewports (landscape phones). The canvas
+   is the product: chrome slims so the paper can fill the screen.
+   Pairs with the overlay-panel + no-bottom-bar gates above and
+   overlayPanelMq / mqPhone in app.js. Placed last so it wins on
+   overlap (including over the kids sizing above).
+   ============================================================ */
+@media (max-height: 500px) {
+  :root {
+    --toolbar-height: 52px;
+  }
+
+  /* Landscape notches sit on the sides — keep the bar clear of them */
+  .toolbar {
+    padding-left: calc(var(--space-sm) + env(safe-area-inset-left, 0px));
+    padding-right: calc(var(--space-sm) + env(safe-area-inset-right, 0px));
+  }
+
+  /* Kid chrome slims too; every target stays ≥44pt */
+  .mode-kids {
+    --toolbar-height: 60px;
+    --control-size: 48px;
+  }
+
+  .mode-kids .panel-toggle-btn {
+    width: 48px;
+    height: 48px;
+    font-size: var(--icon-lg);
+  }
+
+  /* Floating controls hug the safe area in landscape */
+  .zoom-controls,
+  .fullscreen-btn {
+    right: calc(var(--space-sm) + env(safe-area-inset-right, 0px));
+  }
+}
+
+/* Belt-and-suspenders: kids mode never shows zoom, and short viewports
+   never show the bottom bar — even if JS state lags a rotation. */
+.mode-kids .zoom-controls {
+  display: none !important;
+}
+
+@media (max-height: 500px) {
+  .bottom-bar {
+    display: none;
+  }
+}
+
+/* Slightly-short viewports (501–600px tall — small tablets, split view,
+   short laptop windows) get the compact toolbar too; the ≤500px block
+   above keeps the rest of its landscape-phone treatment. */
+@media (max-height: 600px) {
+  :root {
+    --toolbar-height: 52px;
+  }
+
+  .mode-kids {
+    --toolbar-height: 60px;
+  }
+}
+
+/* Rail + two-col regime overlap (landscape tablets, short laptops):
+   the regime's wide overlay budget must not turn the FIXED rail into
+   half the screen — cap it. Placed after both so it wins on overlap. */
+@media (min-width: 768px) and (min-height: 501px) and (max-height: 860px) {
+  :root {
+    --panel-width: clamp(340px, 38vw, 420px);
   }
 }

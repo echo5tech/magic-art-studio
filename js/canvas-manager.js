@@ -87,18 +87,34 @@ window.CanvasManager = (function () {
     composite();
     isInitialized = true;
 
-    window.addEventListener('resize', debounce(resize, 200));
+    const debouncedResize = debounce(resize, 200);
+    window.addEventListener('resize', debouncedResize);
+    // The container also changes size WITHOUT a window resize: mode switch
+    // (toolbar height), bottom bar appearing, panel rail width changes.
+    // ResizeObserver fires after layout settles, which also covers rotations
+    // where the final window resize lands before dimensions stabilize.
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(debouncedResize).observe(container);
+    }
 
     return { canvas: displayCanvas, ctx: displayCtx };
+  }
+
+  /** Breathing room around the paper. Tight on small/short screens
+      (landscape phones) — there the canvas must dominate. */
+  function fitPadding() {
+    return (canvasContainer.clientWidth < 560 || canvasContainer.clientHeight < 480) ? 12 : 24;
   }
 
   function computeSize() {
     // client metrics, NOT getBoundingClientRect: the container carries the
     // zoom/pan CSS transform, and a transformed rect would bake the current
     // zoom factor into the canvas dimensions.
-    const padding = 24;
-    canvasWidth = Math.max(300, Math.min(Math.floor(canvasContainer.clientWidth - padding * 2), 4000));
-    canvasHeight = Math.max(300, Math.min(Math.floor(canvasContainer.clientHeight - padding * 2), 4000));
+    const padding = fitPadding();
+    // Floor 220 (was 300): on short viewports a taller floor just forces
+    // letterboxing that shrinks the visible paper instead of protecting it.
+    canvasWidth = Math.max(220, Math.min(Math.floor(canvasContainer.clientWidth - padding * 2), 4000));
+    canvasHeight = Math.max(220, Math.min(Math.floor(canvasContainer.clientHeight - padding * 2), 4000));
   }
 
   /**
@@ -108,7 +124,7 @@ window.CanvasManager = (function () {
    */
   function updateFitScale() {
     if (!window.Zoom || !window.Zoom.setBaseScale) return;
-    const padding = 24;
+    const padding = fitPadding();
     const availW = canvasContainer.clientWidth - padding * 2;
     const availH = canvasContainer.clientHeight - padding * 2;
     if (availW <= 0 || availH <= 0 || !canvasWidth || !canvasHeight) return;

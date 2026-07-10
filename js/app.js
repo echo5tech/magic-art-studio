@@ -27,7 +27,9 @@
     pressure: 1.0,
     shiftKey: false,
     mode: 'kids',
-    panelOpen: window.innerWidth >= 768,
+    // Rail (open) unless the overlay-panel regime applies — must mirror
+    // overlayPanelMq below (narrow OR short viewport)
+    panelOpen: !window.matchMedia('(max-width: 767px), (max-height: 500px)').matches,
     toolBeforeEyedropper: 'paintbrush'
   };
 
@@ -262,7 +264,7 @@
 
     setTool('paintbrush');
 
-    if (window.innerWidth < 768) {
+    if (isOverlayPanel()) {
       closePanel();
     }
 
@@ -885,19 +887,19 @@
     if (toolName === 'stamp') {
       revealSection(sectionStickers);
       panelTitle.textContent = 'Stickers & Options';
-      if (window.innerWidth < 768 && !state.panelOpen) openPanel();
+      if (isOverlayPanel() && !state.panelOpen) openPanel();
     } else if (toolName === 'shape') {
       revealSection(sectionShapes);
       panelTitle.textContent = 'Shapes & Options';
-      if (window.innerWidth < 768 && !state.panelOpen) openPanel();
+      if (isOverlayPanel() && !state.panelOpen) openPanel();
     } else if (toolName === 'sparkle') {
       revealSection(sectionSparkle);
       panelTitle.textContent = 'Sparkle Magic';
-      if (window.innerWidth < 768 && !state.panelOpen) openPanel();
+      if (isOverlayPanel() && !state.panelOpen) openPanel();
     } else if (toolName === 'kaleido') {
       revealSection(sectionKaleido);
       panelTitle.textContent = 'Kaleidoscope';
-      if (window.innerWidth < 768 && !state.panelOpen) openPanel();
+      if (isOverlayPanel() && !state.panelOpen) openPanel();
     } else if (toolName === 'eraser') {
       sectionColors.style.display = 'none';
       panelTitle.textContent = 'Eraser Options';
@@ -1006,15 +1008,56 @@
   }
 
   // ─── Panel Events ────────────────────────────────────────
+  // Overlay-panel regime: narrow (portrait phones) OR short (landscape
+  // phones). Must mirror the CSS rail gate at
+  // `@media (min-width: 768px) and (min-height: 501px)`.
+  const overlayPanelMq = window.matchMedia('(max-width: 767px), (max-height: 500px)');
+  const shortViewportMq = window.matchMedia('(max-height: 500px)');
+
+  // Older iPad WebViews (iOS ≤14) throw on MediaQueryList.addEventListener —
+  // exactly the hand-me-down devices kids inherit. Shim to addListener.
+  function onMQChange(mql, fn) {
+    if (typeof mql.addEventListener === 'function') {
+      mql.addEventListener('change', fn);
+    } else if (typeof mql.addListener === 'function') {
+      mql.addListener(fn);
+    }
+  }
+
+  function isOverlayPanel() {
+    return overlayPanelMq.matches;
+  }
+
   function setupPanelEvents() {
     document.getElementById('panelClose')?.addEventListener('click', closePanel);
     panelOverlay?.addEventListener('click', closePanel);
+
+    // Rotation crosses the rail/overlay boundary — reconcile the panel:
+    // entering overlay mode (landscape phone) tucks it away so the canvas
+    // gets the screen; entering rail mode (tablet/portrait) restores it.
+    onMQChange(overlayPanelMq, (e) => {
+      if (e.matches) {
+        closePanel();
+      } else {
+        openPanel();
+      }
+    });
+
+    // A portrait phone rotating to landscape stays inside the overlay
+    // regime (width arm → height arm), so the listener above never fires.
+    // Crossing INTO a short viewport with the sheet open would leave it
+    // covering most of the screen — tuck it away; landscape is canvas-first.
+    onMQChange(shortViewportMq, (e) => {
+      if (e.matches && state.panelOpen && isOverlayPanel()) {
+        closePanel();
+      }
+    });
   }
 
   function updateToggleVisibility() {
     const toggleBtn = document.getElementById('panelToggleBtn');
     if (!toggleBtn) return;
-    if (window.innerWidth < 768) {
+    if (isOverlayPanel()) {
       toggleBtn.classList.toggle('visible', !state.panelOpen);
     } else {
       toggleBtn.classList.remove('visible');
@@ -1024,7 +1067,7 @@
   function openPanel() {
     state.panelOpen = true;
     sidePanel.classList.add('open');
-    if (window.innerWidth < 768) {
+    if (isOverlayPanel()) {
       panelOverlay.classList.add('visible');
     }
     updateToggleVisibility();
@@ -2006,6 +2049,9 @@
   function buzz(pattern) {
     if (prefersReducedMotion.matches) return;
     if (!('vibrate' in navigator)) return;
+    // Browsers block vibration before the first user gesture (init-time
+    // setTool would just log a console warning) — skip until then
+    if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
     try { navigator.vibrate(pattern); } catch (err) { /* ignore */ }
   }
 
@@ -2224,9 +2270,11 @@
     // Below 1200px the secondary actions live in the More popover so the
     // toolbar has room for the tool families without horizontal scrolling.
     const mq = window.matchMedia('(max-width: 1199px)');
-    // On phones the primary actions (New/Templates/Gallery/Share) move to a
-    // bottom bar so they stay one tap away while the top bar holds the tools.
-    const mqPhone = window.matchMedia('(max-width: 767px)');
+    // On PORTRAIT phones the primary actions (New/Templates/Gallery/Share)
+    // move to a bottom bar so they stay one tap away while the top bar holds
+    // the tools. Landscape phones skip the bar — height is precious and the
+    // wide toolbar has room (mirrors the --bottom-bar-h CSS gate).
+    const mqPhone = window.matchMedia('(max-width: 767px) and (min-height: 501px)');
 
     function close() {
       // Don't strand keyboard/AT focus inside the now-hidden popover
@@ -2283,8 +2331,8 @@
       if (btn && btn.id !== 'btn-audio' && btn.id !== 'btn-grownups') close();
     });
 
-    mq.addEventListener('change', place);
-    mqPhone.addEventListener('change', place);
+    onMQChange(mq, place);
+    onMQChange(mqPhone, place);
     place();
   }
 
