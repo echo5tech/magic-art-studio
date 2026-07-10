@@ -11,7 +11,7 @@
  *  - Google Fonts: cache-first runtime cache (font files are immutable).
  */
 
-const VERSION = 'v10';
+const VERSION = 'v11';
 const PRECACHE = `magic-art-studio-${VERSION}`;
 const FONT_CACHE = 'magic-art-fonts-v1';
 
@@ -54,7 +54,11 @@ const ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(PRECACHE).then((cache) => cache.addAll(ASSETS))
+    caches.open(PRECACHE).then((cache) =>
+      // cache:'reload' bypasses the HTTP cache — without it a VERSION bump
+      // can "precache" the very same stale bytes the HTTP cache holds
+      cache.addAll(ASSETS.map((url) => new Request(url, { cache: 'reload' })))
+    )
   );
   self.skipWaiting();
 });
@@ -77,8 +81,14 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  // Google Fonts: cache-first (CSS + font files rarely change)
-  if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') {
+  // Google Fonts: cache-first (CSS + font files rarely change). Re-request
+  // the stylesheet in CORS mode so its status is visible — otherwise an
+  // opaque error response could get pinned in the cache forever.
+  if (url.hostname === 'fonts.googleapis.com') {
+    event.respondWith(cacheFirst(new Request(request.url, { mode: 'cors' }), FONT_CACHE));
+    return;
+  }
+  if (url.hostname === 'fonts.gstatic.com') {
     event.respondWith(cacheFirst(request, FONT_CACHE));
     return;
   }
@@ -101,7 +111,9 @@ async function cacheFirst(request, cacheName) {
   if (cached) return cached;
 
   const response = await fetch(request);
-  if (response && response.status === 200) {
+  // Cache only successful, readable responses — never an opaque/error
+  // response, which would be pinned forever under cache-first
+  if (response && response.ok) {
     cache.put(request, response.clone());
   }
   return response;

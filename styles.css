@@ -3273,3 +3273,24 @@ summary:focus-visible,
 
   @page { margin: 12mm; }
 }
+
+/* ============================================================
+   Touch ergonomics — fingers need ≥44px targets. The base
+   (phone) sizing gave Studio mode 40px controls and 36px
+   tabs/font buttons; only tablets got 44px.
+   ============================================================ */
+@media (pointer: coarse) {
+  :root {
+    --control-size: 44px;
+  }
+
+  .sticker-tab,
+  .text-font-btn {
+    min-height: 44px;
+  }
+
+  .zoom-btn {
+    width: 44px;
+    height: 44px;
+  }
+}

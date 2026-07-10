@@ -25,6 +25,10 @@ window.CanvasManager = (function () {
   let canvasHeight = 0;  // logical px
   let dpr = 1;
   let isInitialized = false;
+  // Set once the user has drawn anything. Guards resize() from destroying
+  // real artwork: viewport changes (mobile URL bar, keyboard, rotation)
+  // must never rebuild layers or wipe history once content exists.
+  let contentDirty = false;
 
   // ── Layers ─────────────────────────────────────────────────
   const MAX_LAYERS = 5;
@@ -65,10 +69,14 @@ window.CanvasManager = (function () {
     displayCanvas.className = 'drawing-canvas';
     displayCanvas.id = 'mainCanvas';
     container.appendChild(displayCanvas);
-    displayCtx = displayCanvas.getContext('2d', { willReadFrequently: true });
+    // No willReadFrequently here: it forces the display canvas into software
+    // rendering, making every composite (which runs per-frame during strokes)
+    // CPU-bound. Only the eyedropper reads back, and only on a click.
+    displayCtx = displayCanvas.getContext('2d');
 
     computeSize();
     applyDisplaySize();
+    updateFitScale();
 
     // First layer: opaque white background
     const bg = createLayer('Background', true);
@@ -85,10 +93,27 @@ window.CanvasManager = (function () {
   }
 
   function computeSize() {
-    const rect = canvasContainer.getBoundingClientRect();
+    // client metrics, NOT getBoundingClientRect: the container carries the
+    // zoom/pan CSS transform, and a transformed rect would bake the current
+    // zoom factor into the canvas dimensions.
     const padding = 24;
-    canvasWidth = Math.max(300, Math.min(Math.floor(rect.width - padding * 2), 4000));
-    canvasHeight = Math.max(300, Math.min(Math.floor(rect.height - padding * 2), 4000));
+    canvasWidth = Math.max(300, Math.min(Math.floor(canvasContainer.clientWidth - padding * 2), 4000));
+    canvasHeight = Math.max(300, Math.min(Math.floor(canvasContainer.clientHeight - padding * 2), 4000));
+  }
+
+  /**
+   * Scale the VIEW so the canvas fits the available space (letterboxing
+   * instead of rebuilding). screenToCanvas derives zoom from the live rect,
+   * so input stays aligned under any fit factor.
+   */
+  function updateFitScale() {
+    if (!window.Zoom || !window.Zoom.setBaseScale) return;
+    const padding = 24;
+    const availW = canvasContainer.clientWidth - padding * 2;
+    const availH = canvasContainer.clientHeight - padding * 2;
+    if (availW <= 0 || availH <= 0 || !canvasWidth || !canvasHeight) return;
+    const fit = Math.min(availW / canvasWidth, availH / canvasHeight, 1);
+    window.Zoom.setBaseScale(fit);
   }
 
   function applyDisplaySize() {
@@ -101,41 +126,44 @@ window.CanvasManager = (function () {
   function resize() {
     if (!canvasContainer || !displayCanvas) return;
 
+    // Once the user has drawn, the artwork's logical size is FIXED for the
+    // session: a viewport change (URL bar collapse, keyboard, rotation) only
+    // re-fits the view. Rebuilding here used to wipe undo history, crop
+    // content, and — worse — recreate layer contexts without their dpr
+    // scale, landing every subsequent stroke at 1/dpr of the touch point.
+    if (contentDirty || strokeActive || canUndo() || canRedo()) {
+      updateFitScale();
+      return;
+    }
+
     const oldW = canvasWidth, oldH = canvasHeight;
+    const oldDpr = dpr;
     computeSize();
-    // Spurious resizes (mobile browser chrome show/hide) must not wipe history
-    if (isInitialized && canvasWidth === oldW && canvasHeight === oldH) return;
+    dpr = window.devicePixelRatio || 1;
+    // Spurious resizes (mobile browser chrome show/hide) must not thrash
+    if (isInitialized && canvasWidth === oldW && canvasHeight === oldH && dpr === oldDpr) {
+      updateFitScale();
+      return;
+    }
 
-    // A genuine resize mid-symmetric-stroke would bake a stale-sized buffer at
-    // the new centre — discard the in-progress mirror.
+    // The canvas is untouched — rebuild every layer blank at the ideal size.
     if (symStrokeActive) clearStrokeBuffer();
-
     applyDisplaySize();
 
-    // Recreate each layer at the new size, preserving content top-left
     layers.forEach((layer) => {
-      const old = layer.canvas;
-      const fresh = makeLayerCanvas();
-      const freshCtx = fresh.getContext('2d', { willReadFrequently: true });
+      layer.canvas = makeLayerCanvas();
+      layer.ctx = layer.canvas.getContext('2d', { willReadFrequently: true });
+      setupLayerCtx(layer.ctx);
       if (layer.isBackground) {
-        freshCtx.save();
-        freshCtx.setTransform(1, 0, 0, 1, 0, 0);
-        freshCtx.fillStyle = '#FFFFFF';
-        freshCtx.fillRect(0, 0, fresh.width, fresh.height);
-        freshCtx.restore();
+        layer.ctx.fillStyle = '#FFFFFF';
+        layer.ctx.fillRect(0, 0, canvasWidth, canvasHeight);
       }
-      freshCtx.save();
-      freshCtx.setTransform(1, 0, 0, 1, 0, 0);
-      freshCtx.drawImage(old, 0, 0);
-      freshCtx.restore();
-      layer.canvas = fresh;
-      layer.ctx = freshCtx;
     });
 
-    // Patches are tied to old pixel dimensions — reset history
     resetHistory();
     layers.forEach((l) => baselines.set(l.id, layerSnapshot(l)));
 
+    updateFitScale();
     composite();
     notifyLayersChanged();
   }
@@ -151,13 +179,20 @@ window.CanvasManager = (function () {
     return c;
   }
 
-  function createLayer(name, isBackground) {
-    const canvas = makeLayerCanvas();
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    ctx.scale(dpr, dpr);
+  /** Standard drawing state for a layer context — tools draw in logical px.
+      MUST be applied to every context tools can receive; a context without
+      the dpr scale renders strokes at 1/dpr of the touch position. */
+  function setupLayerCtx(ctx) {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.imageSmoothingEnabled = true;
+  }
+
+  function createLayer(name, isBackground) {
+    const canvas = makeLayerCanvas();
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    setupLayerCtx(ctx);
 
     if (isBackground) {
       ctx.fillStyle = '#FFFFFF';
@@ -287,6 +322,18 @@ window.CanvasManager = (function () {
     layers = [];
     baselines.clear();
     resetHistory();
+    contentDirty = false;
+
+    // The canvas is now provably untouched — re-establish the ideal geometry
+    // for the current viewport. Resizes that happened while artwork existed
+    // only fit-scaled the view; without this, a New Drawing after rotating
+    // would inherit the stale pre-rotation size and dpr forever.
+    if (isInitialized) {
+      computeSize();
+      dpr = window.devicePixelRatio || 1;
+      applyDisplaySize();
+      updateFitScale();
+    }
 
     const bg = createLayer('Background', true);
     layers.push(bg);
@@ -367,11 +414,23 @@ window.CanvasManager = (function () {
     };
   }
 
-  /** Sample the COMPOSITE color at logical coords (for the eyedropper). */
+  /** Sample the COMPOSITE color at logical coords (for the eyedropper).
+      Reads via a 1×1 CPU scratch canvas: getImageData directly on the
+      display canvas would demote it to software rendering in Chromium
+      after two readbacks, making every composite CPU-bound. */
+  let pickCtx = null;
   function getPixel(x, y) {
     const px = Math.max(0, Math.min(displayCanvas.width - 1, Math.floor(x * dpr)));
     const py = Math.max(0, Math.min(displayCanvas.height - 1, Math.floor(y * dpr)));
-    const d = displayCtx.getImageData(px, py, 1, 1).data;
+    if (!pickCtx) {
+      const c = document.createElement('canvas');
+      c.width = 1;
+      c.height = 1;
+      pickCtx = c.getContext('2d', { willReadFrequently: true });
+    }
+    pickCtx.clearRect(0, 0, 1, 1);
+    pickCtx.drawImage(displayCanvas, px, py, 1, 1, 0, 0, 1, 1);
+    const d = pickCtx.getImageData(0, 0, 1, 1).data;
     return { r: d[0], g: d[1], b: d[2], a: d[3] };
   }
 
@@ -466,6 +525,7 @@ window.CanvasManager = (function () {
     const rect = diffRect(baseline, current, current.width, current.height);
     if (!rect) return; // nothing changed — no phantom undo step
 
+    contentDirty = true;
     const entry = {
       layerId: layer.id,
       rect,
@@ -684,6 +744,7 @@ window.CanvasManager = (function () {
     } else {
       ctx.drawImage(img, x || 0, y || 0);
     }
+    contentDirty = true;
     composite();
   }
 
@@ -719,6 +780,7 @@ window.CanvasManager = (function () {
     layer.ctx.setTransform(1, 0, 0, 1, 0, 0);
     layer.ctx.putImageData(imageData, 0, 0);
     layer.ctx.restore();
+    contentDirty = true;
     composite();
   }
 

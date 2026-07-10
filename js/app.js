@@ -97,6 +97,10 @@
     'calligraphy', 'rainbow', 'sparkle', 'glow', 'spray'
   ]);
 
+  // Tools that deposit density (particles/stamps) per pointermove call, so
+  // replaying coalesced samples would multiply their output — see onPointerMove
+  const BURST_TOOLS = new Set(['spray', 'sparkle', 'watercolor']);
+
   // Tool families — the toolbar shows one button per family (no horizontal
   // scrolling); the specific variant is chosen in the panel's "Tool" section.
   const TOOL_FAMILIES = [
@@ -196,6 +200,11 @@
 
     window.Gallery.init();
     window.Zoom.init(canvasContainer, canvasArea);
+    // A second finger landing ANYWHERE (not just on the canvas) starts a
+    // pinch — abort the in-progress stroke before the canvas moves under it
+    window.Zoom.onPinchStart(() => {
+      if (state.isDrawing) cancelActiveStroke();
+    });
     window.Layers.init(document.getElementById('layerList'), showConfirmDialog);
     window.CanvasManager.onLayersChanged(() => {
       window.Layers.render();
@@ -321,8 +330,11 @@
       const label = document.getElementById('opacityLabel');
       if (slider) slider.value = '100';
       if (label) label.textContent = '100%';
-      if (window.Zoom) window.Zoom.resetZoom();
     }
+    // Kids mode has no zoom UI, so a stray pinch would strand the canvas
+    // zoomed/panned with no way back — disable the gesture entirely
+    // (setEnabled(false) also resets zoom/pan).
+    if (window.Zoom && window.Zoom.setEnabled) window.Zoom.setEnabled(!kids);
 
     // If the current tool is no longer available, fall back
     if (kids && !KIDS_TOOLS.includes(state.currentTool)) {
@@ -484,16 +496,26 @@
     if (!state.isDrawing || e.pointerId !== state.activePointerId) return;
     e.preventDefault();
 
-    state.pressure = e.pressure || 0.5;
     state.shiftKey = e.shiftKey;
 
     const ctx = activeCtx();
     if (ctx) ctx.globalAlpha = state.opacity;
 
-    const pos = window.CanvasManager.screenToCanvas(e.clientX, e.clientY);
     const tool = getActiveTool();
+    if (!tool || !tool.onPointerMove) return;
 
-    if (tool && tool.onPointerMove) {
+    // Browsers coalesce high-rate touch samples into one event per frame —
+    // feed every sample to line tools so fast strokes don't cut corners.
+    // Burst tools (spray/sparkle/watercolor) emit density PER call, so
+    // replaying every sample would over-deposit — give them the primary
+    // event only (its coords equal the latest coalesced sample).
+    const samples = (!BURST_TOOLS.has(state.currentTool) && typeof e.getCoalescedEvents === 'function')
+      ? e.getCoalescedEvents() : null;
+    const events = (samples && samples.length) ? samples : [e];
+
+    for (const ev of events) {
+      state.pressure = ev.pressure || 0.5;
+      const pos = window.CanvasManager.screenToCanvas(ev.clientX, ev.clientY);
       tool.onPointerMove(ctx, pos.x, pos.y, { ...state });
     }
   }
@@ -1218,6 +1240,10 @@
     let popupY = rect.top + (y * zoom) - 10;
 
     popupX = Math.min(popupX, window.innerWidth - 260);
+    // Keep the popup above the software keyboard: visualViewport reports
+    // the actually-visible height once the keyboard is up
+    const visibleH = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
+    popupY = Math.min(popupY, visibleH - 200);
     popupY = Math.max(popupY, 10);
 
     popup.style.left = popupX + 'px';
@@ -1267,9 +1293,12 @@
     });
 
     document.addEventListener('pointerdown', (e) => {
-      if (popup.classList.contains('visible') && !popup.contains(e.target)) {
-        popup.classList.remove('visible');
-      }
+      if (!popup.classList.contains('visible') || popup.contains(e.target)) return;
+      // The canvas tap that OPENS (or repositions) the popup bubbles up to
+      // this listener too — without this guard the popup closes the same
+      // instant it appears and the text tool never works.
+      if (e.target === mainCanvas && state.currentTool === 'text') return;
+      popup.classList.remove('visible');
     });
   }
 
@@ -1452,10 +1481,13 @@
       const img = new Image();
       img.onload = () => {
         window.CanvasManager.clearCanvas();
-        window.CanvasManager.drawImage(img, 0, 0,
-          window.CanvasManager.getWidth(),
-          window.CanvasManager.getHeight()
-        );
+        // Contain-fit, centred — stretching to the canvas distorts artwork
+        // saved on a device/orientation with a different aspect ratio
+        const cw = window.CanvasManager.getWidth();
+        const ch = window.CanvasManager.getHeight();
+        const scale = Math.min(cw / img.width, ch / img.height);
+        const w = img.width * scale, h = img.height * scale;
+        window.CanvasManager.drawImage(img, (cw - w) / 2, (ch - h) / 2, w, h);
         window.CanvasManager.saveState();
         updateUndoRedoState();
         closeModal('galleryModal');
@@ -1633,15 +1665,26 @@
     if (!preview) return;
 
     const HIDE_TOOLS = ['fill', 'text', 'stamp', 'eyedropper'];
+    // Stroke width per tool ≠ state.size for some brushes — mirror their
+    // multipliers so the ring matches the ink that will appear
+    const WIDTH_MULT = {
+      eraser: 3, marker: 1.5, highlighter: 2, pencil: 0.25,
+      watercolor: 3.2, spray: 4, crayon: 1.5, sparkle: 4,
+      calligraphy: 1.6, glow: 3, kaleido: 0.8
+    };
 
     canvasArea.addEventListener('pointermove', (e) => {
       const toolName = state.currentTool;
-      if (HIDE_TOOLS.includes(toolName)) {
+      // On touch the ring sits under the finger — pure noise, hide it
+      if (e.pointerType === 'touch' || HIDE_TOOLS.includes(toolName)) {
         preview.style.display = 'none';
         return;
       }
 
-      const size = state.size * 2;
+      // Match the on-screen ink: logical stroke width × the live zoom factor
+      const rect = mainCanvas.getBoundingClientRect();
+      const zoom = (rect.width > 0) ? rect.width / window.CanvasManager.getWidth() : 1;
+      const size = Math.max(4, state.size * (WIDTH_MULT[toolName] || 1) * zoom);
       preview.style.display = 'block';
       preview.style.width  = size + 'px';
       preview.style.height = size + 'px';

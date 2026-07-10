@@ -169,6 +169,21 @@ window.Tools.RainbowBrush = (() => {
         );
       }
 
+      if (n >= 3) {
+        // Render the final segment so the stroke reaches the lift point
+        drawSplineSegment(
+          ctx,
+          points[n - 3],
+          points[n - 2],
+          points[n - 1],
+          points[n - 1],
+          size
+        );
+      } else if (n === 2) {
+        // Short stroke — draw a straight line to the lift point
+        drawLineTo(ctx, points[0].x, points[0].y, points[1].x, points[1].y, size);
+      }
+
       points = [];
     },
 

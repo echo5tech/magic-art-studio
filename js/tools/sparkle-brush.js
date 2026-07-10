@@ -303,6 +303,33 @@ window.Tools.SparkleBrush = (() => {
       if (!isDrawing) return;
       isDrawing = false;
 
+      points.push({ x, y });
+      const n = points.length;
+
+      if (n >= 4) {
+        // Sparkle along the pending spline segment (ends at points[n-2])
+        sparkleAlongSpline(
+          ctx,
+          points[n - 4],
+          points[n - 3],
+          points[n - 2],
+          points[n - 1],
+          state
+        );
+      }
+
+      if (n >= 3) {
+        // Sparkle along the final segment so the trail reaches the lift point
+        sparkleAlongSpline(
+          ctx,
+          points[n - 3],
+          points[n - 2],
+          points[n - 1],
+          points[n - 1],
+          state
+        );
+      }
+
       // Final burst at the lift-off point
       spawnSparkles(ctx, x, y, state);
       points = [];

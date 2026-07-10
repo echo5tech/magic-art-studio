@@ -130,29 +130,49 @@ window.Tools.Fill = (() => {
     // Don't fill if the target is already the fill color
     if (colorsEqual(targetColor, fillColor)) return;
 
+    // Visited mask: every pixel is filled at most once. Without this, a fill
+    // color that is within TOLERANCE of the target (but not exactly equal)
+    // would keep "matching" after being filled and spans would re-seed each
+    // other forever, freezing the tab.
+    const visited = new Uint8Array(width * height);
+
     const stack = [{ x: startX, y: startY }];
 
     while (stack.length > 0) {
       const { x, y } = stack.pop();
 
-      // Verify this pixel still matches the target (it may have been filled already)
+      // Skip pixels that were already filled
+      if (visited[y * width + x]) continue;
+
+      // Verify this pixel still matches the target
       if (!colorsMatch(getPixel(data, x, y, width), targetColor)) continue;
+
+      const rowOffset = y * width;
 
       // --- Scan left to find the start of this span ---
       let left = x;
-      while (left > 0 && colorsMatch(getPixel(data, left - 1, y, width), targetColor)) {
+      while (
+        left > 0 &&
+        !visited[rowOffset + left - 1] &&
+        colorsMatch(getPixel(data, left - 1, y, width), targetColor)
+      ) {
         left--;
       }
 
       // --- Scan right to find the end of this span ---
       let right = x;
-      while (right < width - 1 && colorsMatch(getPixel(data, right + 1, y, width), targetColor)) {
+      while (
+        right < width - 1 &&
+        !visited[rowOffset + right + 1] &&
+        colorsMatch(getPixel(data, right + 1, y, width), targetColor)
+      ) {
         right++;
       }
 
-      // --- Fill the entire span ---
+      // --- Fill the entire span and mark it visited ---
       for (let i = left; i <= right; i++) {
         setPixel(data, i, y, width, fillColor);
+        visited[rowOffset + i] = 1;
       }
 
       // --- Seed adjacent rows (above and below) ---
@@ -160,9 +180,12 @@ window.Tools.Fill = (() => {
         const ny = y + dy;
         if (ny < 0 || ny >= height) continue;
 
+        const nRowOffset = ny * width;
         let inSpan = false;
         for (let i = left; i <= right; i++) {
-          const matches = colorsMatch(getPixel(data, i, ny, width), targetColor);
+          const matches =
+            !visited[nRowOffset + i] &&
+            colorsMatch(getPixel(data, i, ny, width), targetColor);
           if (matches && !inSpan) {
             // Start of a new span — push one seed
             stack.push({ x: i, y: ny });
@@ -183,7 +206,12 @@ window.Tools.Fill = (() => {
      */
     onPointerDown(ctx, x, y, state) {
       const canvas = ctx.canvas;
-      const dpr = window.devicePixelRatio || 1;
+      // Use the DPR the engine captured at init (the layer's backing store was
+      // sized with it) — window.devicePixelRatio is live and can diverge after
+      // browser zoom or monitor changes, seeding the wrong pixel.
+      const dpr = (window.CanvasManager && window.CanvasManager.getDPR)
+        ? window.CanvasManager.getDPR()
+        : (window.devicePixelRatio || 1);
 
       // Convert logical coordinates to physical pixel coordinates
       const px = Math.floor(x * dpr);

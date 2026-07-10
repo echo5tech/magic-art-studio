@@ -8,6 +8,12 @@ window.Zoom = (function () {
   let currentZoom = 1;
   let panX = 0;
   let panY = 0;
+  // View-fit factor set by CanvasManager when the canvas is larger than the
+  // available space (e.g. after rotating a phone). The rendered scale is
+  // baseScale * currentZoom; currentZoom stays the user-facing "100%".
+  let baseScale = 1;
+  let enabled = true;
+  let pinchStartCb = null;
   let canvasContainer = null;
   let canvasArea = null;
   let zoomLevelEl = null;
@@ -16,18 +22,18 @@ window.Zoom = (function () {
   const MAX_ZOOM = 5;
   const ZOOM_STEP = 0.25;
 
-  // Pinch-to-zoom state
+  // Pinch-to-zoom / two-finger-pan state. The gesture is anchored at the
+  // finger midpoint: zoom happens around the fingers, and moving both
+  // fingers pans. centerX/Y is the transform-origin (the container box
+  // centre) in viewport coords, measured from the UNtransformed .canvas-area.
   let initialPinchDistance = 0;
   let initialPinchZoom = 1;
   let isPinching = false;
-  let pinchMidpoint = { x: 0, y: 0 };
-
-  // Pan state
-  let isPanning = false;
-  let panStartX = 0;
-  let panStartY = 0;
-  let lastPanX = 0;
-  let lastPanY = 0;
+  let lastMidX = 0;
+  let lastMidY = 0;
+  let lastZoom = 1;
+  let centerX = 0;
+  let centerY = 0;
 
   /**
    * Initialize zoom controls.
@@ -50,6 +56,9 @@ window.Zoom = (function () {
     canvasArea.addEventListener('touchmove', handleTouchMove, { passive: false });
     canvasArea.addEventListener('touchend', handleTouchEnd);
 
+    // CanvasManager.init runs before Zoom.init and may already have set a
+    // base fit scale (e.g. landscape phones) — render it now
+    applyTransform();
     updateDisplay();
   }
 
@@ -83,7 +92,7 @@ window.Zoom = (function () {
    */
   function setZoom(level, animated) {
     currentZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, level));
-    const nextTransform = `translate(${panX}px, ${panY}px) scale(${currentZoom})`;
+    const nextTransform = `translate(${panX}px, ${panY}px) scale(${baseScale * currentZoom})`;
 
     if (animated && canvasContainer && canvasContainer.style.transform !== nextTransform) {
       canvasContainer.classList.add('zoom-animated');
@@ -106,12 +115,38 @@ window.Zoom = (function () {
   }
 
   /**
+   * Set the view-fit factor (CanvasManager owns this). Direct, unanimated.
+   */
+  function setBaseScale(scale) {
+    baseScale = scale > 0 ? scale : 1;
+    if (canvasContainer) canvasContainer.classList.remove('zoom-animated');
+    applyTransform();
+  }
+
+  /**
+   * Enable/disable pinch-zoom & pan (kids mode disables them so a stray
+   * pinch can't strand the canvas zoomed/panned with no visible recovery).
+   */
+  function setEnabled(on) {
+    enabled = !!on;
+    if (!enabled) {
+      isPinching = false;
+      resetZoom();
+    }
+  }
+
+  /** Register a callback fired when a two-finger gesture begins. */
+  function onPinchStart(cb) {
+    pinchStartCb = cb;
+  }
+
+  /**
    * Apply the current transform to the canvas container.
    */
   function applyTransform() {
     if (!canvasContainer) return;
     canvasContainer.style.transform =
-      `translate(${panX}px, ${panY}px) scale(${currentZoom})`;
+      `translate(${panX}px, ${panY}px) scale(${baseScale * currentZoom})`;
   }
 
   /**
@@ -134,71 +169,102 @@ window.Zoom = (function () {
     // Only zoom if ctrl/meta is held, otherwise let normal scroll happen
     if (!e.ctrlKey && !e.metaKey) return;
 
+    // Swallow the gesture even when zoom is disabled (kids mode), so a
+    // trackpad pinch doesn't fall through to the browser's page zoom
     e.preventDefault();
+    if (!enabled) return;
     const delta = -e.deltaY * 0.002;
     setZoom(currentZoom + delta);
+  }
+
+  /** Touches that began inside the canvas area (Touch.target is where the
+      touch STARTED) — excludes fingers/palms resting on other chrome. */
+  function canvasTouches(e) {
+    return Array.from(e.touches).filter((t) => canvasArea.contains(t.target));
+  }
+
+  /** (Re)baseline the gesture from the two current touches. */
+  function beginPinch(touch1, touch2) {
+    initialPinchDistance = getDistance(touch1, touch2);
+    initialPinchZoom = currentZoom;
+    lastZoom = currentZoom;
+    lastMidX = (touch1.clientX + touch2.clientX) / 2;
+    lastMidY = (touch1.clientY + touch2.clientY) / 2;
+
+    // Transform-origin (50% 50%) of the container box, in viewport coords.
+    // .canvas-area is never transformed and shares the container's box.
+    const areaRect = canvasArea.getBoundingClientRect();
+    centerX = areaRect.left + areaRect.width / 2;
+    centerY = areaRect.top + areaRect.height / 2;
+
+    isPinching = true;
   }
 
   /**
    * Handle touch start for pinch-to-zoom.
    */
   function handleTouchStart(e) {
-    if (e.touches.length === 2) {
+    // Count only fingers on the canvas — a palm resting on the toolbar must
+    // not read as a two-finger pinch (which would cancel the stroke).
+    const touches = canvasTouches(e);
+    if (touches.length === 2) {
       e.preventDefault();
+      // A stroke may be in progress with the first finger — let the app
+      // abort it before the canvas starts moving under the ink.
+      if (pinchStartCb) pinchStartCb();
+      if (!enabled) return;
       // Pinch is direct manipulation — never animated
       if (canvasContainer) canvasContainer.classList.remove('zoom-animated');
-      isPinching = true;
-      isPanning = true;
-
-      const touch1 = e.touches[0];
-      const touch2 = e.touches[1];
-
-      initialPinchDistance = getDistance(touch1, touch2);
-      initialPinchZoom = currentZoom;
-
-      pinchMidpoint = {
-        x: (touch1.clientX + touch2.clientX) / 2,
-        y: (touch1.clientY + touch2.clientY) / 2
-      };
-
-      panStartX = pinchMidpoint.x;
-      panStartY = pinchMidpoint.y;
-      lastPanX = panX;
-      lastPanY = panY;
+      beginPinch(touches[0], touches[1]);
     }
   }
 
   /**
-   * Handle touch move for pinch-to-zoom & pan.
+   * Handle touch move for pinch-to-zoom & pan, anchored at the fingers:
+   * the canvas point under the finger midpoint stays under it while
+   * zooming, and moving both fingers pans.
    */
   function handleTouchMove(e) {
-    if (e.touches.length === 2 && isPinching) {
+    const touches = canvasTouches(e);
+    if (touches.length === 2 && isPinching && enabled) {
       e.preventDefault();
 
-      const touch1 = e.touches[0];
-      const touch2 = e.touches[1];
+      const touch1 = touches[0];
+      const touch2 = touches[1];
 
-      // Pinch zoom
       const currentDistance = getDistance(touch1, touch2);
-      const scale = currentDistance / initialPinchDistance;
-      setZoom(initialPinchZoom * scale);
+      const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM,
+        initialPinchZoom * (currentDistance / initialPinchDistance)));
 
-      // Pan
       const midX = (touch1.clientX + touch2.clientX) / 2;
       const midY = (touch1.clientY + touch2.clientY) / 2;
-      panX = lastPanX + (midX - panStartX);
-      panY = lastPanY + (midY - panStartY);
+
+      // Keep the canvas point that was under the previous midpoint under the
+      // new midpoint: pan' = mid - C - (lastMid - C - pan) * (zoom'/zoom)
+      const ratio = nextZoom / lastZoom;
+      panX = midX - centerX - (lastMidX - centerX - panX) * ratio;
+      panY = midY - centerY - (lastMidY - centerY - panY) * ratio;
+
+      lastZoom = nextZoom;
+      lastMidX = midX;
+      lastMidY = midY;
+
+      currentZoom = nextZoom;
       applyTransform();
+      updateDisplay();
     }
   }
 
   /**
-   * Handle touch end.
+   * Handle touch end. A 3rd finger lifting back to 2 re-baselines the
+   * gesture so the zoom/pan doesn't jump.
    */
   function handleTouchEnd(e) {
-    if (e.touches.length < 2) {
+    const touches = canvasTouches(e);
+    if (touches.length < 2) {
       isPinching = false;
-      isPanning = false;
+    } else if (isPinching) {
+      beginPinch(touches[0], touches[1]);
     }
   }
 
@@ -211,16 +277,6 @@ window.Zoom = (function () {
     return Math.sqrt(dx * dx + dy * dy);
   }
 
-  /**
-   * Convert screen coordinates accounting for zoom/pan.
-   */
-  function screenToCanvas(clientX, clientY, canvasRect) {
-    return {
-      x: (clientX - canvasRect.left) / currentZoom,
-      y: (clientY - canvasRect.top) / currentZoom
-    };
-  }
-
   return {
     init,
     zoomIn,
@@ -228,6 +284,8 @@ window.Zoom = (function () {
     resetZoom,
     setZoom,
     getZoom,
-    screenToCanvas
+    setBaseScale,
+    setEnabled,
+    onPinchStart
   };
 })();

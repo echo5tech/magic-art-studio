@@ -16,6 +16,8 @@ window.Tools.GlowBrush = (() => {
   let drawing = false;
   /** @type {{ x: number, y: number }[]} Collected points for the current stroke */
   let points = [];
+  /** Number of spline segments (points[i] → points[i+1]) already rendered */
+  let drawnSegments = 0;
 
   // ── Catmull-Rom interpolation helpers ─────────────────────────────
 
@@ -35,40 +37,23 @@ window.Tools.GlowBrush = (() => {
   }
 
   /**
-   * Build a smooth path on `ctx` through the collected points using
-   * Catmull-Rom interpolation.
+   * Build the smooth sub-path on `ctx` for a single spline segment
+   * p1→p2, using p0 and p3 as the neighbouring control points.
    */
-  function buildSmoothPath(ctx) {
-    if (points.length < 2) return;
-
-    ctx.beginPath();
-    ctx.moveTo(points[0].x, points[0].y);
-
-    if (points.length === 2) {
-      // Only two points — straight line
-      ctx.lineTo(points[1].x, points[1].y);
-      return;
-    }
-
-    // Segments between each pair of interior points
+  function buildSegmentPath(ctx, p0, p1, p2, p3) {
     const segments = 8; // sub-steps per segment
-    for (let i = 0; i < points.length - 1; i++) {
-      const p0 = points[Math.max(i - 1, 0)];
-      const p1 = points[i];
-      const p2 = points[Math.min(i + 1, points.length - 1)];
-      const p3 = points[Math.min(i + 2, points.length - 1)];
-
-      for (let s = 1; s <= segments; s++) {
-        const t = s / segments;
-        const px = catmullRom(p0.x, p1.x, p2.x, p3.x, t);
-        const py = catmullRom(p0.y, p1.y, p2.y, p3.y, t);
-        ctx.lineTo(px, py);
-      }
+    ctx.beginPath();
+    ctx.moveTo(p1.x, p1.y);
+    for (let s = 1; s <= segments; s++) {
+      const t = s / segments;
+      const px = catmullRom(p0.x, p1.x, p2.x, p3.x, t);
+      const py = catmullRom(p0.y, p1.y, p2.y, p3.y, t);
+      ctx.lineTo(px, py);
     }
   }
 
   /**
-   * Draw a single glow layer.
+   * Stroke a single glow layer for one spline segment.
    *
    * @param {CanvasRenderingContext2D} ctx
    * @param {object}  state
@@ -76,7 +61,7 @@ window.Tools.GlowBrush = (() => {
    * @param {number}  alpha   globalAlpha for this layer
    * @param {boolean} useShadow  whether to enable shadowBlur
    */
-  function drawLayer(ctx, state, lineWidth, alpha, useShadow) {
+  function drawLayer(ctx, state, lineWidth, alpha, useShadow, p0, p1, p2, p3) {
     ctx.save();
 
     ctx.globalAlpha = alpha;
@@ -90,21 +75,77 @@ window.Tools.GlowBrush = (() => {
       ctx.shadowColor = state.color;
     }
 
-    buildSmoothPath(ctx);
+    buildSegmentPath(ctx, p0, p1, p2, p3);
     ctx.stroke();
     ctx.restore();
   }
 
   /**
-   * Render all three glow layers (outer → middle → core).
+   * Render all three glow layers (outer → middle → core) for one
+   * spline segment.
    */
-  function renderGlow(ctx, state) {
+  function renderGlowSegment(ctx, state, p0, p1, p2, p3) {
     // 1. Outer glow — wide & faint
-    drawLayer(ctx, state, state.size * 3, 0.1, true);
+    drawLayer(ctx, state, state.size * 3, 0.1, true, p0, p1, p2, p3);
     // 2. Middle glow
-    drawLayer(ctx, state, state.size * 1.5, 0.3, true);
+    drawLayer(ctx, state, state.size * 1.5, 0.3, true, p0, p1, p2, p3);
     // 3. Inner core — bright & thin
-    drawLayer(ctx, state, state.size, 1.0, false);
+    drawLayer(ctx, state, state.size, 1.0, false, p0, p1, p2, p3);
+  }
+
+  /**
+   * Fill a single glow layer of a dot (same widths/alphas/shadow as
+   * the stroke layers, so a tap matches the stroke's look).
+   */
+  function drawDotLayer(ctx, state, x, y, diameter, alpha, useShadow) {
+    ctx.save();
+
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = state.color;
+
+    if (useShadow) {
+      ctx.shadowBlur = state.size * 2;
+      ctx.shadowColor = state.color;
+    }
+
+    ctx.beginPath();
+    ctx.arc(x, y, diameter / 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /**
+   * Render a three-layer glow dot so a tap without movement is visible.
+   */
+  function renderGlowDot(ctx, state, x, y) {
+    drawDotLayer(ctx, state, x, y, state.size * 3, 0.1, true);
+    drawDotLayer(ctx, state, x, y, state.size * 1.5, 0.3, true);
+    drawDotLayer(ctx, state, x, y, state.size, 1.0, false);
+  }
+
+  /**
+   * Render every spline segment that hasn't been drawn yet — each
+   * exactly once, so earlier parts of the stroke are never re-stroked
+   * (re-stroking compounds the translucent glow layers and shadowBlur).
+   *
+   * During the stroke (`includeTail === false`) a segment is rendered
+   * only once its trailing control point (points[i + 2]) exists, so
+   * its geometry is final.  On pointer-up (`includeTail === true`) the
+   * remaining segments are flushed through the last point, clamping
+   * the trailing control point exactly like a full-path render would.
+   */
+  function renderPendingSegments(ctx, state, includeTail) {
+    const n = points.length;
+    const lastSegment = includeTail ? n - 2 : n - 3;
+    while (drawnSegments <= lastSegment) {
+      const i = drawnSegments;
+      const p0 = points[Math.max(i - 1, 0)];
+      const p1 = points[i];
+      const p2 = points[i + 1];
+      const p3 = points[Math.min(i + 2, n - 1)];
+      renderGlowSegment(ctx, state, p0, p1, p2, p3);
+      drawnSegments++;
+    }
   }
 
   let currentX = 0;
@@ -121,6 +162,10 @@ window.Tools.GlowBrush = (() => {
       currentX = x;
       currentY = y;
       points = [{ x, y }];
+      drawnSegments = 0;
+
+      // Draw a glow dot so a click without movement is visible
+      renderGlowDot(ctx, state, x, y);
     },
 
     onPointerMove(ctx, x, y, state) {
@@ -140,15 +185,9 @@ window.Tools.GlowBrush = (() => {
 
       points.push({ x: drawX, y: drawY });
 
-      // Incremental render: draw from the latest few points so we
-      // don't re-render the entire stroke every frame (which would
-      // compound the glow).  We draw a short tail of the most recent
-      // points each move event.
-      const tail = points.slice(-4);
-      const tempPoints = points;
-      points = tail;
-      renderGlow(ctx, state);
-      points = tempPoints;
+      // Incremental render: stroke only the newly-completed segment(s),
+      // each exactly once — no re-rendering of earlier segments.
+      renderPendingSegments(ctx, state, false);
     },
 
     onPointerUp(ctx, x, y, state) {
@@ -156,10 +195,13 @@ window.Tools.GlowBrush = (() => {
       points.push({ x, y });
       drawing = false;
 
-      // Final full-stroke render is intentionally skipped here because
-      // we've been rendering incrementally.  This avoids double-glow
-      // artefacts.  Reset points for the next stroke.
+      // Flush the remaining segment(s) through the lift point so the
+      // stroke doesn't stop short of where the pointer was released.
+      renderPendingSegments(ctx, state, true);
+
+      // Reset for the next stroke.
       points = [];
+      drawnSegments = 0;
     },
   };
 })();

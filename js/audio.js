@@ -117,6 +117,12 @@ window.AudioManager = (function () {
       clearTimeout(bgMusic);
       bgMusic = null;
     }
+    // Also silence the up-to-16s of notes already scheduled on the audio
+    // graph — clearing the timeout alone only stops the NEXT loop
+    if (bgMusicGain) {
+      try { bgMusicGain.disconnect(); } catch (err) { /* already gone */ }
+      bgMusicGain = null;
+    }
   }
 
   /**

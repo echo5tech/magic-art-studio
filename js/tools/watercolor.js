@@ -37,22 +37,49 @@ window.Tools.Watercolor = (() => {
     return { r, g, b };
   }
 
+  // Gradient cache: allocating a radial gradient (and re-parsing the color)
+  // for every stamp costs ~100 allocations per pointermove. Instead we build
+  // one gradient centered at (0,0) and translate the context to each stamp
+  // position — visually identical, one allocation per stroke (or per
+  // color/size change within a stroke).
+  let cachedGrad = null;
+  let cachedColor = null;
+  let cachedRadius = 0;
+
+  function invalidateGradient() {
+    cachedGrad = null;
+    cachedColor = null;
+    cachedRadius = 0;
+  }
+
+  function getGradient(ctx, state, radius) {
+    if (!cachedGrad || cachedColor !== state.color || cachedRadius !== radius) {
+      const { r, g, b } = parseColor(state.color);
+      const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
+      grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0.10)`);
+      grad.addColorStop(0.7, `rgba(${r}, ${g}, ${b}, 0.06)`);
+      grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+      cachedGrad = grad;
+      cachedColor = state.color;
+      cachedRadius = radius;
+    }
+    return cachedGrad;
+  }
+
   function stamp(ctx, x, y, state) {
-    const { r, g, b } = parseColor(state.color);
     const radius = Math.max(2, state.size * 1.6);
+    const grad = getGradient(ctx, state, radius);
     // Slight jitter makes edges organic instead of mechanical
     const jx = x + (Math.random() - 0.5) * state.size * 0.3;
     const jy = y + (Math.random() - 0.5) * state.size * 0.3;
 
-    const grad = ctx.createRadialGradient(jx, jy, 0, jx, jy, radius);
-    grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0.10)`);
-    grad.addColorStop(0.7, `rgba(${r}, ${g}, ${b}, 0.06)`);
-    grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
-
+    ctx.save();
+    ctx.translate(jx, jy);
     ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.arc(jx, jy, radius, 0, Math.PI * 2);
+    ctx.arc(0, 0, radius, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
   }
 
   function stampAlong(ctx, x0, y0, x1, y1, state) {
@@ -75,6 +102,8 @@ window.Tools.Watercolor = (() => {
       isDrawing = true;
       lastX = currentX = x;
       lastY = currentY = y;
+      // Rebuild the gradient at stroke start (fresh context/state)
+      invalidateGradient();
       stamp(ctx, x, y, state);
     },
 

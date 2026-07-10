@@ -106,6 +106,19 @@ window.Tools.Marker = (() => {
         applyStyle(ctx, state.color, state.size);
         drawSplineSegment(ctx, points[n - 4], points[n - 3], points[n - 2], points[n - 1], state.size * 1.5);
       }
+
+      if (n >= 3) {
+        // Render the final segment so the stroke reaches the lift point
+        applyStyle(ctx, state.color, state.size);
+        drawSplineSegment(ctx, points[n - 3], points[n - 2], points[n - 1], points[n - 1], state.size * 1.5);
+      } else if (n === 2) {
+        // Short stroke — draw a straight line to the lift point
+        applyStyle(ctx, state.color, state.size);
+        ctx.beginPath();
+        ctx.moveTo(points[0].x, points[0].y);
+        ctx.lineTo(points[1].x, points[1].y);
+        ctx.stroke();
+      }
       points = [];
     },
 
