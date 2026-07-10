@@ -362,12 +362,12 @@ window.Templates = (function () {
       svg: `<svg viewBox="0 0 400 400" xmlns="http://www.w3.org/2000/svg">
         <g fill="none" stroke="#333" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="200" cy="60" r="20"/>
-          <polygon points="[160, 220, 240, 220]"/>
-          <polygon points="[170, 250, 230, 250]"/>
-          <polygon points="[180, 280, 220, 280]"/>
-          <polygon points="[190, 310, 210, 310]"/>
-          <polygon points="[160, 200, 200, 350]"/>
-          <polygon points="[240, 200, 200, 350]"/>
+          <polygon points="160,220 240,220"/>
+          <polygon points="170,250 230,250"/>
+          <polygon points="180,280 220,280"/>
+          <polygon points="190,310 210,310"/>
+          <polygon points="160,200 200,350"/>
+          <polygon points="240,200 200,350"/>
           <path d="M150 200 L250 200 L200 350 Z"/>
           <path d="M140 180 Q140 130 200 130 Q260 130 260 180 Q280 200 250 200 L150 200 Q120 200 140 180 Z"/>
           <path d="M160 130 Q160 80 200 80 Q240 80 240 130 Z"/>
@@ -402,7 +402,7 @@ window.Templates = (function () {
           <circle cx="160" cy="190" r="10" fill="#333"/>
           <circle cx="240" cy="190" r="10" fill="#333"/>
           <circle cx="200" cy="220" r="15"/>
-          <polygon points="[200, 235, 200, 255]"/>
+          <polygon points="200,235 200,255"/>
           <path d="M150 250 Q100 250 100 320 Q100 380 200 380 Q300 380 300 320 Q300 250 250 250 Z"/>
           <path d="M150 150 Q100 150 100 220 Q100 280 200 280 Q300 280 300 220 Q300 150 250 150 Z"/>
           <path d="M120 150 Q80 100 120 70 Q160 100 150 150 Z"/>
@@ -423,7 +423,7 @@ window.Templates = (function () {
           <circle cx="160" cy="300" r="10"/>
           <circle cx="200" cy="300" r="10"/>
           <circle cx="240" cy="300" r="10"/>
-          <polygon points="[170, 150, 230, 150]"/>
+          <polygon points="170,150 230,150"/>
           <path d="M120 200 L280 200 L280 350 L120 350 Z"/>
           <path d="M140 80 L260 80 L260 180 L140 180 Z"/>
           <path d="M200 50 L200 80"/>
@@ -455,10 +455,10 @@ window.Templates = (function () {
       category: 'scenes',
       svg: `<svg viewBox="0 0 400 400" xmlns="http://www.w3.org/2000/svg">
         <g fill="none" stroke="#333" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-          <polygon points="[150, 250, 250, 350]"/>
-          <polygon points="[250, 250, 150, 350]"/>
-          <polygon points="[100, 220, 150, 220]"/>
-          <polygon points="[250, 220, 300, 220]"/>
+          <polygon points="150,250 250,350"/>
+          <polygon points="250,250 150,350"/>
+          <polygon points="100,220 150,220"/>
+          <polygon points="250,220 300,220"/>
           <path d="M100 200 L300 200 L300 350 L100 350 Z"/>
           <path d="M100 200 L150 100 L250 100 L300 200 Z"/>
           <path d="M150 350 L150 250 L250 250 L250 350 Z"/>
@@ -477,7 +477,7 @@ window.Templates = (function () {
           <circle cx="240" cy="120" r="30"/>
           <circle cx="160" cy="120" r="10" fill="#333"/>
           <circle cx="240" cy="120" r="10" fill="#333"/>
-          <ellipse cx="2" cy="0" rx="0" ry="," transform="1"/>
+          <ellipse cx="200" cy="165" rx="10" ry="15"/>
           <path d="M120 150 Q120 50 200 50 Q280 50 280 150 L280 250 Q280 350 200 350 Q120 350 120 250 Z"/>
           <path d="M120 50 Q100 20 140 50 Z"/>
           <path d="M280 50 Q300 20 260 50 Z"/>
@@ -495,7 +495,7 @@ window.Templates = (function () {
           <circle cx="160" cy="170" r="12" fill="#333"/>
           <circle cx="240" cy="170" r="12" fill="#333"/>
           <circle cx="200" cy="210" r="15"/>
-          <polygon points="[200, 225, 200, 250]"/>
+          <polygon points="200,225 200,250"/>
           <path d="M120 200 Q120 100 200 100 Q280 100 280 200 Q280 300 200 300 Q120 300 120 200 Z"/>
           <path d="M120 150 Q50 100 80 250 Q100 280 140 220 Z"/>
           <path d="M280 150 Q350 100 320 250 Q300 280 260 220 Z"/>
@@ -509,10 +509,10 @@ window.Templates = (function () {
       svg: `<svg viewBox="0 0 400 400" xmlns="http://www.w3.org/2000/svg">
         <g fill="none" stroke="#333" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="340" cy="215" r="4" fill="#333"/>
-          <polygon points="[150, 150, 150, 250]"/>
-          <polygon points="[200, 150, 200, 250]"/>
-          <polygon points="[250, 150, 250, 250]"/>
-          <polygon points="[100, 200, 300, 200]"/>
+          <polygon points="150,150 150,250"/>
+          <polygon points="200,150 200,250"/>
+          <polygon points="250,150 250,250"/>
+          <polygon points="100,200 300,200"/>
           <path d="M100 250 Q100 150 200 150 Q300 150 300 250 Z"/>
           <path d="M300 250 Q350 250 350 200 Q380 200 380 230 Q380 280 300 280 Z"/>
           <path d="M100 250 Q50 250 50 280 Z"/>
@@ -533,7 +533,7 @@ window.Templates = (function () {
           <circle cx="300" cy="280" r="10"/>
           <circle cx="180" cy="160" r="8" fill="#333"/>
           <circle cx="220" cy="160" r="8" fill="#333"/>
-          <polygon points="[200, 120, 200, 80]"/>
+          <polygon points="200,120 200,80"/>
           <path d="M100 250 L300 250 Q350 250 350 280 Q350 310 300 310 L100 310 Q50 310 50 280 Q50 250 100 250 Z"/>
           <path d="M120 250 Q120 150 200 150 Q280 150 280 250 Z"/>
           <path d="M160 200 Q160 120 200 120 Q240 120 240 200 Z"/>
@@ -561,11 +561,11 @@ window.Templates = (function () {
       category: 'vehicles',
       svg: `<svg viewBox="0 0 400 400" xmlns="http://www.w3.org/2000/svg">
         <g fill="none" stroke="#333" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-          <polygon points="[170, 280, 180, 320]"/>
-          <polygon points="[230, 280, 220, 320]"/>
-          <polygon points="[150, 65, 150, 250]"/>
-          <polygon points="[250, 65, 250, 250]"/>
-          <polygon points="[200, 50, 200, 280]"/>
+          <polygon points="170,280 180,320"/>
+          <polygon points="230,280 220,320"/>
+          <polygon points="150,65 150,250"/>
+          <polygon points="250,65 250,250"/>
+          <polygon points="200,50 200,280"/>
           <path d="M100 150 Q100 50 200 50 Q300 50 300 150 Q300 250 230 280 L170 280 Q100 250 100 150 Z"/>
           <path d="M180 320 L220 320 L220 360 L180 360 Z"/>
         </g>
@@ -588,7 +588,7 @@ window.Templates = (function () {
           <circle cx="200" cy="290" r="8"/>
           <circle cx="200" cy="320" r="8"/>
           <circle cx="200" cy="350" r="8"/>
-          <ellipse cx="2" cy="0" rx="0" ry="," transform="1"/>
+          <ellipse cx="212" cy="124" rx="15" ry="5" transform="rotate(15 212 124)"/>
           <path d="M170 120 L230 120 L220 50 L180 50 Z"/>
           <path d="M150 120 L250 120"/>
           <path d="M120 200 Q50 150 80 120"/>
@@ -669,14 +669,14 @@ window.Templates = (function () {
       svg: `<svg viewBox="0 0 400 400" xmlns="http://www.w3.org/2000/svg">
         <g fill="none" stroke="#333" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="150" cy="100" r="50"/>
-          <polygon points="[150, 30, 150, 10]"/>
-          <polygon points="[150, 170, 150, 190]"/>
-          <polygon points="[80, 100, 60, 100]"/>
-          <polygon points="[220, 100, 240, 100]"/>
-          <polygon points="[100, 50, 85, 35]"/>
-          <polygon points="[200, 150, 215, 165]"/>
-          <polygon points="[100, 150, 85, 165]"/>
-          <polygon points="[200, 50, 215, 35]"/>
+          <polygon points="150,30 150,10"/>
+          <polygon points="150,170 150,190"/>
+          <polygon points="80,100 60,100"/>
+          <polygon points="220,100 240,100"/>
+          <polygon points="100,50 85,35"/>
+          <polygon points="200,150 215,165"/>
+          <polygon points="100,150 85,165"/>
+          <polygon points="200,50 215,35"/>
           <path d="M200 200 Q200 150 250 150 Q300 150 300 200 Q350 200 350 250 Q350 300 300 300 L150 300 Q100 300 100 250 Q100 200 150 200 Q150 150 200 200 Z"/>
         </g>
       </svg>`
@@ -687,12 +687,12 @@ window.Templates = (function () {
       category: 'fantasy',
       svg: `<svg viewBox="0 0 400 400" xmlns="http://www.w3.org/2000/svg">
         <g fill="none" stroke="#333" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-          <polygon points="[100, 80, 120, 100]"/>
-          <polygon points="[80, 100, 100, 120]"/>
-          <polygon points="[280, 80, 300, 100]"/>
-          <polygon points="[300, 80, 280, 100]"/>
-          <polygon points="[100, 200, 120, 220]"/>
-          <polygon points="[120, 200, 100, 220]"/>
+          <polygon points="100,80 120,100"/>
+          <polygon points="80,100 100,120"/>
+          <polygon points="280,80 300,100"/>
+          <polygon points="300,80 280,100"/>
+          <polygon points="100,200 120,220"/>
+          <polygon points="120,200 100,220"/>
           <path d="M180 150 L150 350 L200 350 L220 150 Z"/>
           <path d="M200 50 L220 110 L280 120 L230 150 L240 210 L200 180 L160 210 L170 150 L120 120 L180 110 Z"/>
         </g>

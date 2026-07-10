@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap">
-  <link rel="stylesheet" href="styles.css?v=15">
+  <link rel="stylesheet" href="styles.css?v=16">
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <meta name="apple-mobile-web-app-title" content="Art Studio">
@@ -222,7 +222,8 @@
           </div><!-- end size-slider-container -->
           <!-- Opacity (Studio mode) -->
           <div class="opacity-slider-container" id="opacityRow">
-            <input type="range" class="opacity-slider" id="opacitySlider" min="5" max="100" value="100" aria-label="Opacity">
+            <span class="opacity-name" id="opacityName" aria-hidden="true">Ink</span>
+            <input type="range" class="opacity-slider" id="opacitySlider" min="5" max="100" value="100" aria-label="Ink opacity">
             <span class="opacity-label" id="opacityLabel">100%</span>
           </div>
           <!-- Smoothing toggle (Studio mode) -->
@@ -262,12 +263,27 @@
         <!-- Symmetry Section (shown for free-stroke brushes) -->
         <div class="panel-section" id="section-symmetry" style="display: none;">
           <div class="panel-section__title">Magic Mirror</div>
-          <div class="shape-grid" role="group" aria-label="Symmetry mode">
-            <button class="shape-btn active" data-symmetry="off" title="Off" aria-label="Mirror off">🚫</button>
-            <button class="shape-btn" data-symmetry="vertical" title="Mirror left & right" aria-label="Mirror left and right">↔️</button>
-            <button class="shape-btn" data-symmetry="horizontal" title="Mirror top & bottom" aria-label="Mirror top and bottom">↕️</button>
-            <button class="shape-btn" data-symmetry="quad" title="4-way mirror" aria-label="Four-way mirror">➕</button>
-            <button class="shape-btn" data-symmetry="radial" title="Mandala" aria-label="Mandala — radial mirror">❇️</button>
+          <div class="shape-grid shape-grid--labeled" role="group" aria-label="Symmetry mode">
+            <button class="shape-btn shape-btn--labeled active" data-symmetry="off" title="Off" aria-label="Mirror off">
+              <span class="opt-icon" aria-hidden="true">🚫</span>
+              <span class="opt-label" aria-hidden="true">Off</span>
+            </button>
+            <button class="shape-btn shape-btn--labeled" data-symmetry="vertical" title="Mirror left & right" aria-label="Mirror left and right">
+              <span class="opt-icon" aria-hidden="true">🦋</span>
+              <span class="opt-label" aria-hidden="true">Sides</span>
+            </button>
+            <button class="shape-btn shape-btn--labeled" data-symmetry="horizontal" title="Mirror top & bottom" aria-label="Mirror top and bottom">
+              <span class="opt-icon" aria-hidden="true">⛰️</span>
+              <span class="opt-label" aria-hidden="true">Up-down</span>
+            </button>
+            <button class="shape-btn shape-btn--labeled" data-symmetry="quad" title="4-way mirror" aria-label="Four-way mirror">
+              <span class="opt-icon" aria-hidden="true">🍀</span>
+              <span class="opt-label" aria-hidden="true">4-way</span>
+            </button>
+            <button class="shape-btn shape-btn--labeled" data-symmetry="radial" title="Mandala" aria-label="Mandala — radial mirror">
+              <span class="opt-icon" aria-hidden="true">🌸</span>
+              <span class="opt-label" aria-hidden="true">Mandala</span>
+            </button>
           </div>
         </div>
 
@@ -514,7 +530,7 @@
   <script src="js/gallery.js?v=5"></script>
   <script src="js/layers.js?v=5"></script>
   <script src="js/zoom.js?v=5"></script>
-  <script src="js/templates.js?v=4"></script>
+  <script src="js/templates.js?v=5"></script>
   <script src="js/audio.js?v=6"></script>
   <script src="js/app.js?v=19"></script>
   <script>
