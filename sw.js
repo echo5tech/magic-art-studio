@@ -11,7 +11,7 @@
  *  - Google Fonts: cache-first runtime cache (font files are immutable).
  */
 
-const VERSION = 'v11';
+const VERSION = 'v12';
 const PRECACHE = `magic-art-studio-${VERSION}`;
 const FONT_CACHE = 'magic-art-fonts-v1';
 
@@ -20,6 +20,7 @@ const FONT_CACHE = 'magic-art-fonts-v1';
 const ASSETS = [
   './',
   './index.html',
+  './privacy.html',
   './styles.css',
   './manifest.json',
   './icons/icon-192.png',
@@ -121,15 +122,23 @@ async function cacheFirst(request, cacheName) {
 
 async function networkFirst(request) {
   const cache = await caches.open(PRECACHE);
+  // Only the app shell may refresh the './index.html' cache slot — other
+  // pages (privacy.html) cache under their own URL, or offline boot would
+  // serve the wrong page as the app.
+  const url = new URL(request.url);
+  const isShell = url.pathname.endsWith('/') || url.pathname.endsWith('/index.html');
   try {
     const response = await fetch(request);
     if (response && response.status === 200) {
-      cache.put('./index.html', response.clone());
+      cache.put(isShell ? './index.html' : request, response.clone());
     }
     return response;
   } catch (err) {
-    const cached = await cache.match('./index.html');
+    const cached = await cache.match(isShell ? './index.html' : request, { ignoreSearch: true });
     if (cached) return cached;
+    // Unknown page while offline: fall back to the app shell
+    const shell = await cache.match('./index.html');
+    if (shell) return shell;
     throw err;
   }
 }

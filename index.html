@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap">
-  <link rel="stylesheet" href="styles.css?v=13">
+  <link rel="stylesheet" href="styles.css?v=14">
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <meta name="apple-mobile-web-app-title" content="Art Studio">
@@ -40,6 +40,7 @@
           </button>
         </div>
         <p class="welcome-card__hint">You can switch anytime with the 🧸 / 🎛️ button</p>
+        <button class="welcome-card__grownups" id="welcomeGrownups" type="button">👨‍👩‍👧 Grown-ups' corner</button>
       </div>
     </div>
 
@@ -138,6 +139,9 @@
           <button class="tool-btn" data-action="audio-toggle" data-tooltip="Sound" id="btn-audio" aria-label="Sound" aria-pressed="true">
             🔊
           </button>
+          <button class="tool-btn" data-action="grownups" data-tooltip="Grown-ups" id="btn-grownups" aria-label="For grown-ups — press and hold to open">
+            ℹ️
+          </button>
         </div>
         <button class="tool-btn" id="btn-more" data-tooltip="More" aria-label="More actions" aria-expanded="false" aria-controls="actionPopover">
           ⋯
@@ -223,7 +227,7 @@
           </div>
           <!-- Smoothing toggle (Studio mode) -->
           <div class="smoothing-row" id="smoothingRow">
-            <span class="smoothing-label" id="smoothingLabel">✨ Smooth strokes</span>
+            <label class="smoothing-label" id="smoothingLabel" for="smoothingToggle">✨ Smooth strokes</label>
             <label class="smoothing-toggle">
               <input type="checkbox" id="smoothingToggle" checked aria-labelledby="smoothingLabel">
               <span class="smoothing-toggle__track"></span>
@@ -337,14 +341,14 @@
             <div class="panel-section" id="section-sounds">
               <div class="panel-section__title">Sounds</div>
               <div class="smoothing-row">
-                <span class="smoothing-label" id="sfxLabel">🔔 Sound effects</span>
+                <label class="smoothing-label" id="sfxLabel" for="sfxToggle">🔔 Sound effects</label>
                 <label class="smoothing-toggle">
                   <input type="checkbox" id="sfxToggle" checked aria-labelledby="sfxLabel">
                   <span class="smoothing-toggle__track"></span>
                 </label>
               </div>
               <div class="smoothing-row">
-                <span class="smoothing-label" id="musicLabel">🎵 Music</span>
+                <label class="smoothing-label" id="musicLabel" for="musicToggle">🎵 Music</label>
                 <label class="smoothing-toggle">
                   <input type="checkbox" id="musicToggle" checked aria-labelledby="musicLabel">
                   <span class="smoothing-toggle__track"></span>
@@ -423,6 +427,43 @@
       </div>
     </div>
 
+    <!-- ===== Grown-ups Modal (press-and-hold gated) ===== -->
+    <div class="modal-overlay" id="grownupsModal" role="dialog" aria-modal="true" aria-labelledby="grownupsTitle">
+      <div class="modal">
+        <div class="modal__header">
+          <h2 class="modal__title" id="grownupsTitle"><span aria-hidden="true">🛡️</span> For Grown-Ups</h2>
+          <button class="modal__close" id="grownupsClose" aria-label="Close grown-ups info">✕</button>
+        </div>
+        <div class="modal__body grownups">
+          <section class="grownups-section">
+            <h3>About Magic Art Studio</h3>
+            <p>A calm, creative drawing studio for kids — brushes, magic effects, stickers,
+               coloring templates and a gallery. Everything works offline, with no accounts
+               and nothing to buy.</p>
+          </section>
+          <section class="grownups-section">
+            <h3>Two ways to play</h3>
+            <p><strong>🧸 Little Artist (ages 3–6):</strong> big buttons and a simple, curated toolbox.<br>
+               <strong>🎛️ Studio Artist (ages 7+):</strong> every tool, plus layers, zoom and opacity.</p>
+            <button class="grownups-btn" id="grownupsPickMode" type="button">🎨 Choose who's drawing again</button>
+          </section>
+          <section class="grownups-section">
+            <h3>Privacy, in plain words</h3>
+            <p>The app itself collects nothing: no accounts, no ads, no analytics, no tracking.
+               Artwork and settings stay on this device and are deleted if the app is removed.
+               The only network data involved is the transient hosting logs (IP address,
+               browser type) that every website generates, used solely to deliver and secure
+               the service.</p>
+            <p><a class="grownups-link" href="./privacy.html" target="_blank" rel="noopener">Read the full privacy policy →</a></p>
+          </section>
+          <section class="grownups-section">
+            <h3>Questions?</h3>
+            <p><a class="grownups-link" href="mailto:tommy@saturnhq.net">tommy@saturnhq.net</a></p>
+          </section>
+        </div>
+      </div>
+    </div>
+
     <!-- ===== Confirmation Dialog ===== -->
     <div class="confirm-dialog" id="confirmDialog" role="alertdialog" aria-modal="true" aria-describedby="confirmMessage">
       <div class="confirm-dialog__box">
@@ -450,7 +491,7 @@
   <div id="printArea" aria-hidden="true"></div>
 
   <!-- Scripts -->
-  <script src="js/canvas-manager.js?v=9"></script>
+  <script src="js/canvas-manager.js?v=10"></script>
   <script src="js/stickers.js?v=5"></script>
   <script src="js/tools/paintbrush.js?v=6"></script>
   <script src="js/tools/pencil.js?v=6"></script>
@@ -470,12 +511,12 @@
   <script src="js/tools/glow-brush.js?v=4"></script>
   <script src="js/tools/text.js?v=3"></script>
   <script src="js/tools/stamp.js?v=3"></script>
-  <script src="js/gallery.js?v=4"></script>
+  <script src="js/gallery.js?v=5"></script>
   <script src="js/layers.js?v=5"></script>
   <script src="js/zoom.js?v=5"></script>
   <script src="js/templates.js?v=4"></script>
   <script src="js/audio.js?v=6"></script>
-  <script src="js/app.js?v=17"></script>
+  <script src="js/app.js?v=18"></script>
   <script>
     // Register service worker for offline support + atomic updates.
     // When a new worker takes control mid-session, the page is running new

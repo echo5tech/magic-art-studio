@@ -198,7 +198,7 @@
     const cm = window.CanvasManager.init(canvasContainer);
     mainCanvas = cm.canvas;
 
-    window.Gallery.init();
+    window.Gallery.init().then(maybeOfferRestore);
     window.Zoom.init(canvasContainer, canvasArea);
     // A second finger landing ANYWHERE (not just on the canvas) starts a
     // pinch — abort the in-progress stroke before the canvas moves under it
@@ -241,6 +241,7 @@
     setupActionOverflow();
     setupVariantPopover();
     setupToolbarScrollAffordance();
+    setupGrownups();
 
     // Initialize audio on first interaction
     document.addEventListener('pointerdown', initAudioOnce, { once: true });
@@ -388,6 +389,7 @@
         });
       }, 150);
       window.AudioManager.play('click');
+      buzz(10);
       window.showToast && window.showToast(
         next === 'kids' ? '🧸 Little Artists mode!' : '🎛️ Studio mode — all tools unlocked!',
         2200
@@ -397,6 +399,72 @@
 
   function showWelcomeOverlay() {
     document.getElementById('welcomeOverlay')?.classList.add('visible');
+  }
+
+  // ─── Grown-ups Corner ────────────────────────────────────
+  // Parent-facing info screen (modes explainer + privacy + contact).
+  // The toolbar entry is press-and-hold gated so little fingers can't
+  // wander into it; the welcome-card entry opens directly (first-run,
+  // an adult is setting up). Keyboard/AT activation also opens directly —
+  // the gate targets little fingers, not screen-reader users.
+  function setupGrownups() {
+    const HOLD_MS = 2000;
+    const modal = document.getElementById('grownupsModal');
+    if (!modal) return;
+
+    function open() {
+      openModal('grownupsModal');
+      window.AudioManager.play('click');
+    }
+
+    document.getElementById('welcomeGrownups')?.addEventListener('click', open);
+
+    const btn = document.getElementById('btn-grownups');
+    if (btn) {
+      let holdTimer = null;
+      let heldOpen = false;
+
+      function cancelHold() {
+        btn.classList.remove('holding');
+        if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+      }
+
+      btn.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        heldOpen = false;
+        btn.classList.add('holding');
+        holdTimer = setTimeout(() => {
+          heldOpen = true;
+          cancelHold();
+          open();
+        }, HOLD_MS);
+      });
+      btn.addEventListener('pointerup', cancelHold);
+      btn.addEventListener('pointercancel', cancelHold);
+      btn.addEventListener('pointerleave', cancelHold);
+
+      btn.addEventListener('click', (e) => {
+        if (e.detail === 0) { open(); return; }   // keyboard/AT activation
+        if (!heldOpen) {
+          window.showToast && window.showToast('👋 Grown-ups: press and hold to open', 2000);
+        }
+        heldOpen = false;
+      });
+    }
+
+    document.getElementById('grownupsClose')?.addEventListener('click', () => {
+      closeModal('grownupsModal');
+    });
+    modal.addEventListener('click', (e) => {
+      if (e.target === e.currentTarget) closeModal('grownupsModal');
+    });
+
+    // "Choose who's drawing again" re-opens the first-run mode picker
+    document.getElementById('grownupsPickMode')?.addEventListener('click', () => {
+      closeModal('grownupsModal');
+      showWelcomeOverlay();
+      window.AudioManager.play('click');
+    });
   }
 
   function setupWelcomeOverlay() {
@@ -490,6 +558,9 @@
 
     const sfx = toolSFX[state.currentTool];
     if (sfx) window.AudioManager.play(sfx);
+
+    // A sticker landing deserves a tiny thump (discrete action, not a stroke)
+    if (state.currentTool === 'stamp') buzz(10);
   }
 
   function onPointerMove(e) {
@@ -615,6 +686,7 @@
     updateSizePreview();
     wiggleTool(toolName);
     window.AudioManager.play('click');
+    buzz(10);
   }
 
   /**
@@ -866,6 +938,8 @@
     document.getElementById('btn-undo')?.addEventListener('click', () => {
       if (window.CanvasManager.undo()) {
         window.AudioManager.play('undo');
+        pulseButton('btn-undo');
+        buzz(10);
       }
       updateUndoRedoState();
       refreshLayersIfVisible();
@@ -874,6 +948,8 @@
     document.getElementById('btn-redo')?.addEventListener('click', () => {
       if (window.CanvasManager.redo()) {
         window.AudioManager.play('redo');
+        pulseButton('btn-redo');
+        buzz(10);
       }
       updateUndoRedoState();
       refreshLayersIfVisible();
@@ -882,6 +958,7 @@
     document.getElementById('btn-new')?.addEventListener('click', () => {
       showConfirmDialog('🗑️', 'Start a new drawing?', () => {
         window.CanvasManager.clearCanvas();
+        window.Gallery.clearAutosave && window.Gallery.clearAutosave().catch(() => {});
         window.AudioManager.play('clear');
         window.showToast && window.showToast('🎨 New canvas ready!', 1800);
         updateUndoRedoState();
@@ -895,7 +972,8 @@
       openModal('galleryModal');
       window.Gallery.renderGallery(
         document.getElementById('galleryGrid'),
-        onGalleryLoad
+        onGalleryLoad,
+        onGalleryDeleteRequest
       );
     });
 
@@ -1381,34 +1459,77 @@
     });
   }
 
+  // Remember who opened the modal so closing returns focus to them
+  let modalOpener = null;
+
   function openModal(id) {
     const modal = document.getElementById(id);
     if (!modal) return;
+    modalOpener = document.activeElement;
     modal.classList.add('visible');
     modal.querySelector('.modal__close')?.focus();
   }
 
   function closeModal(id) {
-    document.getElementById(id)?.classList.remove('visible');
+    const modal = document.getElementById(id);
+    if (!modal || !modal.classList.contains('visible')) return;
+    modal.classList.remove('visible');
+    if (modalOpener && modalOpener.isConnected && typeof modalOpener.focus === 'function') {
+      modalOpener.focus();
+    }
+    modalOpener = null;
   }
 
   // ─── Confirm Dialog ──────────────────────────────────────
-  function showConfirmDialog(icon, message, onConfirm) {
+  /**
+   * @param {object} [opts]
+   * @param {string} [opts.okLabel]      - custom confirm label ("Keep drawing!")
+   * @param {string} [opts.cancelLabel]  - custom cancel label ("Start fresh")
+   * @param {function} [opts.onCancel]   - called when dismissed without confirming
+   */
+  function showConfirmDialog(icon, message, onConfirm, opts) {
+    opts = opts || {};
     const dialog = document.getElementById('confirmDialog');
     document.getElementById('confirmIcon').textContent = icon;
     document.getElementById('confirmMessage').textContent = message;
-    dialog.classList.add('visible');
 
     const cancelBtn = document.getElementById('confirmCancel');
     const okBtn = document.getElementById('confirmOk');
+    cancelBtn.textContent = opts.cancelLabel || 'Cancel';
+    okBtn.textContent = opts.okLabel || 'Yes!';
+
+    const opener = document.activeElement;
+    dialog.classList.add('visible');
+
+    // Capture phase + stopPropagation: Escape must close ONLY this dialog,
+    // never the modal that may be open underneath (e.g. delete-confirm
+    // over the gallery); Tab cycles between the two buttons.
+    function onKeydown(e) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onCancel();
+      } else if (e.key === 'Tab') {
+        e.preventDefault();
+        e.stopPropagation();
+        (document.activeElement === cancelBtn ? okBtn : cancelBtn).focus();
+      }
+    }
 
     function cleanup() {
       dialog.classList.remove('visible');
       cancelBtn.removeEventListener('click', onCancel);
       okBtn.removeEventListener('click', onOk);
+      document.removeEventListener('keydown', onKeydown, true);
+      if (opener && opener.isConnected && typeof opener.focus === 'function') {
+        opener.focus();
+      }
     }
 
-    function onCancel() { cleanup(); }
+    function onCancel() {
+      cleanup();
+      if (opts.onCancel) opts.onCancel();
+    }
     function onOk() {
       cleanup();
       onConfirm();
@@ -1416,7 +1537,9 @@
 
     cancelBtn.addEventListener('click', onCancel);
     okBtn.addEventListener('click', onOk);
+    document.addEventListener('keydown', onKeydown, true);
 
+    // Destructive confirms keep the safe default focused
     cancelBtn.focus();
   }
 
@@ -1429,6 +1552,8 @@
 
       await window.Gallery.save(thumbnail, fullImage, name);
       window.AudioManager.play('save');
+      buzz([15, 40, 15]);
+      celebrate();
       window.showToast && window.showToast('💾 Drawing saved to gallery!', 2000);
 
       const btn = document.getElementById('btn-save');
@@ -1492,9 +1617,20 @@
         updateUndoRedoState();
         closeModal('galleryModal');
         window.AudioManager.play('save');
+        window.showToast && window.showToast('🖼️ Drawing loaded — keep creating!', 1800);
       };
       img.src = artwork.fullImage;
     });
+  }
+
+  // Deleting a kid's artwork must never be a single accidental tap
+  function onGalleryDeleteRequest(art, doDelete) {
+    showConfirmDialog('🗑️', 'Delete this drawing forever?', async () => {
+      await doDelete();
+      window.AudioManager.play('erase');
+      buzz(10);
+      window.showToast && window.showToast('🗑️ Drawing deleted', 1600);
+    }, { okLabel: 'Delete' });
   }
 
   // ─── Add a Photo ─────────────────────────────────────────
@@ -1578,8 +1714,10 @@
         window.CanvasManager.composite();
         window.CanvasManager.saveState();
         updateUndoRedoState();
+        window.showToast && window.showToast(`🖍️ "${template.name}" ready to color!`, 1800);
       } catch (err) {
         console.error('Failed to load template:', err);
+        window.showToast && window.showToast('😢 That template got lost — try another?', 2200);
       }
       closeModal('templateModal');
       window.AudioManager.play('save');
@@ -1594,7 +1732,10 @@
       // Ctrl/Cmd + Z = Undo
       if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !e.shiftKey) {
         e.preventDefault();
-        if (window.CanvasManager.undo()) window.AudioManager.play('undo');
+        if (window.CanvasManager.undo()) {
+          window.AudioManager.play('undo');
+          pulseButton('btn-undo');
+        }
         updateUndoRedoState();
         refreshLayersIfVisible();
       }
@@ -1602,7 +1743,10 @@
       // Ctrl/Cmd + Shift + Z = Redo
       if ((e.ctrlKey || e.metaKey) && e.key === 'z' && e.shiftKey) {
         e.preventDefault();
-        if (window.CanvasManager.redo()) window.AudioManager.play('redo');
+        if (window.CanvasManager.redo()) {
+          window.AudioManager.play('redo');
+          pulseButton('btn-redo');
+        }
         updateUndoRedoState();
         refreshLayersIfVisible();
       }
@@ -1610,7 +1754,10 @@
       // Ctrl/Cmd + Y = Redo (alternate)
       if ((e.ctrlKey || e.metaKey) && e.key === 'y') {
         e.preventDefault();
-        if (window.CanvasManager.redo()) window.AudioManager.play('redo');
+        if (window.CanvasManager.redo()) {
+          window.AudioManager.play('redo');
+          pulseButton('btn-redo');
+        }
         updateUndoRedoState();
         refreshLayersIfVisible();
       }
@@ -1647,6 +1794,7 @@
           document.getElementById('textPopup')?.classList.remove('visible');
           closeModal('galleryModal');
           closeModal('templateModal');
+          closeModal('grownupsModal');
           if (closeActionPopover) closeActionPopover();
           break;
       }
@@ -1779,6 +1927,146 @@
     const redoBtn = document.getElementById('btn-redo');
     if (undoBtn) undoBtn.disabled = !window.CanvasManager.canUndo();
     if (redoBtn) redoBtn.disabled = !window.CanvasManager.canRedo();
+    // Every content commit funnels through here — ideal autosave trigger
+    scheduleAutosave();
+  }
+
+  // ─── Autosave (crash recovery) ───────────────────────────
+  // Best-effort snapshot of the flattened canvas ~3s after each commit,
+  // flushed when the tab hides. Restored (with consent) on next launch.
+  const AUTOSAVE_DELAY = 3000;
+  let autosaveTimer = null;
+
+  function scheduleAutosave() {
+    clearTimeout(autosaveTimer);
+    autosaveTimer = setTimeout(writeAutosave, AUTOSAVE_DELAY);
+  }
+
+  function writeAutosave() {
+    if (state.isDrawing) { scheduleAutosave(); return; }  // stay off the stroke path
+    if (!window.CanvasManager.isDirty()) return;          // never snapshot a blank canvas
+    try {
+      const fullImage = window.CanvasManager.exportDataURL();
+      window.Gallery.putAutosave({ fullImage, savedAt: new Date().toISOString() })
+        .catch(() => {});   // storage full / private mode — autosave is best-effort
+    } catch (err) { /* best-effort */ }
+  }
+
+  function flushAutosave() {
+    clearTimeout(autosaveTimer);
+    writeAutosave();
+  }
+
+  // The tab hiding is the last reliable moment to persist on mobile
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushAutosave();
+  });
+  window.addEventListener('pagehide', flushAutosave);
+
+  /** Offer to restore the autosaved drawing on launch (skipped on first
+      run while the welcome picker is up, or if drawing already started). */
+  function maybeOfferRestore() {
+    if (!window.Gallery.getAutosave) return;
+    window.Gallery.getAutosave().then((snap) => {
+      if (!snap || !snap.fullImage) return;
+      if (window.CanvasManager.isDirty()) return;
+      const welcome = document.getElementById('welcomeOverlay');
+      if (welcome && welcome.classList.contains('visible')) return;
+      showConfirmDialog(
+        '🎨',
+        'Keep working on your last drawing?',
+        () => {
+          const img = new Image();
+          img.onload = () => {
+            window.CanvasManager.clearCanvas();
+            const cw = window.CanvasManager.getWidth();
+            const ch = window.CanvasManager.getHeight();
+            const scale = Math.min(cw / img.width, ch / img.height);
+            const w = img.width * scale, h = img.height * scale;
+            window.CanvasManager.drawImage(img, (cw - w) / 2, (ch - h) / 2, w, h);
+            window.CanvasManager.saveState();
+            updateUndoRedoState();
+            window.AudioManager.play('save');
+            window.showToast && window.showToast('🖌️ Back to your masterpiece!', 2000);
+          };
+          img.src = snap.fullImage;
+        },
+        {
+          okLabel: 'Keep drawing!',
+          cancelLabel: 'Start fresh',
+          onCancel: () => { window.Gallery.clearAutosave().catch(() => {}); }
+        }
+      );
+    }).catch(() => {});
+  }
+
+  // ─── Haptics ─────────────────────────────────────────────
+  // Subtle vibration on discrete actions (Android; iOS no-ops). Never
+  // per-stroke-move, and silenced with reduced motion.
+  function buzz(pattern) {
+    if (prefersReducedMotion.matches) return;
+    if (!('vibrate' in navigator)) return;
+    try { navigator.vibrate(pattern); } catch (err) { /* ignore */ }
+  }
+
+  /** Re-trigger the popIn pulse on a toolbar button (undo/redo feedback). */
+  function pulseButton(id) {
+    if (prefersReducedMotion.matches) return;
+    const btn = document.getElementById(id);
+    if (!btn) return;
+    btn.classList.remove('glyph-swap');
+    void btn.offsetWidth;   // force reflow so the animation re-triggers
+    btn.classList.add('glyph-swap');
+    btn.addEventListener('animationend', () => btn.classList.remove('glyph-swap'), { once: true });
+  }
+
+  // ─── Save Celebration ────────────────────────────────────
+  // A short star burst from the save button. Pointer-events: none, so it
+  // never blocks drawing; skipped entirely under reduced motion (the toast,
+  // check glyph and save arpeggio remain as feedback).
+  let celebrationRunning = false;
+
+  function celebrate() {
+    if (prefersReducedMotion.matches || celebrationRunning) return;
+    celebrationRunning = true;
+
+    const layer = document.createElement('div');
+    layer.className = 'celebration';
+    layer.setAttribute('aria-hidden', 'true');
+
+    // Radiate from the save button; if it lives in the More popover
+    // (or is hidden), burst from the top-center of the canvas instead
+    let cx = window.innerWidth / 2, cy = window.innerHeight / 3;
+    const btn = document.getElementById('btn-save');
+    if (btn) {
+      const r = btn.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        cx = r.left + r.width / 2;
+        cy = r.top + r.height / 2;
+      }
+    }
+
+    const GLYPHS = ['⭐', '✨', '🌟', '💫'];
+    for (let i = 0; i < 12; i++) {
+      const star = document.createElement('span');
+      star.className = 'celebration__star';
+      star.textContent = GLYPHS[i % GLYPHS.length];
+      const angle = (Math.PI * 2 * i) / 12 + Math.random() * 0.5;
+      const dist = 70 + Math.random() * 70;
+      star.style.left = cx + 'px';
+      star.style.top = cy + 'px';
+      star.style.setProperty('--dx', Math.cos(angle) * dist + 'px');
+      star.style.setProperty('--dy', Math.sin(angle) * dist + 'px');
+      star.style.setProperty('--rot', (Math.random() * 240 - 120) + 'deg');
+      star.style.setProperty('--delay', (Math.random() * 120) + 'ms');
+      layer.appendChild(star);
+    }
+
+    document.body.appendChild(layer);
+    setTimeout(() => {
+      layer.remove();
+      celebrationRunning = false;
+    }, 1100);
   }
 
   // ─── Tool Wiggle ─────────────────────────────────────────
@@ -1987,10 +2275,12 @@
       close();
     }, { capture: true });
 
-    // Choosing an action dismisses the popover (audio toggle stays open)
+    // Choosing an action dismisses the popover. Audio toggle stays open;
+    // so does the hold-gated Grown-ups button, or its "press and hold"
+    // hint tap would boot the parent out of the popover mid-attempt.
     popover.addEventListener('click', (e) => {
       const btn = e.target.closest('button');
-      if (btn && btn.id !== 'btn-audio') close();
+      if (btn && btn.id !== 'btn-audio' && btn.id !== 'btn-grownups') close();
     });
 
     mq.addEventListener('change', place);

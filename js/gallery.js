@@ -5,8 +5,10 @@ window.Gallery = (function () {
   'use strict';
 
   const DB_NAME = 'MagicArtStudio';
-  const DB_VERSION = 1;
+  const DB_VERSION = 2;   // v2 adds the 'autosave' store (crash recovery)
   const STORE_NAME = 'artworks';
+  const AUTOSAVE_STORE = 'autosave';
+  const AUTOSAVE_KEY = 'current';
   let db = null;
 
   /**
@@ -24,6 +26,9 @@ window.Gallery = (function () {
             autoIncrement: true
           });
           store.createIndex('date', 'date', { unique: false });
+        }
+        if (!database.objectStoreNames.contains(AUTOSAVE_STORE)) {
+          database.createObjectStore(AUTOSAVE_STORE);
         }
       };
 
@@ -115,11 +120,53 @@ window.Gallery = (function () {
   }
 
   /**
+   * Autosave snapshot (single record, best-effort crash recovery).
+   * Record shape: { fullImage: dataURL, savedAt: ISO string }
+   */
+  function putAutosave(record) {
+    return new Promise((resolve, reject) => {
+      if (!db || !db.objectStoreNames.contains(AUTOSAVE_STORE)) {
+        return reject(new Error('Autosave store not available'));
+      }
+      const transaction = db.transaction([AUTOSAVE_STORE], 'readwrite');
+      const request = transaction.objectStore(AUTOSAVE_STORE).put(record, AUTOSAVE_KEY);
+      request.onsuccess = () => resolve();
+      request.onerror = (e) => reject(e.target.error);
+    });
+  }
+
+  function getAutosave() {
+    return new Promise((resolve, reject) => {
+      if (!db || !db.objectStoreNames.contains(AUTOSAVE_STORE)) {
+        return resolve(null);
+      }
+      const transaction = db.transaction([AUTOSAVE_STORE], 'readonly');
+      const request = transaction.objectStore(AUTOSAVE_STORE).get(AUTOSAVE_KEY);
+      request.onsuccess = () => resolve(request.result || null);
+      request.onerror = (e) => reject(e.target.error);
+    });
+  }
+
+  function clearAutosave() {
+    return new Promise((resolve, reject) => {
+      if (!db || !db.objectStoreNames.contains(AUTOSAVE_STORE)) {
+        return resolve();
+      }
+      const transaction = db.transaction([AUTOSAVE_STORE], 'readwrite');
+      const request = transaction.objectStore(AUTOSAVE_STORE).delete(AUTOSAVE_KEY);
+      request.onsuccess = () => resolve();
+      request.onerror = (e) => reject(e.target.error);
+    });
+  }
+
+  /**
    * Render the gallery grid in the modal.
    * @param {HTMLElement} container - The gallery grid container
    * @param {function} onLoad - Callback when user selects a drawing to load
+   * @param {function} [onDeleteRequest] - Optional (art, doDelete) hook so the
+   *   app can confirm before deleting; doDelete removes + re-renders.
    */
-  async function renderGallery(container, onLoad) {
+  async function renderGallery(container, onLoad, onDeleteRequest) {
     try {
       const artworks = await getAll();
 
@@ -153,12 +200,19 @@ window.Gallery = (function () {
           if (onLoad) onLoad(art);
         });
 
-        // Delete button
+        // Delete button — defer to the app's confirm flow when provided
         const deleteBtn = item.querySelector('.gallery-item__delete');
         deleteBtn.addEventListener('click', async (e) => {
           e.stopPropagation();
-          await remove(art.id);
-          renderGallery(container, onLoad);
+          const doDelete = async () => {
+            await remove(art.id);
+            renderGallery(container, onLoad, onDeleteRequest);
+          };
+          if (onDeleteRequest) {
+            onDeleteRequest(art, doDelete);
+          } else {
+            await doDelete();
+          }
         });
 
         container.appendChild(item);
@@ -190,6 +244,9 @@ window.Gallery = (function () {
     getAll,
     getById,
     remove,
-    renderGallery
+    renderGallery,
+    putAutosave,
+    getAutosave,
+    clearAutosave
   };
 })();

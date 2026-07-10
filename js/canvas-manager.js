@@ -767,6 +767,9 @@ window.CanvasManager = (function () {
   function getHeight() { return canvasHeight; }
   function getDPR() { return dpr; }
 
+  /** True once real content has been committed (autosave's "non-blank" signal). */
+  function isDirty() { return contentDirty; }
+
   /** Active layer pixel access (kept for API compatibility). */
   function getImageData() {
     const layer = getActiveLayer();
@@ -836,6 +839,7 @@ window.CanvasManager = (function () {
     redo,
     canUndo,
     canRedo,
+    isDirty,
     // canvas ops
     clearCanvas,
     exportPNG,
