@@ -5,7 +5,7 @@
  * v2 highlights:
  *  - Two experience modes: 'kids' (ages 3–6, curated big-button toolkit) and
  *    'studio' (full pro-style toolkit with layers, opacity, more brushes).
- *    First run shows a friendly mode picker; switchable any time.
+ *    Defaults to Little Artist; switchable in More.
  *  - Robust pointer handling: pointer capture, pointercancel recovery, and
  *    multi-touch detection (a second finger aborts the stroke so pinch-zoom
  *    never leaves paint blobs).
@@ -18,8 +18,8 @@
   // ─── State ───────────────────────────────────────────────
   const state = {
     currentTool: 'paintbrush',
-    color: '#3D3A35',
-    size: 8,
+    color: '#9173C9',
+    size: 12,
     opacity: 1.0,
     smoothing: true,
     isDrawing: false,
@@ -34,33 +34,22 @@
   };
 
   const MODE_KEY = 'magicart_mode';
+  let paperChangeInFlight = false;
 
   // ─── Color Palette (kid-friendly pastels + bold) ─────────
-  const COLORS = [
-    '#3D3A35', // Dark charcoal (pencil-like)
-    '#E74C3C', // Red
-    '#E67E22', // Orange
-    '#F1C40F', // Yellow
-    '#2ECC71', // Green
-    '#1ABC9C', // Teal
-    '#3498DB', // Blue
-    '#9B59B6', // Purple
-    '#E91E9F', // Pink
-    '#8D6E63', // Brown
-    '#ECF0F1', // Light gray
-    '#FFFFFF', // White
-    '#FF6B9D', // Rose
-    '#C39BD3', // Lavender
-    '#85C1E9', // Sky blue
-    '#82E0AA', // Mint
-  ];
-
-  const COLOR_NAMES = [
-    'Charcoal', 'Red', 'Orange', 'Yellow',
-    'Green', 'Teal', 'Blue', 'Purple',
-    'Pink', 'Brown', 'Light gray', 'White',
-    'Rose', 'Lavender', 'Sky blue', 'Mint'
-  ];
+  const PALETTES = {
+    bright: [
+      ['#E98283', 'Red'], ['#EDAC6A', 'Orange'], ['#EDCE6A', 'Yellow'], ['#89B58B', 'Green'],
+      ['#78BBB5', 'Teal'], ['#7BA9D2', 'Blue'], ['#9173C9', 'Purple'], ['#DF9AC2', 'Pink'],
+      ['#A68570', 'Brown'], ['#4E514C', 'Charcoal'], ['#C6CAC5', 'Gray'], ['#FFFFFF', 'White']
+    ],
+    soft: [
+      ['#F3BAB5', 'Peach'], ['#F3D0AA', 'Apricot'], ['#F3E5AB', 'Butter'], ['#C5DCAD', 'Mint'],
+      ['#B6DAD4', 'Seafoam'], ['#B6D4EC', 'Sky'], ['#C8B8E1', 'Lavender'], ['#F0C2D9', 'Rose'],
+      ['#CCB7A5', 'Sand'], ['#8A8E86', 'Pebble'], ['#E6E7DF', 'Cloud'], ['#FFFFFF', 'White']
+    ]
+  };
+  let currentPalette = 'bright';
 
   // ─── Tool map ────────────────────────────────────────────
   const toolMap = {
@@ -123,7 +112,7 @@
   };
 
   // Last-used tool per family (sensible first-run defaults)
-  const familyCurrent = { draw: 'paintbrush', magic: 'sparkle', fill: 'fill', make: 'shape', eraser: 'eraser' };
+  const familyCurrent = { draw: 'paintbrush', magic: 'rainbow', fill: 'fill', make: 'stamp', eraser: 'eraser' };
 
   function familyOf(toolName) {
     return TOOL_FAMILIES.find((f) => f.tools.includes(toolName)) || null;
@@ -135,6 +124,10 @@
     const fam = TOOL_FAMILIES.find((f) => f.id === familyId);
     if (!fam) return null;
     const cur = familyCurrent[familyId];
+    // Tools with their own dock button must not take over another button.
+    if (familyId === 'draw' && cur === 'crayon') return 'paintbrush';
+    if (familyId === 'make' && cur === 'shape') return 'stamp';
+    if (familyId === 'fill') return 'fill';
     if (cur && isToolAllowed(cur)) return cur;
     return fam.tools.find((t) => isToolAllowed(t)) || cur;
   }
@@ -244,11 +237,12 @@
     setupVariantPopover();
     setupToolbarScrollAffordance();
     setupGrownups();
+    setupArtDesk();
 
     // Initialize audio on first interaction
     document.addEventListener('pointerdown', initAudioOnce, { once: true });
 
-    // Mode: URL override (?mode=kids|studio) > stored > first-run picker
+    // Start drawing immediately: URL override > stored preference > Little Artist.
     const urlMode = new URLSearchParams(window.location.search).get('mode');
     const storedMode = localStorage.getItem(MODE_KEY);
     if (urlMode === 'kids' || urlMode === 'studio') {
@@ -256,8 +250,7 @@
     } else if (storedMode === 'kids' || storedMode === 'studio') {
       applyMode(storedMode);
     } else {
-      applyMode('kids', { persist: false });
-      showWelcomeOverlay();
+      applyMode('kids');
     }
     setupModeButton();
     setupWelcomeOverlay();
@@ -278,7 +271,7 @@
       }
     }
 
-    setTimeout(() => window.showToast && window.showToast('✨ Welcome to Magic Art Studio!', 2500), 800);
+    // The paper itself welcomes first-time artists; no interrupting toast.
     updateUndoRedoState();
 
     // The bottom action bar (phones) shrinks the canvas area after the
@@ -353,6 +346,7 @@
     closeVariantPopover();
 
     updateModeButton();
+    document.getElementById('mirrorToggle')?.setAttribute('aria-pressed', String(window.CanvasManager.getSymmetry().mode !== 'off'));
     // Tool widths changed — re-evaluate the scroller fade mask
     requestAnimationFrame(updateToolbarScrollAffordance);
   }
@@ -509,6 +503,7 @@
   }
 
   function onPointerDown(e) {
+    if (paperChangeInFlight) return;
     // A second finger landing while drawing means the kid is pinching to
     // zoom — abort the in-progress stroke so it doesn't leave a blob.
     if (state.isDrawing) {
@@ -524,6 +519,7 @@
     // If a button-zoom animation is mid-flight, land it instantly so the
     // canvas isn't moving underneath the stroke
     canvasContainer.classList.remove('zoom-animated');
+    document.getElementById('paperInvitation').hidden = true;
 
     const pos = window.CanvasManager.screenToCanvas(e.clientX, e.clientY);
 
@@ -699,7 +695,8 @@
     const activeFamily = familyOf(activeTool);
     document.querySelectorAll('.family-btn[data-family]').forEach((btn) => {
       const id = btn.dataset.family;
-      const isActive = !!activeFamily && activeFamily.id === id;
+      const isActive = !!activeFamily && activeFamily.id === id
+        && activeTool !== 'crayon' && activeTool !== 'shape';
       btn.classList.toggle('active', isActive);
       btn.setAttribute('aria-pressed', String(isActive));
       if (id !== 'eraser') {
@@ -746,7 +743,7 @@
     const gap = 8;   // var(--space-sm)
     const pad = 16;  // popover padding (8 each side)
     const cols = Math.min(count, 5);
-    const ideal = (state.mode === 'kids') ? 58 : 52;
+    const ideal = 66;
     const avail = (window.innerWidth - margin * 2) - pad - gap * (cols - 1);
     const cell = Math.max(40, Math.min(ideal, Math.floor(avail / cols)));
     const group = pop.querySelector(`.tool-variant-group[data-family="${familyId}"]`);
@@ -760,10 +757,12 @@
     // offsetWidth is the untransformed width (popIn animates scale).
     const r = anchorBtn.getBoundingClientRect();
     const pw = pop.offsetWidth;
-    let left = r.left + r.width / 2 - pw / 2;
+    const horizontalDock = window.matchMedia('(max-width: 767px) and (min-height: 501px)').matches;
+    let left = horizontalDock ? r.left + r.width / 2 - pw / 2 : r.right + 12;
     left = Math.max(margin, Math.min(left, window.innerWidth - pw - margin));
+    const top = horizontalDock ? r.top - pop.offsetHeight - 12 : Math.min(r.top, window.innerHeight - pop.offsetHeight - margin);
     pop.style.left = Math.round(left) + 'px';
-    pop.style.top = Math.round(r.bottom + 6) + 'px';
+    pop.style.top = Math.max(margin, Math.round(top)) + 'px';
 
     // Move focus into the popover for keyboard/AT users (preventScroll:
     // the popover is position:fixed, so a plain focus could scroll the page)
@@ -801,7 +800,7 @@
     // the URL bar shows/hides and would make the popover flaky.)
     document.addEventListener('pointerdown', (e) => {
       if (!pop.classList.contains('visible')) return;
-      if (pop.contains(e.target) || e.target.closest('.family-btn[data-family]')) return;
+      if (pop.contains(e.target) || e.target.closest('.dock-tool')) return;
       e.preventDefault();
       e.stopPropagation();
       closeVariantPopover();
@@ -862,7 +861,7 @@
       }
     }
 
-    panelTitle.textContent = 'Colors & Options';
+    panelTitle.textContent = 'Make it yours';
 
     const sizeSectionTitle = document.getElementById('sizeSectionTitle');
     if (sizeSectionTitle) {
@@ -886,11 +885,12 @@
 
     if (toolName === 'stamp') {
       revealSection(sectionStickers);
-      panelTitle.textContent = 'Stickers & Options';
+      panelTitle.textContent = 'Pick a sticker';
+      sectionColors.style.display = 'none';
       if (isOverlayPanel() && !state.panelOpen) openPanel();
     } else if (toolName === 'shape') {
       revealSection(sectionShapes);
-      panelTitle.textContent = 'Shapes & Options';
+      panelTitle.textContent = 'Pick a shape';
       if (isOverlayPanel() && !state.panelOpen) openPanel();
     } else if (toolName === 'sparkle') {
       revealSection(sectionSparkle);
@@ -921,21 +921,21 @@
       });
     });
 
-    // Family buttons (in the toolbar) select that family's current tool,
-    // then drop down a popover to pick a specific variant
+    // One tap activates a familiar tool. A second tap reveals its variants.
     document.querySelectorAll('.family-btn[data-family]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const id = btn.dataset.family;
-        const target = familyTargetTool(id);
-        if (target) setTool(target);     // also closes any open popover
-        openVariantPopover(id, btn);     // no-op for single-variant families
+        const wasActive = btn.classList.contains('active');
+        const wasOpen = btn.getAttribute('aria-expanded') === 'true';
+        const target = id === 'make' && state.mode === 'kids' ? 'stamp' : familyTargetTool(id);
+        if (target) setTool(target);
+        if (wasActive && !wasOpen && (id !== 'make' || state.mode === 'studio')) {
+          openVariantPopover(id, btn);
+        }
       });
     });
 
-    document.getElementById('currentColorDot')?.addEventListener('click', () => {
-      openPanel();
-      window.AudioManager.play('click');
-    });
+    document.getElementById('currentColorDot')?.addEventListener('click', openColorPicker);
 
     document.getElementById('btn-undo')?.addEventListener('click', () => {
       if (window.CanvasManager.undo()) {
@@ -958,11 +958,11 @@
     });
 
     document.getElementById('btn-new')?.addEventListener('click', () => {
-      showConfirmDialog('🗑️', 'Start a new drawing?', () => {
+      startFreshPaper('📄', 'Keep this picture and start a new one?', () => {
         window.CanvasManager.clearCanvas();
-        window.Gallery.clearAutosave && window.Gallery.clearAutosave().catch(() => {});
+        window.Gallery.clearAutosave().catch(() => {});
         window.AudioManager.play('clear');
-        window.showToast && window.showToast('🎨 New canvas ready!', 1800);
+        window.showToast('🎨 A fresh page, a new adventure!', 1800);
         updateUndoRedoState();
       });
     });
@@ -1112,13 +1112,26 @@
   }
 
   // ─── Color Picker ────────────────────────────────────────
+  function openColorPicker() {
+    const picker = document.getElementById('colorPicker');
+    if (!picker) return;
+    picker.value = state.color;
+    document.getElementById('colorInputWrapper')?.classList.add('visible');
+    // Lay out the newly revealed input before opening its native popup,
+    // otherwise its first position can be the top-left of the window.
+    picker.getBoundingClientRect();
+    // Keep this synchronous with the user's tap so mobile browsers allow
+    // the native chooser. The visible input remains a direct-tap fallback.
+    picker.click();
+  }
+
   function buildColorPicker() {
     const grid = document.getElementById('colorGrid');
     if (!grid) return;
 
     grid.innerHTML = '';
 
-    COLORS.forEach((color, i) => {
+    PALETTES[currentPalette].forEach(([color, name], i) => {
       const swatch = document.createElement('button');
       swatch.className = 'color-swatch' + (color === state.color ? ' active' : '');
       // Light swatches get a dark selection ring/check via CSS
@@ -1126,9 +1139,10 @@
       swatch.style.backgroundColor = color;
       swatch.style.color = color;
       swatch.dataset.color = color;
-      swatch.title = COLOR_NAMES[i] || `Color ${i + 1}`;
-      swatch.setAttribute('aria-label', COLOR_NAMES[i] || `Color ${i + 1}`);
+      swatch.title = name;
+      swatch.setAttribute('aria-label', name);
       swatch.id = `color-${i}`;
+      swatch.setAttribute('aria-pressed', String(color.toLowerCase() === state.color.toLowerCase()));
 
       swatch.addEventListener('click', () => {
         setColor(color);
@@ -1140,17 +1154,14 @@
     });
 
     const moreBtn = document.getElementById('colorMoreBtn');
-    const inputWrapper = document.getElementById('colorInputWrapper');
     const picker = document.getElementById('colorPicker');
 
-    moreBtn?.addEventListener('click', () => {
-      inputWrapper.classList.toggle('visible');
-    });
+    if (moreBtn) moreBtn.onclick = openColorPicker;
 
-    picker?.addEventListener('input', (e) => {
-      setColor(e.target.value);
-      grid.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('active'));
-    });
+    if (picker) {
+      picker.value = state.color;
+      picker.oninput = picker.onchange = (e) => setColor(e.target.value);
+    }
 
     renderColorHistory();
   }
@@ -1170,6 +1181,12 @@
     if (picker) picker.value = color;
     const dot = document.getElementById('currentColorDot');
     if (dot) dot.style.background = color;
+    document.documentElement.style.setProperty('--brush-color', color);
+    document.querySelectorAll('[data-color]').forEach((button) => {
+      const active = button.dataset.color.toLowerCase() === color.toLowerCase();
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
     if (!opts || opts.recordHistory !== false) {
       addToColorHistory(color);
     }
@@ -1213,6 +1230,11 @@
     const dot = document.getElementById('sizePreviewDot');
     if (!dot) return;
 
+    document.querySelectorAll('[data-size]').forEach((button) => {
+      const active = Number(button.dataset.size) === state.size;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
     const size = Math.max(4, Math.min(state.size, 36));
     dot.style.width = size + 'px';
     dot.style.height = size + 'px';
@@ -1282,6 +1304,7 @@
         if (state.currentTool !== 'stamp') setTool('stamp');
 
         window.AudioManager.play('click');
+        if (isOverlayPanel()) closePanel();
       });
 
       grid.appendChild(btn);
@@ -1323,6 +1346,7 @@
         if (state.currentTool !== 'sparkle') setTool('sparkle');
 
         window.AudioManager.play('sparkle');
+        if (isOverlayPanel()) closePanel();
       });
     });
   }
@@ -1340,6 +1364,7 @@
         if (state.currentTool !== 'kaleido') setTool('kaleido');
 
         window.AudioManager.play('sparkle');
+        if (isOverlayPanel()) closePanel();
       });
     });
   }
@@ -1586,8 +1611,34 @@
     cancelBtn.focus();
   }
 
+  // Archive before replacing the paper. A failed save leaves the current picture intact.
+  function startFreshPaper(icon, message, onReady) {
+    if (paperChangeInFlight) return;
+    if (!window.CanvasManager.isDirty()) { onReady(); return; }
+    showConfirmDialog(icon, message, async () => {
+      if (paperChangeInFlight) return;
+      paperChangeInFlight = true;
+      try {
+        await window.Gallery.save(
+          window.CanvasManager.getThumbnail(200),
+          window.CanvasManager.exportDataURL(),
+          'Artwork ' + new Date().toLocaleDateString()
+        );
+        onReady();
+      } catch (error) {
+        window.showToast('Your picture is still here. Tap Save and try again.', 3000);
+        setSaveStatus('Couldn’t save · picture kept', 'error');
+      } finally {
+        paperChangeInFlight = false;
+      }
+    }, { okLabel: 'Save & start', cancelLabel: 'Keep drawing' });
+  }
+
   // ─── Save / Share ────────────────────────────────────────
+  let savingArtwork = false;
   async function saveArtwork() {
+    if (savingArtwork) return;
+    savingArtwork = true;
     try {
       const thumbnail = window.CanvasManager.getThumbnail(200);
       const fullImage = window.CanvasManager.exportDataURL();
@@ -1599,15 +1650,14 @@
       celebrate();
       window.showToast && window.showToast('💾 Drawing saved to gallery!', 2000);
 
-      const btn = document.getElementById('btn-save');
-      const original = btn.textContent;
-      btn.textContent = '✅';
-      btn.classList.add('glyph-swap');
-      btn.addEventListener('animationend', () => btn.classList.remove('glyph-swap'), { once: true });
-      setTimeout(() => { btn.textContent = original; }, 1500);
+      pulseButton('btn-save');
+      setSaveStatus('Saved to My art', 'saved');
     } catch (err) {
       console.error('Failed to save:', err);
       window.showToast && window.showToast('😢 Could not save — try again?', 2200);
+      setSaveStatus('Couldn’t save · try again', 'error');
+    } finally {
+      savingArtwork = false;
     }
   }
 
@@ -1645,12 +1695,10 @@
 
   // ─── Gallery Load ────────────────────────────────────────
   function onGalleryLoad(artwork) {
-    showConfirmDialog('🖼️', 'Load this drawing? Current work will be replaced.', () => {
-      const img = new Image();
-      img.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      startFreshPaper('🖼️', 'Keep this picture and open your saved art?', () => {
         window.CanvasManager.clearCanvas();
-        // Contain-fit, centred — stretching to the canvas distorts artwork
-        // saved on a device/orientation with a different aspect ratio
         const cw = window.CanvasManager.getWidth();
         const ch = window.CanvasManager.getHeight();
         const scale = Math.min(cw / img.width, ch / img.height);
@@ -1660,10 +1708,11 @@
         updateUndoRedoState();
         closeModal('galleryModal');
         window.AudioManager.play('save');
-        window.showToast && window.showToast('🖼️ Drawing loaded — keep creating!', 1800);
-      };
-      img.src = artwork.fullImage;
-    });
+        window.showToast('🖼️ Drawing loaded — keep creating!', 1800);
+      });
+    };
+    img.onerror = () => window.showToast('This picture couldn’t open. Your drawing is still here.', 2500);
+    img.src = artwork.fullImage;
   }
 
   // Deleting a kid's artwork must never be a single accidental tap
@@ -1744,25 +1793,27 @@
   }
 
   // ─── Template Load ───────────────────────────────────────
-  function onTemplateSelect(template) {
-    showConfirmDialog('📋', `Load "${template.name}" template? Current work will be replaced.`, async () => {
+  async function onTemplateSelect(template) {
+    // Prepare the page before touching the drawing, so a load error never wipes artwork.
+    const prepared = document.createElement('canvas');
+    // A square source avoids carrying an old viewport's letterboxing into a new page.
+    prepared.width = prepared.height = Math.min(2048, Math.ceil(Math.max(innerWidth, innerHeight) * (devicePixelRatio || 1)));
+    try {
+      await window.Templates.renderToCanvas(template.id, prepared.getContext('2d'), prepared.width, prepared.height);
+    } catch (error) {
+      window.showToast('😢 That coloring page got lost. Try another?', 2200);
+      return;
+    }
+    startFreshPaper('🖍️', 'Keep this picture and start coloring?', () => {
       window.CanvasManager.clearCanvas();
-      try {
-        await window.Templates.renderToCanvas(
-          template.id,
-          activeCtx(),
-          window.CanvasManager.getWidth(),
-          window.CanvasManager.getHeight()
-        );
-        window.CanvasManager.composite();
-        window.CanvasManager.saveState();
-        updateUndoRedoState();
-        window.showToast && window.showToast(`🖍️ "${template.name}" ready to color!`, 1800);
-      } catch (err) {
-        console.error('Failed to load template:', err);
-        window.showToast && window.showToast('😢 That template got lost — try another?', 2200);
-      }
+      const cw = window.CanvasManager.getWidth(), ch = window.CanvasManager.getHeight();
+      const size = Math.min(cw, ch);
+      window.CanvasManager.drawImage(prepared, (cw - size) / 2, (ch - size) / 2, size, size);
+      window.CanvasManager.saveState();
+      updateUndoRedoState();
       closeModal('templateModal');
+      setTool('fill');
+      window.showToast('🖍️ ' + template.name + ' — tap a space to color!', 2000);
       window.AudioManager.play('save');
     });
   }
@@ -1771,6 +1822,7 @@
   function setupKeyboardShortcuts() {
     document.addEventListener('keydown', (e) => {
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+      if (e.key !== 'Escape' && document.querySelector('.modal-overlay.visible, .confirm-dialog.visible, .welcome-overlay.visible')) return;
 
       // Ctrl/Cmd + Z = Undo
       if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !e.shiftKey) {
@@ -1839,6 +1891,7 @@
           closeModal('templateModal');
           closeModal('grownupsModal');
           if (closeActionPopover) closeActionPopover();
+          if (isOverlayPanel()) closePanel();
           break;
       }
 
@@ -1970,29 +2023,45 @@
     const redoBtn = document.getElementById('btn-redo');
     if (undoBtn) undoBtn.disabled = !window.CanvasManager.canUndo();
     if (redoBtn) redoBtn.disabled = !window.CanvasManager.canRedo();
-    // Every content commit funnels through here — ideal autosave trigger
+    const dirty = window.CanvasManager.isDirty();
+    document.getElementById('paperInvitation').hidden = dirty;
+    if (dirty) setSaveStatus('Saving…', 'saving');
+    else setSaveStatus('Let’s make something!', 'ready');
     scheduleAutosave();
   }
 
   // ─── Autosave (crash recovery) ───────────────────────────
-  // Best-effort snapshot of the flattened canvas ~3s after each commit,
+  // Snapshot the flattened canvas after 1.5 seconds of inactivity,
   // flushed when the tab hides. Restored (with consent) on next launch.
-  const AUTOSAVE_DELAY = 3000;
+  const AUTOSAVE_DELAY = 1500;
+  let autosaveRevision = 0;
   let autosaveTimer = null;
 
   function scheduleAutosave() {
+    autosaveRevision += 1;
     clearTimeout(autosaveTimer);
     autosaveTimer = setTimeout(writeAutosave, AUTOSAVE_DELAY);
   }
 
+  function setSaveStatus(message, status) {
+    const label = document.getElementById('saveStatus');
+    if (!label) return;
+    label.textContent = message;
+    label.dataset.state = status;
+  }
+
   function writeAutosave() {
-    if (state.isDrawing) { scheduleAutosave(); return; }  // stay off the stroke path
-    if (!window.CanvasManager.isDirty()) return;          // never snapshot a blank canvas
+    if (state.isDrawing) { scheduleAutosave(); return; }
+    if (!window.CanvasManager.isDirty()) return;
+    const revision = autosaveRevision;
     try {
       const fullImage = window.CanvasManager.exportDataURL();
       window.Gallery.putAutosave({ fullImage, savedAt: new Date().toISOString() })
-        .catch(() => {});   // storage full / private mode — autosave is best-effort
-    } catch (err) { /* best-effort */ }
+        .then(() => { if (revision === autosaveRevision) setSaveStatus('Saved on this device', 'saved'); })
+        .catch(() => { if (revision === autosaveRevision) setSaveStatus('Couldn’t autosave · try Save', 'error'); });
+    } catch (error) {
+      setSaveStatus('Couldn’t autosave · try Save', 'error');
+    }
   }
 
   function flushAutosave() {
@@ -2261,79 +2330,133 @@
   function setupActionOverflow() {
     const moreBtn = document.getElementById('btn-more');
     const popover = document.getElementById('actionPopover');
-    const actionsRow = document.querySelector('.toolbar__actions');
-    const secondary = document.getElementById('actionsSecondary');
     const primary = document.getElementById('primaryActions');
-    const bottomBar = document.getElementById('bottomBar');
-    if (!moreBtn || !popover || !actionsRow || !secondary) return;
-
-    // Below 1200px the secondary actions live in the More popover so the
-    // toolbar has room for the tool families without horizontal scrolling.
-    const mq = window.matchMedia('(max-width: 1199px)');
-    // On PORTRAIT phones the primary actions (New/Templates/Gallery/Share)
-    // move to a bottom bar so they stay one tap away while the top bar holds
-    // the tools. Landscape phones skip the bar — height is precious and the
-    // wide toolbar has room (mirrors the --bottom-bar-h CSS gate).
-    const mqPhone = window.matchMedia('(max-width: 767px) and (min-height: 501px)');
-
+    const secondary = document.getElementById('actionsSecondary');
+    const mobile = window.matchMedia('(max-width: 767px), (max-height: 500px)');
     function close() {
-      // Don't strand keyboard/AT focus inside the now-hidden popover
-      if (popover.contains(document.activeElement)) {
-        moreBtn.focus();
-      }
+      if (popover.contains(document.activeElement)) moreBtn.focus();
       popover.classList.remove('visible');
       moreBtn.setAttribute('aria-expanded', 'false');
     }
     closeActionPopover = close;
-
-    // Moving the wrapper preserves button order and all listeners;
-    // display:contents lets children join either flex row, popover grid or
-    // the bottom bar. Place secondary first so primary can anchor to it.
     function place() {
-      if (mq.matches) {
-        popover.appendChild(secondary);
-      } else {
-        actionsRow.insertBefore(secondary, moreBtn);
-        close();
+      for (const id of ['btn-new', 'btn-templates']) {
+        const button = document.getElementById(id);
+        if (mobile.matches) popover.insertBefore(button, secondary);
+        else primary.insertBefore(button, document.getElementById('btn-gallery'));
       }
-      if (primary && bottomBar) {
-        if (mqPhone.matches) {
-          bottomBar.appendChild(primary);
-        } else {
-          const ref = actionsRow.contains(secondary) ? secondary : moreBtn;
-          actionsRow.insertBefore(primary, ref);
-        }
-      }
+      close();
     }
-
     moreBtn.addEventListener('click', () => {
       const open = !popover.classList.contains('visible');
+      closeVariantPopover();
       popover.classList.toggle('visible', open);
       moreBtn.setAttribute('aria-expanded', String(open));
       window.AudioManager.play('click');
     });
-
-    // Capture phase: an outside tap dismisses the popover and is fully
-    // consumed — otherwise a dismissal tap on the canvas would paint a dot
-    document.addEventListener('pointerdown', (e) => {
-      if (!popover.classList.contains('visible')) return;
-      if (popover.contains(e.target) || moreBtn.contains(e.target)) return;
-      e.preventDefault();
-      e.stopPropagation();
+    document.addEventListener('pointerdown', (event) => {
+      if (!popover.classList.contains('visible') || popover.contains(event.target) || moreBtn.contains(event.target)) return;
+      if (event.target.closest('#mainCanvas')) { event.preventDefault(); event.stopPropagation(); }
       close();
     }, { capture: true });
+    popover.addEventListener('click', (event) => {
+      const button = event.target.closest('button');
+      if (button && !['btn-audio', 'btn-grownups'].includes(button.id)) close();
+    });
+    onMQChange(mobile, place);
+    place();
+  }
 
-    // Choosing an action dismisses the popover. Audio toggle stays open;
-    // so does the hold-gated Grown-ups button, or its "press and hold"
-    // hint tap would boot the parent out of the popover mid-attempt.
-    popover.addEventListener('click', (e) => {
-      const btn = e.target.closest('button');
-      if (btn && btn.id !== 'btn-audio' && btn.id !== 'btn-grownups') close();
+  // ─── A few big, direct controls for little artists ─────────────
+  function setupArtDesk() {
+    document.querySelectorAll('[data-size]').forEach((button) => {
+      button.addEventListener('click', () => {
+        state.size = Number(button.dataset.size);
+        document.getElementById('sizeSlider').value = state.size;
+        updateSizePreview();
+        window.AudioManager.play('click');
+      });
+    });
+    document.querySelectorAll('[data-palette]').forEach((button) => {
+      button.addEventListener('click', () => {
+        currentPalette = button.dataset.palette;
+        document.querySelectorAll('[data-palette]').forEach((tab) => {
+          tab.classList.toggle('active', tab === button);
+          tab.setAttribute('aria-pressed', String(tab === button));
+        });
+        buildColorPicker();
+      });
+    });
+    const pocket = document.getElementById('pocketPalette');
+    PALETTES.bright.slice(0, 8).filter((entry) => entry[1] !== 'Teal').forEach(([color, name]) => {
+      const button = document.createElement('button');
+      button.className = 'pocket-color';
+      button.dataset.color = color;
+      button.style.setProperty('--color', color);
+      button.setAttribute('aria-label', name + ' quick color');
+      button.setAttribute('aria-pressed', String(color === state.color));
+      button.innerHTML = '<span aria-hidden="true"></span>';
+      button.addEventListener('click', () => setColor(color));
+      pocket.appendChild(button);
+    });
+    const moreColors = document.createElement('button');
+    moreColors.className = 'pocket-color pocket-more';
+    moreColors.textContent = '🎨';
+    moreColors.setAttribute('aria-label', 'More colors and brush options');
+    moreColors.addEventListener('click', openPanel);
+    pocket.appendChild(moreColors);
+
+    const mirror = document.createElement('button');
+    mirror.id = 'mirrorToggle';
+    mirror.className = 'mirror-toggle';
+    mirror.setAttribute('aria-label', 'Magic mirror — draw on both sides');
+    mirror.setAttribute('aria-pressed', 'false');
+    mirror.innerHTML = '<span aria-hidden="true">🦋</span> Magic mirror <span class="mirror-switch" aria-hidden="true"></span>';
+    mirror.addEventListener('click', () => {
+      const enabled = window.CanvasManager.getSymmetry().mode === 'off';
+      window.CanvasManager.setSymmetry(enabled ? 'vertical' : 'off');
+      mirror.setAttribute('aria-pressed', String(enabled));
+      window.showToast(enabled ? '🦋 Draw one side. Watch both sides!' : '🖌️ Mirror off', 1800);
+    });
+    document.getElementById('section-symmetry').appendChild(mirror);
+
+    const ideas = [
+      ['🌼', 'A flower taller than a house'], ['🐱', 'A cat with a rainbow tail'],
+      ['🚀', 'A rocket going to the moon'], ['🍦', 'The silliest ice cream ever'],
+      ['🐟', 'A fish with polka dots'], ['🏡', 'A tiny house for a ladybug'],
+      ['🦋', 'A butterfly in your favorite colors'], ['👾', 'A friendly, funny monster'],
+      ['🌈', 'A rainbow for someone you love'], ['🌳', 'A tree that grows candy'],
+      ['⭐', 'A sky full of sleepy stars'], ['🐻', 'A teddy bear having a picnic']
+    ];
+    let ideaIndex = -1;
+    document.getElementById('ideaButton').addEventListener('click', () => {
+      // Advance by a random nonzero offset, so the prompt never repeats immediately.
+      ideaIndex = (ideaIndex + 1 + Math.floor(Math.random() * (ideas.length - 1))) % ideas.length;
+      const [emoji, prompt] = ideas[ideaIndex];
+      document.getElementById('ideaEmoji').textContent = emoji;
+      document.getElementById('ideaText').textContent = prompt;
+      document.getElementById('ideaButton').setAttribute('aria-label', prompt + '. Tap for another idea.');
+      window.AudioManager.play('click');
+    });
+    document.querySelectorAll('.tool-variant-popover [data-tool]').forEach((button) => {
+      const label = document.createElement('span');
+      label.className = 'variant-label';
+      label.textContent = button.dataset.tool === 'paintbrush' ? 'Brush' : button.dataset.tooltip.replace(' Brush', '').replace(' Pen', '');
+      button.appendChild(label);
     });
 
-    onMQChange(mq, place);
-    onMQChange(mqPhone, place);
-    place();
+    // Keep hidden dialogs out of the tab order, and keep focus inside open dialogs.
+    document.addEventListener('keydown', (event) => {
+      const modal = document.querySelector('.modal-overlay.visible');
+      if (!modal || document.getElementById('confirmDialog').classList.contains('visible')) return;
+      if (event.key === 'Tab') {
+        const buttons = [...modal.querySelectorAll('button, a[href], input, [tabindex="0"]')]
+          .filter((element) => !element.disabled && element.getClientRects().length);
+        const first = buttons[0], last = buttons[buttons.length - 1];
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+      }
+    });
   }
 
   // ─── Start the app ──────────────────────────────────────

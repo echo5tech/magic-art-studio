@@ -14,11 +14,13 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap">
   <link rel="stylesheet" href="styles.css?v=16">
+  <link rel="stylesheet" href="studio.css?v=3">
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <meta name="apple-mobile-web-app-title" content="Art Studio">
 </head>
 <body>
+  <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs><symbol id="icon-palette" viewBox="0 0 48 48"><path d="M28 7C15 5 5 13 5 24s9 18 20 18h4c4 0 6-4 3-7-3-4 0-7 5-7 10 0 9-17-9-21Z" fill="#E6D6B7"/><circle cx="15" cy="20" r="4" fill="#EFA59A"/><circle cx="25" cy="14" r="4" fill="#E9C764"/><circle cx="35" cy="19" r="4" fill="#88B6A0"/><circle cx="14" cy="31" r="4" fill="#9D95CF"/><circle cx="26" cy="32" r="3" fill="#FAF8F4"/></symbol><symbol id="icon-brush" viewBox="0 0 48 48"><path d="m18 28 15-21c3-4 8-1 5 3L24 32" fill="#C29A76"/><path d="m19 26 8 6-5 6-8-6Z" fill="#B3C3C2"/><path d="M14 31c-8 1-4 9-10 12 11 3 18-2 18-7Z" fill="#9380C5"/></symbol><symbol id="icon-crayon" viewBox="0 0 48 48"><g transform="rotate(28 24 24)"><path d="m18 12 6-9 6 9v30H18Z" fill="#EFB277"/><path d="m21 7 3-4 3 4Z" fill="#CA7B47"/><path d="M18 17h12v18H18Z" fill="#F7D7AE"/><path d="M19 20h10M19 32h10" stroke="#D7995D" stroke-width="2"/></g></symbol><symbol id="icon-rainbow" viewBox="0 0 48 48"><path d="M6 35V26a18 18 0 0 1 36 0v9" fill="none" stroke="#E9A09A" stroke-width="6"/><path d="M12 35V26a12 12 0 0 1 24 0v9" fill="none" stroke="#EDCD7D" stroke-width="6"/><path d="M18 35V26a6 6 0 0 1 12 0v9" fill="none" stroke="#9CBCAA" stroke-width="6"/><path d="M3 37h15M30 37h15" stroke="#DCDDE8" stroke-width="5" stroke-linecap="round"/></symbol><symbol id="icon-sticker" viewBox="0 0 48 48"><path d="M42 24A18 18 0 1 0 24 42L42 24Z" fill="#F4D679"/><path d="M24 42V30a6 6 0 0 1 6-6h12" fill="#F9EAC0"/><circle cx="17" cy="20" r="2" fill="#6E6249"/><circle cx="29" cy="20" r="2" fill="#6E6249"/><path d="M17 27q5 6 10 0" fill="none" stroke="#6E6249" stroke-width="2" stroke-linecap="round"/></symbol><symbol id="icon-shapes" viewBox="0 0 48 48"><rect x="5" y="20" width="23" height="23" rx="6" fill="#9EBBAA"/><circle cx="30" cy="17" r="13" fill="#B3A2D4"/><path d="m30 25 14 18H16Z" fill="#EFC780"/></symbol><symbol id="icon-fill" viewBox="0 0 48 48"><path d="m19 9 20 20-17 14L4 25Z" fill="#A9C5D1"/><path d="m5 24 18 9 15-5-16 15Z" fill="#87ABBB"/><path d="m13 8 6-5 14 14" fill="none" stroke="#6A8995" stroke-width="3" stroke-linecap="round"/><path d="M40 31s-7 8-3 11c6 4 10-3 3-11" fill="#A3C5B1"/></symbol><symbol id="icon-eraser" viewBox="0 0 48 48"><g transform="rotate(32 24 24)"><rect x="12" y="6" width="24" height="36" rx="6" fill="#E6A7AC"/><path d="M12 28h24v8a6 6 0 0 1-6 6H18a6 6 0 0 1-6-6Z" fill="#B5C5D5"/><path d="M12 27h24" stroke="#FFF" stroke-width="2" opacity=".7"/></g></symbol><symbol id="icon-undo" viewBox="0 0 48 48"><path d="m10 10-6 6 6 6M5 16h14a9 9 0 0 1 0 18h-5"/></symbol><symbol id="icon-redo" viewBox="0 0 48 48"><path d="m34 10 6 6-6 6m5-6H25a9 9 0 0 0 0 18h5"/></symbol><symbol id="icon-new" viewBox="0 0 48 48"><rect x="9" y="5" width="28" height="37" rx="6"/><path d="M23 16v15m-7-7h14"/></symbol><symbol id="icon-pages" viewBox="0 0 48 48"><path d="M23 12C17 7 9 8 4 11v28c7-3 12-2 19 2 7-4 12-5 19-2V11c-5-3-13-4-19 1Zm0 0v29"/></symbol><symbol id="icon-gallery" viewBox="0 0 48 48"><rect x="5" y="8" width="37" height="31" rx="6"/><circle cx="16" cy="18" r="4"/><path d="m6 33 11-9 8 6 7-12 10 15"/></symbol><symbol id="icon-save" viewBox="0 0 48 48"><path d="M9 25v12a4 4 0 0 0 4 4h22a4 4 0 0 0 4-4V25M24 5v25m-9-9 9 9 9-9"/></symbol><symbol id="icon-spark" viewBox="0 0 48 48"><path d="m24 4 5 14 14 6-14 5-5 14-6-14-14-5 14-6Z"/></symbol></defs></svg>
   <div class="app" id="app">
 
     <!-- ===== Welcome / Mode Picker ===== -->
@@ -44,113 +46,27 @@
       </div>
     </div>
 
-    <!-- ===== Top Toolbar ===== -->
     <header class="toolbar" id="toolbar">
-      <div class="toolbar__brand">
-        <span class="toolbar__brand-icon" aria-hidden="true">🎨</span>
-        <span>Magic Art Studio</span>
-      </div>
-
-      <div class="toolbar__separator"></div>
-
-      <!-- Tool families — one button per family, no horizontal scrolling.
-           Each shows the family's current tool; specific variants are
-           picked in the "Tool" section of the side panel. -->
-      <div class="toolbar__tools" role="group" aria-label="Tools">
-        <button class="family-btn active" data-family="draw" id="family-draw" data-tooltip="Brushes &amp; pens" aria-label="Brushes and pens" aria-pressed="true" aria-haspopup="true" aria-expanded="false" aria-controls="toolVariantPopover">
-          <span class="family-btn__icon" aria-hidden="true">🖌️</span>
-          <span class="family-btn__label">Draw</span>
-        </button>
-        <button class="family-btn" data-family="magic" id="family-magic" data-tooltip="Magic brushes" aria-label="Magic brushes" aria-pressed="false" aria-haspopup="true" aria-expanded="false" aria-controls="toolVariantPopover">
-          <span class="family-btn__icon" aria-hidden="true">✨</span>
-          <span class="family-btn__label">Magic</span>
-        </button>
-        <button class="family-btn" data-family="fill" id="family-fill" data-tooltip="Fill &amp; color picker" aria-label="Fill and color picker" aria-pressed="false" aria-haspopup="true" aria-expanded="false" aria-controls="toolVariantPopover">
-          <span class="family-btn__icon" aria-hidden="true">🪣</span>
-          <span class="family-btn__label">Fill</span>
-        </button>
-        <button class="family-btn" data-family="make" id="family-make" data-tooltip="Shapes, text &amp; stickers" aria-label="Create shapes, text and stickers" aria-pressed="false" aria-haspopup="true" aria-expanded="false" aria-controls="toolVariantPopover">
-          <span class="family-btn__icon" aria-hidden="true">⬟</span>
-          <span class="family-btn__label">Create</span>
-        </button>
-        <button class="family-btn" data-family="eraser" id="family-eraser" data-tooltip="Eraser" aria-label="Eraser" aria-pressed="false">
-          <span class="family-btn__icon" aria-hidden="true">
-            <svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true">
-              <g transform="rotate(-32 12 12)">
-                <clipPath id="eraserBody"><rect x="3" y="8" width="18" height="9" rx="2.6"/></clipPath>
-                <g clip-path="url(#eraserBody)">
-                  <rect x="3" y="8" width="18" height="6" fill="#F2B5B5"/>
-                  <rect x="3" y="14" width="18" height="3" fill="#9BB7D4"/>
-                </g>
-                <rect x="3" y="8" width="18" height="9" rx="2.6" fill="none" stroke="#3D3A35" stroke-width="1.5" stroke-linejoin="round"/>
-              </g>
-            </svg>
-          </span>
-          <span class="family-btn__label">Erase</span>
-        </button>
-      </div>
-
-      <button class="current-color-btn" id="currentColorDot" aria-label="Current color — open color picker"></button>
-
-      <div class="toolbar__separator"></div>
-
-      <!-- Action Buttons -->
-      <div class="toolbar__actions" role="group" aria-label="Actions">
-        <button class="tool-btn" data-action="undo" data-tooltip="Undo" id="btn-undo" aria-label="Undo">
-          ↩️
-        </button>
-        <div class="toolbar__separator"></div>
-        <!-- Primary actions: inline on tablet/desktop, relocate to the
-             bottom action bar on phones -->
-        <div class="toolbar__actions-primary" id="primaryActions">
-          <button class="tool-btn" data-action="new" data-tooltip="New Drawing" id="btn-new" aria-label="New drawing">
-            <span class="action-emoji" aria-hidden="true">📄</span><span class="action-label">New</span>
-          </button>
-          <button class="tool-btn" data-action="templates" data-tooltip="Templates" id="btn-templates" aria-label="Coloring Templates">
-            <span class="action-emoji" aria-hidden="true">📋</span><span class="action-label">Templates</span>
-          </button>
-          <button class="tool-btn" data-action="gallery" data-tooltip="Gallery" id="btn-gallery" aria-label="My Gallery">
-            <span class="action-emoji" aria-hidden="true">🖼️</span><span class="action-label">Gallery</span>
-          </button>
-          <button class="tool-btn" data-action="share" data-tooltip="Share" id="btn-share" aria-label="Share drawing">
-            <span class="action-emoji" aria-hidden="true">📤</span><span class="action-label">Share</span>
-          </button>
-        </div>
-        <!-- Secondary actions relocate into the More popover below 1200px -->
-        <div class="toolbar__actions-secondary" id="actionsSecondary">
-          <button class="tool-btn" data-action="redo" data-tooltip="Redo" id="btn-redo" aria-label="Redo">
-            ↪️
-          </button>
-          <button class="tool-btn" data-action="save" data-tooltip="Save" id="btn-save" aria-label="Save drawing">
-            💾
-          </button>
-          <button class="tool-btn" data-action="photo" data-tooltip="Add a Photo" id="btn-photo" aria-label="Add a photo to draw on">
-            📷
-          </button>
-          <button class="tool-btn" data-action="print" data-tooltip="Print" id="btn-print" aria-label="Print drawing">
-            🖨️
-          </button>
-          <button class="tool-btn" data-action="layers" data-tooltip="Layers" id="btn-layers" aria-label="Layers">
-            📑
-          </button>
-          <button class="tool-btn" data-action="mode" data-tooltip="Mode" id="btn-mode" aria-label="Switch mode">
-            🧸
-          </button>
-          <button class="tool-btn" data-action="audio-toggle" data-tooltip="Sound" id="btn-audio" aria-label="Sound" aria-pressed="true">
-            🔊
-          </button>
-          <button class="tool-btn" data-action="grownups" data-tooltip="Grown-ups" id="btn-grownups" aria-label="For grown-ups — press and hold to open">
-            ℹ️
-          </button>
-        </div>
-        <button class="tool-btn" id="btn-more" data-tooltip="More" aria-label="More actions" aria-expanded="false" aria-controls="actionPopover">
-          ⋯
-        </button>
+      <div class="toolbar__brand"><svg class="studio-icon " aria-hidden="true"><use href="#icon-palette"/></svg><div class="brand-copy"><span class="brand-name">magic art<span class="brand-spark">✦</span></span><span class="brand-caption">A happy place to create.</span></div></div>
+      <div class="history-actions" role="group" aria-label="Undo and redo"><button class="tool-btn header-action " id="btn-undo" aria-label="Undo" data-tooltip="Undo"><svg class="studio-icon line-icon" aria-hidden="true"><use href="#icon-undo"/></svg><span class="action-label">Undo</span></button><button class="tool-btn header-action " id="btn-redo" aria-label="Redo" data-tooltip="Redo"><svg class="studio-icon line-icon" aria-hidden="true"><use href="#icon-redo"/></svg><span class="action-label">Redo</span></button></div>
+      <div class="toolbar__actions" role="group" aria-label="Drawing actions">
+        <div class="toolbar__actions-primary" id="primaryActions"><button class="tool-btn header-action " id="btn-new" aria-label="New" data-tooltip="New"><svg class="studio-icon line-icon" aria-hidden="true"><use href="#icon-new"/></svg><span class="action-label">New</span></button><button class="tool-btn header-action " id="btn-templates" aria-label="Coloring" data-tooltip="Coloring"><svg class="studio-icon line-icon" aria-hidden="true"><use href="#icon-pages"/></svg><span class="action-label">Coloring</span></button><button class="tool-btn header-action " id="btn-gallery" aria-label="My art" data-tooltip="My art"><svg class="studio-icon line-icon" aria-hidden="true"><use href="#icon-gallery"/></svg><span class="action-label">My art</span></button></div><button class="tool-btn header-action save-action" id="btn-save" aria-label="Save" data-tooltip="Save"><svg class="studio-icon line-icon" aria-hidden="true"><use href="#icon-save"/></svg><span class="action-label">Save</span></button>
+        <button class="tool-btn" id="btn-more" aria-label="More actions" data-tooltip="More" aria-expanded="false" aria-controls="actionPopover">•••</button>
       </div>
     </header>
-
+    <nav class="tool-dock" aria-label="Art tools"><span class="dock-caption">LET’S MAKE</span><div class="toolbar__tools" role="group" aria-label="Tools"><button class="family-btn dock-tool active" id="family-draw" data-family="draw" aria-label="Brush" aria-pressed="true" aria-haspopup="true" aria-expanded="false" aria-controls="toolVariantPopover"><svg class="studio-icon " aria-hidden="true"><use href="#icon-brush"/></svg><span class="family-btn__label">Brush</span></button><button class="tool-btn dock-tool" id="dock-crayon" data-tool="crayon" aria-label="Crayon" aria-pressed="false"><svg class="studio-icon " aria-hidden="true"><use href="#icon-crayon"/></svg><span class="family-btn__label">Crayon</span></button><button class="family-btn dock-tool" id="family-magic" data-family="magic" aria-label="Magic" aria-pressed="false" aria-haspopup="true" aria-expanded="false" aria-controls="toolVariantPopover"><svg class="studio-icon " aria-hidden="true"><use href="#icon-rainbow"/></svg><span class="family-btn__label">Magic</span></button><button class="family-btn dock-tool" id="family-make" data-family="make" aria-label="Stickers" aria-pressed="false" aria-haspopup="true" aria-expanded="false" aria-controls="toolVariantPopover"><svg class="studio-icon " aria-hidden="true"><use href="#icon-sticker"/></svg><span class="family-btn__label">Stickers</span></button><button class="tool-btn dock-tool" id="dock-shapes" data-tool="shape" aria-label="Shapes" aria-pressed="false"><svg class="studio-icon " aria-hidden="true"><use href="#icon-shapes"/></svg><span class="family-btn__label">Shapes</span></button><button class="family-btn dock-tool" id="family-fill" data-family="fill" aria-label="Fill" aria-pressed="false"><svg class="studio-icon " aria-hidden="true"><use href="#icon-fill"/></svg><span class="family-btn__label">Fill</span></button><button class="family-btn dock-tool" id="family-eraser" data-family="eraser" aria-label="Eraser" aria-pressed="false"><svg class="studio-icon " aria-hidden="true"><use href="#icon-eraser"/></svg><span class="family-btn__label">Eraser</span></button></div><span class="dock-flower" aria-hidden="true">✿</span></nav>
     <!-- Overflow popover for secondary actions (phones) -->
-    <div class="action-popover" id="actionPopover" role="group" aria-label="More actions"></div>
+    <div class="action-popover" id="actionPopover" role="group" aria-label="More actions">
+      <div id="actionsSecondary" class="toolbar__actions-secondary">
+        <button class="tool-btn" id="btn-share" aria-label="Export or share drawing">📤</button>
+        <button class="tool-btn" id="btn-photo" aria-label="Add a photo to draw on">📷</button>
+        <button class="tool-btn" id="btn-print" aria-label="Print drawing">🖨️</button>
+        <button class="tool-btn" id="btn-layers" aria-label="Layers">📑</button>
+        <button class="tool-btn" id="btn-mode" aria-label="Switch mode">🧸</button>
+        <button class="tool-btn" id="btn-audio" aria-label="Sound" aria-pressed="true">🔊</button>
+        <button class="tool-btn" id="btn-grownups" aria-label="For grown-ups — press and hold to open">ℹ️</button>
+      </div>
+    </div>
 
     <!-- Hidden picker for the "Add a Photo" action -->
     <input type="file" id="photoInput" accept="image/*" style="display:none" aria-hidden="true">
@@ -190,35 +106,44 @@
     <button class="panel-toggle-btn" id="panelToggleBtn" aria-label="Open colors and options panel">🎨</button>
     <aside class="side-panel open" id="sidePanel" aria-label="Colors and options">
       <div class="side-panel__header">
-        <span class="side-panel__title" id="panelTitle">Colors & Options</span>
+        <span class="side-panel__title" id="panelTitle">Make it yours</span>
         <button class="side-panel__close" id="panelClose" aria-label="Close panel">✕</button>
       </div>
       <div class="side-panel__content" id="panelContent">
 
         <!-- Color Picker Section -->
         <div class="panel-section" id="section-colors">
-          <div class="panel-section__title">Colors</div>
+          <div class="color-heading"><div class="panel-section__title">Your colors</div><button class="current-color-btn" id="currentColorDot" aria-label="Choose a custom color" aria-haspopup="dialog"></button></div>
+          <div class="palette-tabs" role="group" aria-label="Color sets">
+            <button class="palette-tab active" data-palette="bright" aria-pressed="true">🌈 Rainbow</button>
+            <button class="palette-tab" data-palette="soft" aria-pressed="false">🌷 Soft</button>
+          </div>
           <!-- Recent colors -->
           <div class="color-history-row" id="colorHistoryRow" style="display:none;"></div>
           <div class="color-grid" id="colorGrid" role="group" aria-label="Color palette">
             <!-- Colors injected by JS -->
           </div>
-          <button class="color-more-btn" id="colorMoreBtn">
-            🎨 More Colors
+          <button class="color-more-btn" id="colorMoreBtn" type="button" aria-haspopup="dialog">
+            <span aria-hidden="true">＋</span> Mix a color
           </button>
           <div class="color-input-wrapper" id="colorInputWrapper">
-            <input type="color" id="colorPicker" value="#3D3A35" aria-label="Custom color">
+            <input type="color" id="colorPicker" value="#9173C9" aria-label="Custom color">
           </div>
         </div>
 
         <!-- Brush Size Section -->
         <div class="panel-section" id="section-size">
           <div class="panel-section__title" id="sizeSectionTitle">Brush Size</div>
+          <div class="size-choices" role="group" aria-label="Brush size presets">
+            <button class="size-choice" data-size="4" aria-label="Small brush" aria-pressed="false"><span style="--dot-size:6px"></span>Small</button>
+            <button class="size-choice active" data-size="12" aria-label="Medium brush" aria-pressed="true"><span style="--dot-size:14px"></span>Medium</button>
+            <button class="size-choice" data-size="28" aria-label="Big brush" aria-pressed="false"><span style="--dot-size:26px"></span>Big</button>
+          </div>
           <div class="size-slider-container">
             <div class="size-preview">
               <div class="size-preview__dot" id="sizePreviewDot"></div>
             </div>
-            <input type="range" class="size-slider" id="sizeSlider" min="2" max="50" value="8" aria-label="Brush size">
+            <input type="range" class="size-slider" id="sizeSlider" min="2" max="50" value="12" aria-label="Brush size">
           </div><!-- end size-slider-container -->
           <!-- Opacity (Studio mode) -->
           <div class="opacity-slider-container" id="opacityRow">
@@ -378,10 +303,20 @@
       </div>
     </aside>
 
+    <div class="desk-heading"><span class="artwork-name">My masterpiece <span aria-hidden="true">✧</span></span><span class="save-status" id="saveStatus" role="status">Let’s make something!</span></div>
     <!-- ===== Canvas Area ===== -->
     <main class="canvas-area" id="canvasArea">
       <div class="canvas-container" id="canvasContainer">
         <!-- Canvas elements created by JS -->
+        <div class="paper-invitation" id="paperInvitation" aria-hidden="true">
+          <svg viewBox="0 0 240 145" class="invitation-doodle">
+            <path d="M41 103c-18-37 4-53 20-26 14 24 27 22 35-5 12-39 29-16 35 3" stroke="#D6CBEA" stroke-width="11" fill="none" stroke-linecap="round"/>
+            <g transform="translate(136 6) rotate(19 24 54)"><path d="m11 33 13-27 13 27v83H11Z" fill="#AAC6B0"/><path d="m19 17 5-11 6 11Z" fill="#678A72"/><path d="M11 46h26v48H11Z" fill="#D3E2CC"/><path d="M12 51h24M12 88h24" stroke="#91AF96" stroke-width="3"/></g>
+            <path d="m50 35 3-10 3 10 10 3-10 3-3 10-3-10-10-3Z" fill="#EBC875"/><path d="m204 93 2-8 3 8 8 3-8 2-3 8-2-8-8-2Z" fill="#D7BADB"/>
+            <path d="M40 127q78 5 160-1" stroke="#EEEAE3" stroke-width="3" fill="none" stroke-linecap="round"/>
+          </svg>
+          <h1>What will you make today?</h1><p>Pick a color. Let your imagination play.</p>
+        </div>
       </div>
 
       <!-- Zoom Controls -->
@@ -393,6 +328,8 @@
       </div>
     </main>
 
+    <footer class="desk-footer"><span class="desk-note"><span aria-hidden="true">♡</span> There’s no wrong way to make art.</span><button class="idea-button" id="ideaButton" aria-label="Give me a drawing idea"><span aria-hidden="true" id="ideaEmoji">💡</span><span id="ideaText">Need an idea?</span><span class="idea-shuffle" aria-hidden="true">⤨</span></button></footer>
+    <div class="pocket-palette" id="pocketPalette" role="group" aria-label="Quick colors"></div>
     <!-- ===== Bottom Action Bar (phones) — keeps the key document actions
          one tap away while the top bar holds the tools ===== -->
     <nav class="bottom-bar" id="bottomBar" aria-label="Drawing actions"></nav>
@@ -412,7 +349,7 @@
     <div class="modal-overlay" id="galleryModal" role="dialog" aria-modal="true" aria-labelledby="galleryTitle">
       <div class="modal">
         <div class="modal__header">
-          <h2 class="modal__title" id="galleryTitle"><span aria-hidden="true">🖼️</span> My Gallery</h2>
+          <h2 class="modal__title" id="galleryTitle"><span aria-hidden="true">🖼️</span> My art</h2>
           <button class="modal__close" id="galleryClose" aria-label="Close gallery">✕</button>
         </div>
         <div class="modal__body">
@@ -420,7 +357,7 @@
             <div class="gallery-empty">
               <div class="gallery-empty__icon" aria-hidden="true">🎨</div>
               <div class="gallery-empty__title">No drawings yet</div>
-              <p>Your saved masterpieces will live here.<br>Tap 💾 in the toolbar to save one!</p>
+              <p>Your saved masterpieces will live here.<br>Tap Save to keep something you love!</p>
             </div>
           </div>
         </div>
@@ -431,7 +368,7 @@
     <div class="modal-overlay" id="templateModal" role="dialog" aria-modal="true" aria-labelledby="templateTitle">
       <div class="modal">
         <div class="modal__header">
-          <h2 class="modal__title" id="templateTitle"><span aria-hidden="true">📋</span> Coloring Templates</h2>
+          <h2 class="modal__title" id="templateTitle"><span aria-hidden="true">📋</span> Let’s color!</h2>
           <button class="modal__close" id="templateClose" aria-label="Close templates">✕</button>
         </div>
         <div class="modal__body">
@@ -527,12 +464,12 @@
   <script src="js/tools/glow-brush.js?v=4"></script>
   <script src="js/tools/text.js?v=3"></script>
   <script src="js/tools/stamp.js?v=3"></script>
-  <script src="js/gallery.js?v=5"></script>
+  <script src="js/gallery.js?v=7"></script>
   <script src="js/layers.js?v=5"></script>
   <script src="js/zoom.js?v=5"></script>
-  <script src="js/templates.js?v=5"></script>
+  <script src="js/templates.js?v=7"></script>
   <script src="js/audio.js?v=6"></script>
-  <script src="js/app.js?v=19"></script>
+  <script src="js/app.js?v=25"></script>
   <script>
     // Register service worker for offline support + atomic updates.
     // When a new worker takes control mid-session, the page is running new

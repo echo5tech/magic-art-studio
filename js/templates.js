@@ -742,7 +742,9 @@ window.Templates = (function () {
       const img = new Image();
 
       img.onload = () => {
-        ctx.drawImage(img, 0, 0, width, height);
+        const scale = Math.min(width / img.width, height / img.height);
+        const w = img.width * scale, h = img.height * scale;
+        ctx.drawImage(img, (width - w) / 2, (height - h) / 2, w, h);
         URL.revokeObjectURL(url);
         resolve();
       };
@@ -763,7 +765,9 @@ window.Templates = (function () {
     container.innerHTML = '';
 
     templates.forEach((template) => {
-      const item = document.createElement('div');
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.setAttribute('aria-label', template.name);
       item.className = 'template-item';
       item.title = template.name;
       item.innerHTML = `

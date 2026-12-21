@@ -66,8 +66,9 @@ window.Gallery = (function () {
 
       const request = store.add(artwork);
 
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = (e) => reject(e.target.error);
+      transaction.oncomplete = () => resolve(request.result);
+      transaction.onabort = () => reject(transaction.error || new Error('Storage transaction aborted'));
+      transaction.onerror = () => reject(transaction.error);
     });
   }
 
@@ -82,8 +83,9 @@ window.Gallery = (function () {
       const store = transaction.objectStore(STORE_NAME);
       const request = store.getAll();
 
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = (e) => reject(e.target.error);
+      transaction.oncomplete = () => resolve(request.result);
+      transaction.onabort = () => reject(transaction.error || new Error('Storage transaction aborted'));
+      transaction.onerror = () => reject(transaction.error);
     });
   }
 
@@ -98,8 +100,9 @@ window.Gallery = (function () {
       const store = transaction.objectStore(STORE_NAME);
       const request = store.get(id);
 
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = (e) => reject(e.target.error);
+      transaction.oncomplete = () => resolve(request.result);
+      transaction.onabort = () => reject(transaction.error || new Error('Storage transaction aborted'));
+      transaction.onerror = () => reject(transaction.error);
     });
   }
 
@@ -114,8 +117,9 @@ window.Gallery = (function () {
       const store = transaction.objectStore(STORE_NAME);
       const request = store.delete(id);
 
-      request.onsuccess = () => resolve();
-      request.onerror = (e) => reject(e.target.error);
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(transaction.error || new Error('Storage transaction aborted'));
+      transaction.onerror = () => reject(transaction.error);
     });
   }
 
@@ -130,8 +134,9 @@ window.Gallery = (function () {
       }
       const transaction = db.transaction([AUTOSAVE_STORE], 'readwrite');
       const request = transaction.objectStore(AUTOSAVE_STORE).put(record, AUTOSAVE_KEY);
-      request.onsuccess = () => resolve();
-      request.onerror = (e) => reject(e.target.error);
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(transaction.error || new Error('Storage transaction aborted'));
+      transaction.onerror = () => reject(transaction.error);
     });
   }
 
@@ -154,8 +159,9 @@ window.Gallery = (function () {
       }
       const transaction = db.transaction([AUTOSAVE_STORE], 'readwrite');
       const request = transaction.objectStore(AUTOSAVE_STORE).delete(AUTOSAVE_KEY);
-      request.onsuccess = () => resolve();
-      request.onerror = (e) => reject(e.target.error);
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(transaction.error || new Error('Storage transaction aborted'));
+      transaction.onerror = () => reject(transaction.error);
     });
   }
 
@@ -175,7 +181,7 @@ window.Gallery = (function () {
           <div class="gallery-empty">
             <div class="gallery-empty__icon" aria-hidden="true">🎨</div>
             <div class="gallery-empty__title">No drawings yet</div>
-            <p>Your saved masterpieces will live here.<br>Tap 💾 in the toolbar to save one!</p>
+            <p>Your saved masterpieces will live here.<br>Tap Save to keep something you love!</p>
           </div>
         `;
         return;
@@ -188,17 +194,22 @@ window.Gallery = (function () {
         const item = document.createElement('div');
         item.className = 'gallery-item';
         const dateStr = new Date(art.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-        item.innerHTML = `
-          <img src="${art.thumbnail}" alt="${art.name}">
-          <button class="gallery-item__delete" data-id="${art.id}" title="Delete">✕</button>
-          <div class="gallery-item__label">${dateStr}</div>
-        `;
-
-        // Click to load
-        item.addEventListener('click', (e) => {
-          if (e.target.closest('.gallery-item__delete')) return;
-          if (onLoad) onLoad(art);
-        });
+        const openButton = document.createElement('button');
+        openButton.className = 'gallery-item__open';
+        openButton.setAttribute('aria-label', 'Open ' + art.name);
+        const preview = document.createElement('img');
+        preview.src = art.thumbnail;
+        preview.alt = art.name;
+        openButton.appendChild(preview);
+        openButton.addEventListener('click', () => { if (onLoad) onLoad(art); });
+        const removeButton = document.createElement('button');
+        removeButton.className = 'gallery-item__delete';
+        removeButton.textContent = '✕';
+        removeButton.setAttribute('aria-label', 'Delete ' + art.name);
+        const label = document.createElement('div');
+        label.className = 'gallery-item__label';
+        label.textContent = dateStr;
+        item.append(openButton, removeButton, label);
 
         // Delete button — defer to the app's confirm flow when provided
         const deleteBtn = item.querySelector('.gallery-item__delete');

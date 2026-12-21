@@ -11,7 +11,7 @@
  *  - Google Fonts: cache-first runtime cache (font files are immutable).
  */
 
-const VERSION = 'v14';
+const VERSION = 'v21';
 const PRECACHE = `magic-art-studio-${VERSION}`;
 const FONT_CACHE = 'magic-art-fonts-v1';
 
@@ -22,6 +22,7 @@ const ASSETS = [
   './index.html',
   './privacy.html',
   './styles.css',
+  './studio.css',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',

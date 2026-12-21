@@ -1,5 +1,12 @@
 # Cloud Sync Plan — Firebase Auth + Firestore
 
+> Historical proposal; not an implementation runbook. Reviewed September 14, 2026:
+> the current gallery uses IndexedDB, and cloud sync is not implemented. The
+> anonymous-auth privacy assumptions, pricing, and example rules below have not
+> been validated for a children's release. Follow the local-project-first
+> [product roadmap](docs/NEXT-LEVEL-ROADMAP.md) and updated
+> [store plan](STORE_PACKAGING.md) before revisiting this proposal.
+
 Goal: let kids save canvases to a personal cloud gallery, without breaking the
 current offline-first localStorage gallery.
 

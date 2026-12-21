@@ -4,6 +4,7 @@
     "ignore": [
       "firebase.json",
       "**/.*",
+      "**/.*/**",
       "**/node_modules/**",
       "firebase-debug.log",
       "fix_app.js",
@@ -14,8 +15,11 @@
       "update_audio.js",
       "generate_svgs.py",
       "js/templates-extra.js",
+      "README.md",
       "CLOUD_SYNC.md",
-      "STORE_PACKAGING.md"
+      "STORE_PACKAGING.md",
+      "tests/**",
+      "docs/**"
     ],
     "cleanUrls": true,
     "trailingSlash": false,
