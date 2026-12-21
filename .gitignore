@@ -3,6 +3,11 @@
 firebase-debug.log
 firebase-debug.*.log
 
+# Local tool state and secrets
+.claude/
+.env
+.env.*
+
 # OS
 .DS_Store
 
