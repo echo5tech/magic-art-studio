@@ -49,6 +49,7 @@
     <header class="toolbar" id="toolbar">
       <div class="toolbar__brand"><svg class="studio-icon " aria-hidden="true"><use href="#icon-palette"/></svg><div class="brand-copy"><span class="brand-name">magic art<span class="brand-spark">✦</span></span><span class="brand-caption">A happy place to create.</span></div></div>
       <div class="history-actions" role="group" aria-label="Undo and redo"><button class="tool-btn header-action " id="btn-undo" aria-label="Undo" data-tooltip="Undo"><svg class="studio-icon line-icon" aria-hidden="true"><use href="#icon-undo"/></svg><span class="action-label">Undo</span></button><button class="tool-btn header-action " id="btn-redo" aria-label="Redo" data-tooltip="Redo"><svg class="studio-icon line-icon" aria-hidden="true"><use href="#icon-redo"/></svg><span class="action-label">Redo</span></button></div>
+      <button type="button" class="toolbar__btn active-book-btn" id="activeBookBtn" hidden aria-label="Switch art book"><span class="active-book-btn__avatar" aria-hidden="true">📚</span><span class="active-book-btn__name"></span></button>
       <div class="toolbar__actions" role="group" aria-label="Drawing actions">
         <div class="toolbar__actions-primary" id="primaryActions"><button class="tool-btn header-action " id="btn-new" aria-label="New" data-tooltip="New"><svg class="studio-icon line-icon" aria-hidden="true"><use href="#icon-new"/></svg><span class="action-label">New</span></button><button class="tool-btn header-action " id="btn-templates" aria-label="Coloring" data-tooltip="Coloring"><svg class="studio-icon line-icon" aria-hidden="true"><use href="#icon-pages"/></svg><span class="action-label">Coloring</span></button><button class="tool-btn header-action " id="btn-gallery" aria-label="My art" data-tooltip="My art"><svg class="studio-icon line-icon" aria-hidden="true"><use href="#icon-gallery"/></svg><span class="action-label">My art</span></button></div><button class="tool-btn header-action save-action" id="btn-save" aria-label="Save" data-tooltip="Save"><svg class="studio-icon line-icon" aria-hidden="true"><use href="#icon-save"/></svg><span class="action-label">Save</span></button>
         <button class="tool-btn" id="btn-more" aria-label="More actions" data-tooltip="More" aria-expanded="false" aria-controls="actionPopover">•••</button>
@@ -157,7 +158,7 @@
             <div class="size-preview">
               <div class="size-preview__dot" id="sizePreviewDot"></div>
             </div>
-            <input type="range" class="size-slider" id="sizeSlider" min="2" max="50" value="12" aria-label="Brush size">
+            <input type="range" class="size-slider" id="sizeSlider" min="2" max="60" value="12" aria-label="Brush size">
           </div><!-- end size-slider-container -->
           <!-- Opacity (Studio mode) -->
           <div class="opacity-slider-container" id="opacityRow">
@@ -280,6 +281,14 @@
           <summary><span aria-hidden="true">⚙️</span> More settings</summary>
           <div class="panel-settings__body">
 
+            <!-- Workbench theme (Studio mode) -->
+            <div class="panel-section" id="section-studio-theme">
+              <button type="button" class="toggle-btn studio-theme-toggle" id="studioThemeToggle" aria-pressed="false">
+                <span>Dark Slate workbench</span>
+                <span class="mirror-switch" aria-hidden="true"></span>
+              </button>
+            </div>
+
             <!-- Background Pattern (Studio mode) -->
             <div class="panel-section" id="section-bg-pattern">
               <div class="panel-section__title">Canvas Background</div>
@@ -318,6 +327,15 @@
     </aside>
 
     <div class="desk-heading"><span class="artwork-name">My masterpiece <span aria-hidden="true">✧</span></span><span class="save-status" id="saveStatus" role="status">Let’s make something!</span></div>
+    <!-- Studio, docked panel only: fold the panel away for more paper -->
+    <button type="button" class="panel-collapse-btn" id="panelCollapseBtn" aria-label="Collapse studio panel" aria-expanded="true"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m7 6 6 6-6 6m6-12 6 6-6 6"/></svg></button>
+    <!-- Stands in for the folded panel: color, brush size and opacity -->
+    <div class="studio-scrub-rail" id="studioScrubRail" role="region" aria-label="Quick brush size and opacity">
+      <button type="button" class="scrub-btn" id="scrubColorBtn" aria-label="Expand panel for colors"><span class="scrub-swatch" aria-hidden="true"></span></button>
+      <label class="scrub-track"><span class="scrub-caption" aria-hidden="true">Size</span><input type="range" class="scrub-slider" id="scrubSizeSlider" min="2" max="60" value="12" aria-label="Quick brush size"></label>
+      <label class="scrub-track"><span class="scrub-caption" aria-hidden="true">Ink</span><input type="range" class="scrub-slider" id="scrubOpacitySlider" min="10" max="100" value="100" aria-label="Quick brush opacity"></label>
+      <button type="button" class="scrub-btn" id="scrubExpandBtn" aria-label="Expand studio panel"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m17 6-6 6 6 6M11 6l-6 6 6 6"/></svg></button>
+    </div>
     <!-- ===== Canvas Area ===== -->
     <main class="canvas-area" id="canvasArea">
       <div class="canvas-container" id="canvasContainer">

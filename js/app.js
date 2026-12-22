@@ -34,6 +34,7 @@
   };
 
   const MODE_KEY = 'magicart_mode';
+  const THEME_KEY = 'magicart_studio_theme';
   let paperChangeInFlight = false;
 
   function safeStorageGet(key) {
@@ -180,7 +181,7 @@
   // The eraser gets double the size range (it's already 3x-scaled per
   // stroke, so max 100 → a ~300px wipe for clearing big areas fast)
   const SIZE_MAX = { eraser: 100 };
-  const SIZE_MAX_DEFAULT = 50;
+  const SIZE_MAX_DEFAULT = 60;
 
   // ─── DOM references ──────────────────────────────────────
   let canvasContainer, canvasArea, mainCanvas;
@@ -226,13 +227,19 @@
     const cm = window.CanvasManager.init(canvasContainer);
     mainCanvas = cm.canvas;
 
-    window.Gallery.init().then(maybeOfferRestore);
+    window.Gallery.init().then(() => {
+      window.Gallery.setDeskBridge?.({ saveDesk, loadDesk });
+      window.Gallery.onBooksChanged?.(syncActiveBookUI);
+      syncActiveBookUI();
+      maybeOfferRestore();
+    });
     window.Zoom.init(canvasContainer, canvasArea);
     // A second finger landing ANYWHERE (not just on the canvas) starts a
     // pinch — abort the in-progress stroke before the canvas moves under it
     window.Zoom.onPinchStart(() => {
       if (state.isDrawing) cancelActiveStroke();
     });
+    window.Zoom.onMultiFingerTap?.(onMultiFingerTap);
     window.Layers.init(document.getElementById('layerList'), showConfirmDialog);
     window.CanvasManager.onLayersChanged(() => {
       window.Layers.render();
@@ -280,6 +287,10 @@
     setupToolbarScrollAffordance();
     setupGrownups();
     setupArtDesk();
+    setupStudioTheme();
+    setupPanelCollapse();
+    setupScrubRail();
+    document.getElementById('activeBookBtn')?.addEventListener('click', openGallery);
     window.StarterCards?.init?.();
 
     // Initialize audio on first interaction
@@ -369,7 +380,11 @@
       const label = document.getElementById('opacityLabel');
       if (slider) slider.value = '100';
       if (label) label.textContent = '100%';
+      syncScrubRail();
     }
+    // The collapsed panel and the slate theme belong to Studio only
+    if (kids) setPanelCollapsed(false);
+    applyStudioTheme();
     // Kids mode has no zoom UI, so a stray pinch would strand the canvas
     // zoomed/panned with no way back — disable the gesture entirely
     // (setEnabled(false) also resets zoom/pan).
@@ -393,6 +408,28 @@
     syncColoringControls();
     // Tool widths changed — re-evaluate the scroller fade mask
     requestAnimationFrame(updateToolbarScrollAffordance);
+  }
+
+  // ─── Studio theme ────────────────────────────────────────
+  let studioTheme = safeStorageGet(THEME_KEY) === 'slate' ? 'slate' : 'warm';
+
+  /** The preference is kept in both modes but only Studio wears it. */
+  function applyStudioTheme() {
+    const slate = state.mode === 'studio' && studioTheme === 'slate';
+    document.body.classList.toggle('theme-slate', slate);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', slate ? '#1E2024' : '#F8F7F3');
+    const section = document.getElementById('section-studio-theme');
+    if (section) section.hidden = state.mode === 'kids';
+    syncPressed('#studioThemeToggle', () => studioTheme === 'slate');
+  }
+
+  function setupStudioTheme() {
+    document.getElementById('studioThemeToggle')?.addEventListener('click', () => {
+      studioTheme = studioTheme === 'slate' ? 'warm' : 'slate';
+      safeStorageSet(THEME_KEY, studioTheme);
+      applyStudioTheme();
+      window.AudioManager.play('click');
+    });
   }
 
   function updateModeButton() {
@@ -755,6 +792,7 @@
       state.toolBeforeEyedropper = state.currentTool;
     }
 
+    const switched = state.currentTool !== toolName;
     state.currentTool = toolName;
 
     document.querySelectorAll('.tool-btn[data-tool]').forEach((btn) => {
@@ -776,6 +814,8 @@
     }
 
     updatePanelSections(toolName);
+    // These tools are chosen from the panel; a re-tap leaves it tucked away
+    if (switched && ['stamp', 'shape', 'sparkle', 'kaleido'].includes(toolName)) setPanelCollapsed(false);
     updateSizePreview();
     wiggleTool(toolName);
     window.AudioManager.play('click');
@@ -1033,6 +1073,7 @@
         }
       }
     }
+    syncScrubRail();
 
     if (toolName === 'stamp') {
       revealSection(sectionStickers);
@@ -1131,14 +1172,7 @@
     document.getElementById('btn-save')?.addEventListener('click', saveArtwork);
     document.getElementById('btn-share')?.addEventListener('click', shareArtwork);
 
-    document.getElementById('btn-gallery')?.addEventListener('click', () => {
-      openModal('galleryModal');
-      window.Gallery.renderGallery(
-        document.getElementById('galleryGrid'),
-        onGalleryLoad,
-        onGalleryDeleteRequest
-      );
-    });
+    document.getElementById('btn-gallery')?.addEventListener('click', openGallery);
 
     document.getElementById('btn-templates')?.addEventListener('click', () => {
       openModal('templateModal');
@@ -1166,6 +1200,51 @@
       audioBtn.setAttribute('aria-label', muted ? 'Sound off' : 'Sound on');
       window.AudioManager.play('click');
     });
+  }
+
+  function openGallery() {
+    openModal('galleryModal');
+    window.Gallery.renderGallery(
+      document.getElementById('galleryGrid'),
+      onGalleryLoad,
+      onGalleryDeleteRequest
+    );
+  }
+
+  /** The badge only appears once siblings have books of their own. */
+  async function syncActiveBookUI() {
+    const button = document.getElementById('activeBookBtn');
+    if (!button) return;
+    try {
+      const books = await window.Gallery.getBooks?.();
+      const book = await window.Gallery.getActiveBook?.();
+      button.hidden = !book || !(books?.length > 1);
+      if (button.hidden) return;
+      const avatar = button.querySelector('.active-book-btn__avatar');
+      if (avatar) avatar.textContent = book.avatar || '';
+      const name = button.querySelector('.active-book-btn__name');
+      if (name) name.textContent = book.name;
+      button.style.setProperty('--book-color', book.color || '');
+      button.setAttribute('aria-label', 'Switch art book: ' + book.name);
+    } catch (error) {
+      console.warn('Art books could not be read:', error);
+      button.hidden = true;
+    }
+  }
+
+  /** Two fingers tap to undo, three to redo. */
+  function onMultiFingerTap(fingers) {
+    if (paperChangeInFlight ||
+        document.querySelector('.modal-overlay.visible, #confirmDialog.visible, #welcomeOverlay.visible')) return;
+    if (state.isDrawing) cancelActiveStroke();
+    const cm = window.CanvasManager;
+    if (fingers === 2 && cm.canUndo()) {
+      document.getElementById('btn-undo')?.click();
+      window.showToast('↩️ Undo', 1000);
+    } else if (fingers === 3 && cm.canRedo()) {
+      document.getElementById('btn-redo')?.click();
+      window.showToast('↪️ Redo', 1000);
+    }
   }
 
   // ─── Panel Events ────────────────────────────────────────
@@ -1203,6 +1282,7 @@
     // gets the screen; entering rail mode (tablet/portrait) restores it.
     onMQChange(overlayPanelMq, (e) => {
       if (e.matches) {
+        setPanelCollapsed(false);
         closePanel();
       } else {
         openPanel();
@@ -1244,6 +1324,87 @@
     sidePanel.classList.remove('open');
     panelOverlay.classList.remove('visible');
     updateToggleVisibility();
+  }
+
+  // ─── Collapsible panel (Studio, rail layout) ─────────────
+  function isPanelCollapsed() {
+    return document.body.classList.contains('panel-collapsed');
+  }
+
+  function setPanelCollapsed(collapsed) {
+    const next = !!collapsed && state.mode === 'studio' && !isOverlayPanel();
+    if (next === isPanelCollapsed()) return;
+    const held = document.activeElement;
+    const button = document.getElementById('panelCollapseBtn');
+    document.body.classList.toggle('panel-collapsed', next);
+    button?.setAttribute('aria-expanded', String(!next));
+
+    // Never leave focus inside whichever of the panel and rail just went away
+    if (next && sidePanel.contains(held)) {
+      document.getElementById('scrubExpandBtn')?.focus();
+      if (sidePanel.contains(document.activeElement)) button?.focus();
+    }
+    requestAnimationFrame(() => {
+      window.CanvasManager.resize();
+      if (!next && document.getElementById('studioScrubRail')?.contains(held) &&
+          (document.activeElement === held || document.activeElement === document.body) &&
+          !held.getClientRects().length) {
+        button?.focus();
+      }
+    });
+  }
+
+  function setupPanelCollapse() {
+    document.getElementById('panelCollapseBtn')?.addEventListener('click', () => {
+      setPanelCollapsed(!isPanelCollapsed());
+      window.AudioManager.play('click');
+    });
+  }
+
+  // ─── Scrub rail (size, opacity and color while collapsed) ─
+  /** Mirror the live brush onto the rail. Its size range follows the tool. */
+  function syncScrubRail() {
+    const size = document.getElementById('scrubSizeSlider');
+    if (size) {
+      size.max = String(SIZE_MAX[state.currentTool] || SIZE_MAX_DEFAULT);
+      size.value = String(state.size);
+    }
+    const opacity = document.getElementById('scrubOpacitySlider');
+    if (opacity) opacity.value = String(Math.round(state.opacity * 100));
+  }
+
+  function setupScrubRail() {
+    document.getElementById('scrubSizeSlider')?.addEventListener('input', (e) => {
+      state.size = parseInt(e.target.value, 10);
+      const slider = document.getElementById('sizeSlider');
+      if (slider) slider.value = String(state.size);
+      updateSizePreview();
+    });
+    document.getElementById('scrubOpacitySlider')?.addEventListener('input', (e) => {
+      const val = parseInt(e.target.value, 10);
+      state.opacity = val / 100;
+      const slider = document.getElementById('opacitySlider');
+      if (slider) slider.value = String(val);
+      const label = document.getElementById('opacityLabel');
+      if (label) label.textContent = val + '%';
+    });
+    document.getElementById('scrubExpandBtn')?.addEventListener('click', () => {
+      setPanelCollapsed(false);
+      window.AudioManager.play('click');
+    });
+    document.getElementById('scrubColorBtn')?.addEventListener('click', () => {
+      setPanelCollapsed(false);
+      // The layers view hides the colors, so go back to the tool's own options
+      const layers = document.getElementById('section-layers');
+      if (layers && layers.style.display !== 'none') updatePanelSections(state.currentTool);
+      const focusSwatch = () => (document.querySelector('#colorGrid .color-swatch.active')
+        || document.querySelector('#colorGrid .color-swatch'))?.focus();
+      focusSwatch();
+      // Again once the panel has had a frame to become visible
+      requestAnimationFrame(() => requestAnimationFrame(focusSwatch));
+      window.AudioManager.play('click');
+    });
+    syncScrubRail();
   }
 
   // ─── Color History ────────────────────────────────────────
@@ -1386,6 +1547,7 @@
   }
 
   function updateSizePreview() {
+    syncScrubRail();   // every size change comes through here
     const dot = document.getElementById('sizePreviewDot');
     if (!dot) return;
 
@@ -1657,7 +1819,9 @@
   // ─── Layer Panel ─────────────────────────────────────────
   function toggleLayerPanel() {
     const sectionLayers = document.getElementById('section-layers');
-    const isShowingLayers = sectionLayers.style.display !== 'none';
+    // Layers tucked away with the collapsed panel are reopened, not dismissed
+    const isShowingLayers = sectionLayers.style.display !== 'none' && !isPanelCollapsed();
+    setPanelCollapsed(false);
 
     if (isShowingLayers) {
       updatePanelSections(state.currentTool);
@@ -2296,6 +2460,7 @@
       const val = parseInt(slider.value, 10);
       state.opacity = val / 100;
       if (label) label.textContent = val + '%';
+      syncScrubRail();
     });
 
     state.opacity = 1.0;
@@ -2377,6 +2542,9 @@
   let autosaveTimer = null;
   let autosavedRevision = NEVER_SAVED;     // what the recovery slot holds
   let autosavingRevision = NEVER_SAVED;    // what is being written to it
+  // The paper is blank only because its recovery record couldn't be opened, so
+  // leaving the desk must not delete that record
+  let deskUnreadable = false;
 
   function scheduleAutosave() {
     clearTimeout(autosaveTimer);
@@ -2409,6 +2577,7 @@
       const record = recoveryRecord(cm.snapshotProject(), cm.exportDataURL(), !hasUnsavedWork());
       window.Gallery.putAutosave(record, !!gallerySave).then(() => {
         autosavedRevision = revision;
+        deskUnreadable = false;   // newer art now holds the slot
         settle('Saved on this device', 'saved');
       }).catch(() => settle('Couldn’t autosave · try Save', 'error'));
     } catch (error) {
@@ -2472,9 +2641,102 @@
       window.showToast('🖌️ Back to your masterpiece!', 2000);
     } catch (error) {
       console.error('Failed to restore the last drawing:', error);
+      deskUnreadable = true;
       window.showToast('😕 Couldn’t open your last drawing', 2500);
     } finally {
       paperChangeInFlight = false;
+    }
+  }
+
+  // ─── Art book desk bridge ────────────────────────────────
+  // Each sibling's book keeps its own desk in its recovery slot. Gallery calls
+  // saveDesk, switches books, then loadDesk; neither one ever asks anything.
+
+  /** Put the paper away in the outgoing book. Rejecting aborts the switch. */
+  async function saveDesk(outgoingBookId) {
+    const cm = window.CanvasManager;
+    const wasInFlight = paperChangeInFlight;
+    paperChangeInFlight = true;
+    try {
+      clearTimeout(autosaveTimer);
+      if (state.isDrawing) cancelActiveStroke();
+      // A first Save still in flight is about to tell us this picture's ID
+      if (gallerySave) await gallerySave.catch(() => {});
+      // A photo may finish loading mid-write: store again rather than drop it
+      let revision;
+      for (let attempt = 0; revision !== cm.getRevision(); attempt++) {
+        if (attempt === 3) throw new Error('Picture kept changing while saving');
+        revision = cm.getRevision();
+        if (cm.isDirty()) {
+          const record = recoveryRecord(cm.snapshotProject(), cm.exportDataURL(), !hasUnsavedWork());
+          await window.Gallery.putAutosave(record, false, outgoingBookId);
+        } else if (!deskUnreadable) {
+          await window.Gallery.clearAutosave(outgoingBookId);
+        }
+      }
+      // A stray autosave before loadDesk must not copy this into the next book
+      clearTimeout(autosaveTimer);
+      autosavedRevision = revision;
+    } catch (error) {
+      scheduleAutosave();   // the switch is off: resume the cleared autosave
+      throw error;
+    } finally {
+      paperChangeInFlight = wasInFlight;
+    }
+  }
+
+  /** Lay out the incoming book's paper. The other picture never stays behind. */
+  async function loadDesk(incomingBookId) {
+    const cm = window.CanvasManager;
+    const wasInFlight = paperChangeInFlight;
+    paperChangeInFlight = true;   // no drawing while the picture is decoding
+    try {
+      let snap = null;
+      let prepared = null;
+      let failed = false;
+      try {
+        snap = await window.Gallery.getAutosave(incomingBookId);
+        if (snap?.fullImage) prepared = await prepareArtwork(snap);
+      } catch (error) {
+        console.error('Failed to open the art book’s drawing:', error);
+        failed = true;
+      }
+      // Reconnect to the gallery record, unless it has been deleted since
+      let galleryId = prepared?.complete ? snap.galleryId ?? null : null;
+      let saved = false;
+      if (galleryId !== null) {
+        try {
+          if (await window.Gallery.getById(galleryId)) saved = snap.gallerySaved === true;
+          else galleryId = null;
+        } catch (error) { /* unknown: keep the ID, Gallery.save checks it again */ }
+      }
+
+      // No awaits from here: the picture and `paper` change together
+      clearTimeout(autosaveTimer);
+      autosavedRevision = autosavingRevision = NEVER_SAVED;
+      galleryLoadRequest++;   // a picture still opening was for the other desk
+      document.getElementById('textPopup')?.classList.remove('visible');
+      cm.clearCanvas();       // also empties undo and redo
+      if (prepared) {
+        try {
+          showArtwork(prepared);
+        } catch (error) {
+          console.error('Failed to show the art book’s drawing:', error);
+          failed = true;
+          prepared = null;
+          cm.clearCanvas();
+        }
+      }
+      paper = prepared
+        ? makePaper(galleryId, saved ? cm.getRevision() : NEVER_SAVED, prepared.complete ? snap.paperId : null)
+        : makePaper();
+      deskUnreadable = failed;
+      updateUndoRedoState();
+      syncColoringControls();
+      refreshLayersIfVisible();
+      if (failed) window.showToast('😕 Couldn’t open that drawing. Here’s fresh paper.', 2500);
+    } finally {
+      paperChangeInFlight = wasInFlight;
     }
   }
 

@@ -1,6 +1,7 @@
 /**
  * Zoom — Zoom & Pan controls for the canvas
- * Supports pinch-to-zoom, scroll wheel, and button controls.
+ * Supports pinch-to-zoom, scroll wheel, and button controls, and reports
+ * two- and three-finger taps.
  */
 window.Zoom = (function () {
   'use strict';
@@ -36,6 +37,14 @@ window.Zoom = (function () {
   let zoomAnimTimer = null;
   let centerX = 0;
   let centerY = 0;
+
+  // Two-/three-finger tap. Tracked whether or not zoom is enabled, so it works
+  // in both modes. `tap` is the gesture in progress, null between gestures.
+  const TAP_MAX_MS = 280;    // down to the last finger up
+  const TAP_JOIN_MS = 120;   // a finger landing later than this is no tap
+  const TAP_SLOP = 14;       // screen px a finger may wobble
+  let multiTapCb = null;
+  let tap = null;
 
   /**
    * Initialize zoom controls.
@@ -170,6 +179,11 @@ window.Zoom = (function () {
     pinchStartCb = cb;
   }
 
+  /** Register cb(fingerCount) for a quick tap with 2 or 3 fingers. */
+  function onMultiFingerTap(cb) {
+    multiTapCb = cb;
+  }
+
   /**
    * Apply the current transform to the canvas container.
    */
@@ -210,7 +224,52 @@ window.Zoom = (function () {
   /** Touches that began inside the canvas area (Touch.target is where the
       touch STARTED) — excludes fingers/palms resting on other chrome. */
   function canvasTouches(e) {
-    return Array.from(e.touches).filter((t) => canvasArea.contains(t.target));
+    return Array.from(e.touches || []).filter((t) => canvasArea.contains(t.target));
+  }
+
+  /** Where each finger is now, to measure its wobble from. */
+  function originsOf(touches) {
+    return touches.map((t) => ({ id: t.identifier, x: t.clientX, y: t.clientY }));
+  }
+
+  function trackTapStart(e, touches) {
+    const count = touches.length;
+    if (!count) return;
+    const now = performance.now();
+    // A touchend is lost if the touched element leaves the DOM, so don't rely
+    // on one to clear the last gesture: nothing but new fingers starts afresh
+    const changed = e.changedTouches ? Array.from(e.changedTouches) : null;
+    const allNew = !!changed && touches.every((t) => changed.some((c) => c.identifier === t.identifier));
+    if (!tap || count === 1 || allNew) {
+      tap = { start: now, fingers: count, moved: false, cancelled: false, origins: originsOf(touches) };
+    } else if (now - tap.start > TAP_JOIN_MS) {
+      tap.cancelled = true;   // e.g. a resting finger, then another
+    } else {
+      tap.fingers = Math.max(tap.fingers, count);
+      tap.origins = originsOf(touches);
+    }
+  }
+
+  function trackTapMove(touches) {
+    if (!tap || tap.moved) return;
+    tap.moved = touches.some((t, i) => {
+      // Lifting one finger reindexes the list, so match by ID where there is one
+      const origin = t.identifier !== undefined
+        ? tap.origins.find((o) => o.id === t.identifier) : tap.origins[i];
+      return !origin || Math.hypot(t.clientX - origin.x, t.clientY - origin.y) >= TAP_SLOP;
+    });
+  }
+
+  function trackTapEnd(e, touches) {
+    if (!tap) return;
+    if (e.type === 'touchcancel') tap.cancelled = true;
+    if (touches.length) return;
+    const { start, fingers, moved, cancelled } = tap;
+    tap = null;
+    if (e.type === 'touchend' && !moved && !cancelled && (fingers === 2 || fingers === 3) &&
+        performance.now() - start < TAP_MAX_MS) {
+      multiTapCb?.(fingers);
+    }
   }
 
   /** (Re)baseline the gesture from the two current touches. */
@@ -237,7 +296,12 @@ window.Zoom = (function () {
     // Count only fingers on the canvas — a palm resting on the toolbar must
     // not read as a two-finger pinch (which would cancel the stroke).
     const touches = canvasTouches(e);
-    if (touches.length === 2) {
+    trackTapStart(e, touches);
+    if (touches.length >= 3) {
+      // The third finger's pointerdown began a new stroke: abort that too
+      e.preventDefault();
+      if (pinchStartCb) pinchStartCb();
+    } else if (touches.length === 2) {
       e.preventDefault();
       // A stroke may be in progress with the first finger — let the app
       // abort it before the canvas starts moving under the ink.
@@ -256,6 +320,7 @@ window.Zoom = (function () {
    */
   function handleTouchMove(e) {
     const touches = canvasTouches(e);
+    trackTapMove(touches);
     if (touches.length === 2 && isPinching && enabled) {
       e.preventDefault();
       // Both fingers on one point: no ratio to scale by (NaN/Infinity)
@@ -298,6 +363,7 @@ window.Zoom = (function () {
     } else if (isPinching) {
       beginPinch(touches[0], touches[1]);
     }
+    trackTapEnd(e, touches);
   }
 
   /**
@@ -318,6 +384,7 @@ window.Zoom = (function () {
     getZoom,
     setBaseScale,
     setEnabled,
-    onPinchStart
+    onPinchStart,
+    onMultiFingerTap
   };
 })();

@@ -517,3 +517,280 @@ button:focus-visible, input:focus-visible { scroll-margin: 8px; }
   .toolbar__brand { display: none; }
   .toolbar, .mode-kids .toolbar { padding: 0 4px; gap: 2px; }
 }
+
+/* ── Art book switcher in the header ─────────────────────────
+   app.js sets --book-color, the avatar, the name and [hidden]. */
+.active-book-btn { flex: 0 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 44px; min-height: 44px; height: 46px; padding: 0 10px 0 7px; border: 1px solid #E5E7DD; border-radius: 999px; background: #F8F7F0; color: #5E6655; font: 800 12px var(--font-display); cursor: pointer; }
+.active-book-btn__avatar { flex: none; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; box-shadow: 0 0 0 2px var(--book-color, #81A58A); font-size: 16px; line-height: 1; }
+.active-book-btn__name { min-width: 0; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (hover: hover) { .active-book-btn:hover { background: #EEEEE5; } }
+@media (max-width: 1050px) {
+  .active-book-btn { flex: none; width: 44px; padding: 0; }
+  .active-book-btn__name { display: none; }
+}
+/* No room on phones, whatever app.js says */
+@media (max-width: 539.98px) {
+  .active-book-btn { display: none !important; }
+}
+
+/* ── Workbench theme switch (More settings) ─────────────────── */
+.studio-theme-toggle { width: 100%; min-height: 48px; display: flex; align-items: center; gap: 9px; padding: 8px 10px; border: 1px solid #EAE8DE; border-radius: 13px; background: #F8F7F0; color: #5E6655; font: 800 11px/1.35 var(--font-display); text-align: left; cursor: pointer; }
+.studio-theme-toggle .mirror-switch { flex: none; }
+.studio-theme-toggle[aria-pressed="true"] { border-color: #A0BC93; background: #EFF4E7; color: #415D3E; }
+.mode-kids #section-studio-theme { display: none; }
+
+/* ── Collapsible panel and scrub rail (Studio, docked panel) ── */
+.panel-collapse-btn, .studio-scrub-rail { display: none; }
+@media (min-width: 768px) and (min-height: 501px) {
+  .mode-studio .panel-collapse-btn {
+    display: flex; align-items: center; justify-content: center;
+    position: absolute; z-index: 105; top: 102px; right: 26px; width: 44px; height: 44px; padding: 0;
+    border: 1px solid #E8E9DF; border-radius: 14px; background: #FEFDFB; color: #626B5D; cursor: pointer;
+    /* Expanded: beside the panel, at the end of the desk heading.
+       Collapsed: home, above the scrub rail. */
+    transform: translateX(calc(26px - var(--desk-right)));
+    transition: transform 300ms var(--ease-sheet);
+  }
+  .panel-collapse-btn svg, .scrub-btn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+  .panel-collapse-btn[aria-expanded="false"] svg { transform: rotate(180deg); }
+  .mode-studio:not(.panel-collapsed) .desk-heading { padding-right: 54px; }
+
+  /* Only compositor properties move; visibility waits for the slide to end
+     so the hidden panel also leaves the tab order */
+  .mode-studio .side-panel {
+    transition: transform 300ms var(--ease-sheet), opacity var(--duration-normal) var(--ease-sheet), visibility 0s linear;
+  }
+  body.mode-studio.panel-collapsed { --desk-right: 96px; }
+  .mode-studio.panel-collapsed .panel-collapse-btn { transform: none; }
+  .mode-studio.panel-collapsed .side-panel {
+    transform: translateX(calc(100% + 40px)); visibility: hidden;
+    transition: transform 300ms var(--ease-sheet), opacity var(--duration-normal) var(--ease-sheet), visibility 0s linear 300ms;
+  }
+
+  .mode-studio.panel-collapsed .studio-scrub-rail {
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+    position: absolute; z-index: 105; top: 152px; right: 16px; width: 64px;
+    max-height: calc(100% - 172px); padding: 6px 0;
+    border: 1px solid #E8E9DF; border-radius: 22px; background: #FEFDFB; box-shadow: 0 5px 20px #4C554110;
+    animation: scrubRailIn 300ms var(--ease-sheet);
+  }
+  .scrub-btn { flex: none; display: flex; align-items: center; justify-content: center; width: 48px; height: 44px; padding: 0; border: 0; border-radius: 14px; background: transparent; color: #626B5D; cursor: pointer; }
+  .scrub-swatch { width: 28px; height: 28px; border-radius: 50%; background: var(--brush-color, #9173C9); box-shadow: 0 0 0 2px #FFF, 0 0 0 4px #777E6F; pointer-events: none; }
+  .scrub-track { flex: 0 1 196px; min-height: 58px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .scrub-caption { flex: none; font: 800 10px/1.2 var(--font-display); color: #62695A; }
+  /* Vertical: small at the bottom, large at the top */
+  .scrub-slider {
+    -webkit-appearance: none; appearance: none;
+    writing-mode: vertical-lr; direction: rtl;
+    flex: 1 1 0; width: 48px; min-height: 44px; margin: 0; padding: 0;
+    background: transparent; touch-action: none; cursor: pointer;
+  }
+  .scrub-slider::-webkit-slider-runnable-track { width: 8px; height: 100%; border-radius: 999px; background: #E3E5DB; }
+  .scrub-slider::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 28px; height: 18px; margin-inline: 0; margin-left: -10px; border: 3px solid #FFF; border-radius: 9px; background: #5F8267; box-shadow: 0 0 0 1px #5F8267, 0 2px 6px #3D443333; }
+  .scrub-slider::-moz-range-track { width: 8px; border-radius: 999px; background: #E3E5DB; }
+  .scrub-slider::-moz-range-thumb { width: 22px; height: 12px; border: 3px solid #FFF; border-radius: 9px; background: #5F8267; box-shadow: 0 0 0 1px #5F8267, 0 2px 6px #3D443333; }
+  .scrub-slider:focus-visible { outline: 3px solid #6A85BA; outline-offset: -2px; border-radius: 12px; }
+  @media (hover: hover) {
+    .mode-studio .panel-collapse-btn:hover, .scrub-btn:hover { background: #EEEEE5; }
+  }
+}
+@keyframes scrubRailIn { from { opacity: 0; transform: translateX(16px); } }
+@media print {
+  .panel-collapse-btn, .studio-scrub-rail, .active-book-btn { display: none !important; }
+}
+
+/* ══ Dark Slate workbench (Studio only) ═══════════════════════
+   Every rule is under .mode-studio.theme-slate, so kids mode and Warm Craft
+   are untouched. The drawing paper, and whatever sits on it, stays white.
+   Desk #1E2024 · surfaces #272A30 / #2F333B · text #F3F4F0 / #B9BEC8. */
+:root:has(> body.mode-studio.theme-slate) { color-scheme: dark; background: #1E2024; }
+body.mode-studio.theme-slate {
+  color-scheme: dark;
+  --bg-primary: #1E2024;
+  --bg-secondary: #333842;
+  --bg-toolbar: #272A30;
+  --bg-panel: #272A30;
+  --bg-panel-solid: #272A30;
+  --material-thick: #272A30;
+  --material-dark: #3A3F49;
+  --text-primary: #F3F4F0;
+  --text-secondary: #B9BEC8;
+  --text-muted: #B9BEC8;
+  --text-disabled: #727985;
+  --accent-ink: #9FD3B2;
+  --accent-primary: #3F6B52;
+  --wash-accent-1: rgba(159, 211, 178, 0.10);
+  --wash-accent-2: rgba(159, 211, 178, 0.18);
+  --wash-accent-3: rgba(159, 211, 178, 0.26);
+  --border-light: rgba(255, 255, 255, 0.12);
+  --border-medium: rgba(255, 255, 255, 0.22);
+  --scrim-light: rgba(0, 0, 0, 0.45);
+  --scrim: rgba(0, 0, 0, 0.62);
+  /* Re-declared: the :root versions resolved against the light panel */
+  --ring-gap: 0 0 0 3px #272A30;
+  --ring-selected: 0 0 0 5px #9FD3B2;
+  color: var(--text-primary);
+  background: var(--bg-primary);
+}
+
+/* Header */
+.mode-studio.theme-slate .toolbar { background: #272A30; border-bottom-color: #FFFFFF1F; }
+.mode-studio.theme-slate .toolbar__brand .brand-name { color: #F3F4F0; }
+.mode-studio.theme-slate .toolbar__brand .brand-caption { color: #B9BEC8; }
+.mode-studio.theme-slate .history-actions { border-left-color: #FFFFFF1F; }
+.mode-studio.theme-slate .tool-btn.header-action { color: #D3D7DE; }
+.mode-studio.theme-slate .tool-btn.header-action.save-action { color: #FFF; background: #466F57; box-shadow: 0 3px 0 #31503E; }
+.mode-studio.theme-slate .active-book-btn { background: #2F333B; border-color: #FFFFFF1F; color: #F3F4F0; }
+
+/* Tool dock */
+.mode-studio.theme-slate .dock-caption { color: #B9BEC8; }
+.mode-studio.theme-slate .tool-dock .toolbar__tools { background: #272A30; border-color: #FFFFFF1F; box-shadow: 0 5px 20px #0004; }
+.mode-studio.theme-slate .tool-dock .dock-tool.active { background: #34503F; border-color: #9FD3B2; color: #F3F4F0; }
+.mode-studio.theme-slate .tool-dock .dock-tool.active::before { background: #9FD3B2; }
+.mode-studio.theme-slate #family-draw::after, .mode-studio.theme-slate #family-magic::after { color: #B9BEC8; }
+/* A pale edge keeps dark inks readable on the slate */
+.mode-studio.theme-slate .tool-dock .studio-icon,
+.mode-studio.theme-slate .variant-svg,
+.mode-studio.theme-slate .subbrush-btn svg { filter: drop-shadow(0 0 1px #F3F4F0A6); }
+
+/* Desk: heading, footer, canvas surround */
+.mode-studio.theme-slate .artwork-name { color: #F3F4F0; }
+.mode-studio.theme-slate .artwork-name > span { color: #B9BEC8; }
+.mode-studio.theme-slate .save-status { color: #B9BEC8; }
+.mode-studio.theme-slate .save-status[data-state="saved"]::before { background: #9FD3B2; }
+.mode-studio.theme-slate .save-status[data-state="error"] { color: #FFB4A2; }
+.mode-studio.theme-slate .desk-note { color: #B9BEC8; }
+.mode-studio.theme-slate .desk-note > span { color: #9FD3B2; }
+.mode-studio.theme-slate .idea-button { background: #38342A; border-color: #625842; color: #F0DFB4; }
+.mode-studio.theme-slate .idea-shuffle { color: #D9C793; }
+.mode-studio.theme-slate .sticker-size__btn { background: #34503F; border-color: #6F9E80; color: #F3F4F0; }
+.mode-studio.theme-slate .sticker-size__btn--remove { background: #4D322E; border-color: #9A665B; color: #FFD9CF; }
+.mode-studio.theme-slate .canvas-area.bg-dots { background-image: radial-gradient(circle, #FFFFFF40 1px, transparent 1px); }
+.mode-studio.theme-slate .canvas-area.bg-grid { background-image: linear-gradient(#FFFFFF17 1px, transparent 1px), linear-gradient(90deg, #FFFFFF17 1px, transparent 1px); }
+.mode-studio.theme-slate .canvas-area.bg-lines { background-image: linear-gradient(transparent calc(100% - 1px), #FFFFFF1F calc(100% - 1px)); }
+.mode-studio.theme-slate .canvas-area.bg-checkers {
+  background-image:
+    linear-gradient(45deg, #FFFFFF0D 25%, transparent 25%), linear-gradient(-45deg, #FFFFFF0D 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #FFFFFF0D 75%), linear-gradient(-45deg, transparent 75%, #FFFFFF0D 75%);
+}
+
+/* The paper, and everything on it, stays light */
+.mode-studio.theme-slate .drawing-canvas { background: #FFFFFF; color-scheme: light; box-shadow: 0 0 0 1px #0006, 0 8px 28px #0006; }
+.mode-studio.theme-slate .paper-invitation {
+  color-scheme: light; color: #41473F;
+  --bg-primary: #F8F7F3; --bg-secondary: #F8F7F3; --bg-panel-solid: #FFFFFF;
+  --text-primary: #41473F; --text-secondary: #5E6655; --text-muted: #646B5D;
+  --accent-ink: #51775F; --accent-primary: #D6E6D6; --border-light: #3D3A3514; --border-medium: #3D3A3524;
+}
+.mode-studio.theme-slate .paper-invitation h1 { color: #5E6655; }
+.mode-studio.theme-slate .paper-invitation p { color: #646B5D; }
+.mode-studio.theme-slate .starter-card__prompt { color: #5E6655; }
+
+/* Panel */
+.mode-studio.theme-slate .side-panel { background: #272A30; border-color: #FFFFFF1F; }
+.mode-studio.theme-slate .side-panel__title { color: #F3F4F0; }
+.mode-studio.theme-slate .panel-section + .panel-section { border-top-color: #FFFFFF1F; }
+.mode-studio.theme-slate .panel-section__title { color: #B9BEC8; }
+.mode-studio.theme-slate .current-color-btn { border-color: #272A30; box-shadow: 0 0 0 1px #F3F4F0A6; }
+.mode-studio.theme-slate .palette-tabs { background: #1E2024; }
+.mode-studio.theme-slate .palette-tab { color: #B9BEC8; }
+.mode-studio.theme-slate .palette-tab.active { background: #3A404A; color: #F3F4F0; box-shadow: inset 0 0 0 1px #9FD3B2; }
+.mode-studio.theme-slate .color-swatch { box-shadow: inset 0 0 0 1px #FFFFFF66; }
+.mode-studio.theme-slate .color-swatch.active { outline-color: #F3F4F0; box-shadow: none; }
+.mode-studio.theme-slate .color-swatch.active:focus-visible { outline-color: #9DBBF5; }
+.mode-studio.theme-slate .color-more-btn { border-color: #FFFFFF47; color: #B9BEC8; }
+.mode-studio.theme-slate .size-choice { background: #2F333B; color: #B9BEC8; }
+.mode-studio.theme-slate .size-choice.active { background: #3B3450; border-color: #B7A2E0; color: #E9DFFC; }
+.mode-studio.theme-slate .size-choice span { box-shadow: 0 0 0 1px #FFFFFF8C; }
+.mode-studio.theme-slate .size-preview__dot { box-shadow: 0 0 0 1px #FFFFFF8C; }
+.mode-studio.theme-slate .size-slider::-webkit-slider-runnable-track { background: #FFFFFF33; }
+.mode-studio.theme-slate .size-slider::-webkit-slider-thumb { background: #9FD3B2; border-color: #F3F4F0; }
+.mode-studio.theme-slate .size-slider::-moz-range-track { background: #FFFFFF33; }
+.mode-studio.theme-slate .size-slider::-moz-range-thumb { background: #9FD3B2; border-color: #F3F4F0; }
+.mode-studio.theme-slate .opacity-slider::-webkit-slider-thumb { background: #9FD3B2; }
+.mode-studio.theme-slate .opacity-slider::-moz-range-thumb { background: #9FD3B2; }
+.mode-studio.theme-slate .mirror-switch { background: #5A616D; }
+.mode-studio.theme-slate [aria-pressed="true"] .mirror-switch { background: #5F9270; }
+.mode-studio.theme-slate .magic-lines-btn { background: #38342A; border-color: #625842; color: #F0DFB4; }
+.mode-studio.theme-slate .magic-lines-btn.active,
+.mode-studio.theme-slate .studio-theme-toggle[aria-pressed="true"] { background: #34503F; border-color: #9FD3B2; color: #F3F4F0; }
+.mode-studio.theme-slate .studio-theme-toggle { background: #2F333B; border-color: #FFFFFF1F; color: #F3F4F0; }
+.mode-studio.theme-slate .studio-theme-toggle[aria-pressed="true"] { background: #34503F; border-color: #9FD3B2; }
+.mode-studio.theme-slate .subbrush-btn { background: #2F333B; border-color: #FFFFFF1F; color: #D3D7DE; }
+.mode-studio.theme-slate .subbrush-btn.active,
+.mode-studio.theme-slate .subbrush-btn[aria-pressed="true"] { background: #34503F; border-color: #9FD3B2; box-shadow: inset 0 0 0 1px #9FD3B2; color: #F3F4F0; }
+.mode-studio.theme-slate .shape-btn,
+.mode-studio.theme-slate .bg-pattern-btn { color: #F3F4F0; }
+.mode-studio.theme-slate .shape-btn.active,
+.mode-studio.theme-slate .sticker-tab.active,
+.mode-studio.theme-slate .sticker-item.active { border-color: #9FD3B2; box-shadow: inset 0 0 0 2px #9FD3B2; }
+.mode-studio.theme-slate .sticker-item:not(.active) { background: #3A404A; }
+
+/* Layers */
+.mode-studio.theme-slate .layer-item__thumb { background: #FFFFFF; }
+.mode-studio.theme-slate .layer-item.active button { color: #F3F4F0; }
+.mode-studio.theme-slate .layer-item--outline { background: #38342A; border-color: #625842; }
+.mode-studio.theme-slate .layer-item__outline-label { color: #F0DFB4; }
+.mode-studio.theme-slate .layer-item--outline button:hover { background: #4A4434; }
+
+/* Popovers, floating controls, tooltips and toasts */
+.mode-studio.theme-slate .action-popover,
+.mode-studio.theme-slate .tool-variant-popover,
+.mode-studio.theme-slate .text-input-popup,
+.mode-studio.theme-slate .zoom-controls { background: #272A30; border-color: #FFFFFF1F; }
+.mode-studio.theme-slate .tool-variant-popover .tool-btn:not(.active) { background: #2F333B; }
+.mode-studio.theme-slate .tool-variant-popover .tool-btn.active { border-color: #9FD3B2; }
+.mode-studio.theme-slate .variant-swatch { --edge: #F3F4F08C; }
+.mode-studio.theme-slate .swatch-highlighter { box-shadow: 0 0 0 1px var(--edge); }
+.mode-studio.theme-slate .swatch-spray,
+.mode-studio.theme-slate .swatch-text { filter: drop-shadow(0 0 .7px #F3F4F0) drop-shadow(0 0 .5px #F3F4F0); }
+.mode-studio.theme-slate .text-input-popup input[type="text"] { background: #1E2024; color: #F3F4F0; }
+.mode-studio.theme-slate .text-input-popup input[type="text"]:focus,
+.mode-studio.theme-slate .text-font-btn.active { border-color: #9FD3B2; }
+.mode-studio.theme-slate .text-font-btn { color: #F3F4F0; }
+.mode-studio.theme-slate .app-tooltip,
+.mode-studio.theme-slate .toast { background: #2F333B; color: #F3F4F0; border: 1px solid #FFFFFF2E; }
+
+/* Dialogs */
+.mode-studio.theme-slate .modal,
+.mode-studio.theme-slate .confirm-dialog__box { border: 1px solid #FFFFFF1F; }
+.mode-studio.theme-slate .template-item { color: #F3F4F0; }
+.mode-studio.theme-slate .template-item__preview { background: #FFFFFF; color-scheme: light; }
+.mode-studio.theme-slate .gallery-item__open { background: #FFFFFF; }
+.mode-studio.theme-slate .gallery-item__label { background: #15171BD9; color: #FFF; }
+.mode-studio.theme-slate .surprise-btn { color: #1E2024; }
+.mode-studio.theme-slate .confirm-dialog__confirm { color: #2A1414; }
+.mode-studio.theme-slate #paintMixerApplyBtn { color: #17231C; }
+.mode-studio.theme-slate .welcome-overlay { background: linear-gradient(160deg, #1E2024 0%, #2A2633 50%, #212A30 100%); }
+
+/* Collapse button and scrub rail */
+.mode-studio.theme-slate .panel-collapse-btn,
+.mode-studio.theme-slate .studio-scrub-rail { background: #272A30; border-color: #FFFFFF1F; }
+.mode-studio.theme-slate .panel-collapse-btn,
+.mode-studio.theme-slate .scrub-btn { color: #F3F4F0; }
+.mode-studio.theme-slate .scrub-swatch { box-shadow: 0 0 0 2px #272A30, 0 0 0 4px #F3F4F0; }
+.mode-studio.theme-slate .scrub-caption { color: #B9BEC8; }
+.mode-studio.theme-slate .scrub-slider::-webkit-slider-runnable-track { background: #FFFFFF33; }
+.mode-studio.theme-slate .scrub-slider::-webkit-slider-thumb { background: #9FD3B2; border-color: #F3F4F0; box-shadow: 0 2px 6px #0006; }
+.mode-studio.theme-slate .scrub-slider::-moz-range-track { background: #FFFFFF33; }
+.mode-studio.theme-slate .scrub-slider::-moz-range-thumb { background: #9FD3B2; border-color: #F3F4F0; box-shadow: 0 2px 6px #0006; }
+
+@media (hover: hover) {
+  .mode-studio.theme-slate .dock-tool:not(.active):hover,
+  .mode-studio.theme-slate .header-action:not(.save-action):hover,
+  .mode-studio.theme-slate .active-book-btn:hover,
+  .mode-studio.theme-slate .panel-collapse-btn:hover,
+  .mode-studio.theme-slate .scrub-btn:hover { background: #383D47; }
+  .mode-studio.theme-slate .idea-button:hover { background: #454030; }
+}
+/* Phone layouts: the dock is a bar, its tray and the idea button are bare */
+@media (max-width: 767px), (max-height: 500px) {
+  .mode-studio.theme-slate .tool-dock { background: #272A30; border-top-color: #FFFFFF1F; }
+  .mode-studio.theme-slate .tool-dock .toolbar__tools { background: none; box-shadow: none; }
+  .mode-studio.theme-slate .idea-button { background: transparent; }
+  .mode-studio.theme-slate .pocket-color span { box-shadow: 0 0 0 1px #FFFFFF80; }
+  .mode-studio.theme-slate .pocket-color[aria-pressed="true"] { border-color: #F3F4F0; }
+}
+@media (max-height: 500px) and (min-width: 600px) {
+  .mode-studio.theme-slate .tool-dock { background: transparent; }
+}
