@@ -106,6 +106,8 @@ try {
     [1366, 900, 'cloud-sync', 'studio'],
     [1366, 900, 'tools-engine', 'studio'],
     [390, 844, 'tools-engine', 'studio'],
+    [1366, 900, 'wave1-living-ui', 'studio'],
+    [390, 844, 'wave1-living-ui', 'kids'],
   ]) {
     const { context, page, errors } = await session(width, height, mode, false);
     await run(page, name);
