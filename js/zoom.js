@@ -32,6 +32,8 @@ window.Zoom = (function () {
   let lastMidX = 0;
   let lastMidY = 0;
   let lastZoom = 1;
+  let lastTransform = '';
+  let zoomAnimTimer = null;
   let centerX = 0;
   let centerY = 0;
 
@@ -88,6 +90,10 @@ window.Zoom = (function () {
 
   /** Stop easing: drop the class together with its listeners. */
   function endZoomAnimation() {
+    if (zoomAnimTimer !== null) {
+      clearTimeout(zoomAnimTimer);
+      zoomAnimTimer = null;
+    }
     if (!canvasContainer) return;
     canvasContainer.removeEventListener('transitionend', handleZoomTransition);
     canvasContainer.removeEventListener('transitioncancel', handleZoomTransition);
@@ -113,12 +119,17 @@ window.Zoom = (function () {
     currentZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, level));
     const nextTransform = `translate(${panX}px, ${panY}px) scale(${baseScale * currentZoom})`;
 
-    if (animated && canvasContainer && canvasContainer.style.transform !== nextTransform &&
+    // Compare against the raw string we wrote rather than style.transform:
+    // WebKit normalizes translate(0px, 0px) to translate(0px), which would
+    // trigger .zoom-animated with no real transition and leave it stuck.
+    if (animated && canvasContainer && lastTransform !== nextTransform &&
         !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       canvasContainer.classList.add('zoom-animated');
       // Same function reference every time, so re-adding is a no-op
       canvasContainer.addEventListener('transitionend', handleZoomTransition);
       canvasContainer.addEventListener('transitioncancel', handleZoomTransition);
+      if (zoomAnimTimer !== null) clearTimeout(zoomAnimTimer);
+      zoomAnimTimer = setTimeout(endZoomAnimation, 450);
     } else {
       endZoomAnimation();
     }
@@ -164,8 +175,8 @@ window.Zoom = (function () {
    */
   function applyTransform() {
     if (!canvasContainer) return;
-    canvasContainer.style.transform =
-      `translate(${panX}px, ${panY}px) scale(${baseScale * currentZoom})`;
+    lastTransform = `translate(${panX}px, ${panY}px) scale(${baseScale * currentZoom})`;
+    canvasContainer.style.transform = lastTransform;
   }
 
   /**
