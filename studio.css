@@ -250,6 +250,11 @@ button:focus-visible, input:focus-visible { scroll-margin: 8px; }
   /* The canvas area already ends well above the bottom safe area here */
   .zoom-controls { bottom: 32px; }
 }
+@media (max-width: 440px) {
+  .toolbar, .mode-kids .toolbar { padding: 0 8px; gap: 4px; }
+  .toolbar__brand > .studio-icon { width: 32px; height: 32px; }
+  .toolbar__brand .brand-name { font-size: 18px; }
+}
 @media (max-width: 380px) {
   .brand-copy { display: none; }
   .toolbar, .mode-kids .toolbar { gap: 3px; }

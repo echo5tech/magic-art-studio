@@ -10,8 +10,8 @@ process.chdir(import.meta.dirname);
 const types = { '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.html': 'text/html', '.png': 'image/png' };
 const assets = new Set(readdirSync('site', { recursive: true }).filter(f => types[extname(f)]));
 const current = readFileSync('site/sw.js', 'utf8');
-const previous = current.replace("const VERSION = 'v26'", "const VERSION = 'v25-prev'");
-assert.notEqual(previous, current, 'Expected the staged v26 worker');
+const previous = current.replace("const VERSION = 'v27'", "const VERSION = 'v25-prev'");
+assert.notEqual(previous, current, 'Expected the staged v27 worker');
 let worker;
 const server = createServer((req, res) => {
   const path = new URL(req.url, 'http://localhost').pathname;
@@ -125,7 +125,7 @@ async function upgrade(scenario) {
     const clean = scenario === 'clean';
     await page.waitForFunction(clean => sessionStorage.getItem('controllerChanged') === 'yes' &&
       (!clean || performance.getEntriesByType('navigation')[0]?.type === 'reload'), clean);
-    await assertController(page, 'v26');
+    await assertController(page, 'v27');
     if (clean) {
       await page.waitForTimeout(750); // Catch a second, unintended reload.
       assert.equal(await page.evaluate(() => !!window.__upgrade), false);
@@ -141,7 +141,7 @@ async function upgrade(scenario) {
     }
     assert.equal(navigations, clean ? 1 : 0, scenario + ' canvas reload count');
     assert.deepEqual(errors, []);
-    console.log(scenario, 'v25-prev → v26 passed, reloads:', navigations);
+    console.log(scenario, 'v25-prev → v27 passed, reloads:', navigations);
   } finally {
     await context.close();
   }
