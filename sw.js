@@ -39,6 +39,7 @@ const ASSETS = [
   './js/pwa.js',
   './js/audio.js',
   './js/canvas-manager.js',
+  './js/cloud.js',
   './js/gallery.js',
   './js/layers.js',
   './js/stickers.js',

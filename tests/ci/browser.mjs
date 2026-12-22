@@ -84,6 +84,32 @@ try {
     assert.deepEqual(errors, []);
     await context.close();
   }
+
+  // PWA & offline checks: run both online and after an offline SW reload.
+  for (const offline of [false, true]) {
+    const { context, page, errors } = await session(1366, 900, 'kids', offline);
+    if (offline) {
+      const response = await page.reload();
+      assert(response.fromServiceWorker(), 'PWA offline reload must be served by service worker');
+      await page.waitForFunction(() => !!window.CanvasManager?.getCanvas());
+    }
+    await run(page, 'pwa-offline');
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+
+  // New Roadmap suites: each runs in a fresh context with zero errors.
+  for (const [width, height, name, mode] of [
+    [1366, 900, 'history-perf', 'studio'],
+    [1366, 900, 'ui-a11y', 'studio'],
+    [390, 844, 'ui-a11y', 'kids'],
+    [1366, 900, 'cloud-sync', 'studio'],
+  ]) {
+    const { context, page, errors } = await session(width, height, mode, false);
+    await run(page, name);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
 } finally {
   await browser?.close();
   server.close();

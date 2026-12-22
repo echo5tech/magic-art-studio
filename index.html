@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="color-scheme" content="light">
   <meta name="description" content="Magic Art Studio — A fun, magical coloring and drawing app for kids with sparkle brushes, stickers, layers, and easy-to-use tools!">
-  <meta name="theme-color" content="#FAF7F2">
+  <meta name="theme-color" content="#F8F7F3">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -13,10 +13,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap">
-  <link rel="stylesheet" href="styles.css?v=16">
-  <link rel="stylesheet" href="studio.css?v=4">
+  <link rel="stylesheet" href="styles.css?v=17">
+  <link rel="stylesheet" href="studio.css?v=5">
   <link rel="manifest" href="manifest.json">
-  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-title" content="Art Studio">
 </head>
 <body>
@@ -451,7 +451,7 @@
   <div id="printArea" aria-hidden="true"></div>
 
   <!-- Scripts -->
-  <script src="js/canvas-manager.js?v=13"></script>
+  <script src="js/canvas-manager.js?v=14"></script>
   <script src="js/stickers.js?v=5"></script>
   <script src="js/tools/paintbrush.js?v=6"></script>
   <script src="js/tools/pencil.js?v=6"></script>
@@ -472,40 +472,12 @@
   <script src="js/tools/text.js?v=3"></script>
   <script src="js/tools/stamp.js?v=4"></script>
   <script src="js/gallery.js?v=8"></script>
-  <script src="js/layers.js?v=5"></script>
+  <script src="js/cloud.js?v=1"></script>
+  <script src="js/layers.js?v=6"></script>
   <script src="js/zoom.js?v=5"></script>
   <script src="js/templates.js?v=7"></script>
   <script src="js/audio.js?v=6"></script>
-  <script src="js/app.js?v=27"></script>
-  <script>
-    // Register service worker for offline support + atomic updates.
-    // When a new worker takes control mid-session, the page is running new
-    // HTML with possibly stale cached CSS/JS (or vice versa). If no drawing
-    // has started, reload once so all assets come from the fresh cache;
-    // if the artist is mid-masterpiece, never reload — show a toast instead.
-    if ('serviceWorker' in navigator) {
-      let refreshed = false;
-      // On the very first visit clients.claim() fires controllerchange too —
-      // the page just loaded from the network, don't reload it (and don't
-      // consume the one-shot latch, so a later in-session update still works)
-      let hadController = !!navigator.serviceWorker.controller;
-      navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (!hadController) { hadController = true; return; }
-        if (refreshed) return;
-        refreshed = true;
-        const hasWork = window.CanvasManager && window.CanvasManager.canUndo && window.CanvasManager.canUndo();
-        if (hasWork) {
-          if (window.showToast) {
-            window.showToast('✨ Update ready — it will apply next time you open the app!', 4000);
-          }
-        } else {
-          window.location.reload();
-        }
-      });
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js').catch(() => {});
-      });
-    }
-  </script>
+  <script src="js/app.js?v=28"></script>
+  <script src="js/pwa.js?v=1"></script>
 </body>
 </html>

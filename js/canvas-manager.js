@@ -910,12 +910,18 @@ window.CanvasManager = (function () {
     resetDirty();
   }
 
-  /** Undo memory allowed on this device. Browsers without navigator.deviceMemory
-      (all of WebKit, so every iPad) get the default. */
+  /** Undo memory allowed on this device. Safari/iPadOS omits
+      navigator.deviceMemory, so cap iOS/iPadOS devices at 32 MiB to protect
+      older iPads while keeping plenty of room for sparse-tile undo steps. */
   function maxHistoryBytes() {
     const memory = navigator.deviceMemory;   // GB
     if (memory > 0 && memory <= 2) return 24 * 1024 * 1024;
     if (memory > 0 && memory <= 4) return 32 * 1024 * 1024;
+    if (!(memory > 0)) {
+      const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      if (isIOS) return 32 * 1024 * 1024;
+    }
     return 48 * 1024 * 1024;
   }
 

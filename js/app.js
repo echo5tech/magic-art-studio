@@ -959,6 +959,7 @@
     document.getElementById('currentColorDot')?.addEventListener('click', openColorPicker);
 
     document.getElementById('btn-undo')?.addEventListener('click', () => {
+      if (state.isDrawing) return;
       if (window.CanvasManager.undo()) {
         window.AudioManager.play('undo');
         pulseButton('btn-undo');
@@ -969,6 +970,7 @@
     });
 
     document.getElementById('btn-redo')?.addEventListener('click', () => {
+      if (state.isDrawing) return;
       if (window.CanvasManager.redo()) {
         window.AudioManager.play('redo');
         pulseButton('btn-redo');
@@ -1994,6 +1996,7 @@
       // Ctrl/Cmd + Z = Undo
       if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !e.shiftKey) {
         e.preventDefault();
+        if (state.isDrawing) return;
         if (window.CanvasManager.undo()) {
           window.AudioManager.play('undo');
           pulseButton('btn-undo');
@@ -2005,6 +2008,7 @@
       // Ctrl/Cmd + Shift + Z = Redo
       if ((e.ctrlKey || e.metaKey) && e.key === 'z' && e.shiftKey) {
         e.preventDefault();
+        if (state.isDrawing) return;
         if (window.CanvasManager.redo()) {
           window.AudioManager.play('redo');
           pulseButton('btn-redo');
@@ -2016,6 +2020,7 @@
       // Ctrl/Cmd + Y = Redo (alternate)
       if ((e.ctrlKey || e.metaKey) && e.key === 'y') {
         e.preventDefault();
+        if (state.isDrawing) return;
         if (window.CanvasManager.redo()) {
           window.AudioManager.play('redo');
           pulseButton('btn-redo');
