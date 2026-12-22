@@ -1475,7 +1475,7 @@ window.Gallery = (function () {
         const openButton = document.createElement('button');
         openButton.type = 'button';
         openButton.className = 'gallery-item__open';
-        openButton.setAttribute('aria-label', 'Open ' + art.name);
+        openButton.setAttribute('aria-label', 'Keep drawing ' + art.name);
 
         const preview = document.createElement('img');
         preview.src = art.thumbnail;
