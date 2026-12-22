@@ -1,0 +1,10 @@
+{
+  "name": "magic-art-studio-ci",
+  "private": true,
+  "scripts": {
+    "check": "node build.mjs && node browser.mjs"
+  },
+  "dependencies": {
+    "playwright": "1.66.1"
+  }
+}
