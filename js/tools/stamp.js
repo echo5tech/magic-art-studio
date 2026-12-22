@@ -1,8 +1,9 @@
 /**
  * Stamp / Sticker Tool — Magic Art Studio
  *
- * Tap empty paper to place an emoji sticker, scaled by `state.size`. Tap a
- * sticker to select it, or drag it to move it. Stickers are objects owned by
+ * Tap empty paper to place a sticker, scaled by `state.size`. Tap a sticker to
+ * select it, or drag it to move it. The selected sticker has handles to copy,
+ * remove, resize and (Studio) turn it. Stickers are objects owned by
  * CanvasManager, so nothing here draws on the layer context.
  */
 window.Tools = window.Tools || {};
@@ -12,11 +13,14 @@ window.Tools.Stamp = (() => {
 
   const DRAG_THRESHOLD = 6;   // screen px a finger may wobble during a tap
   const TOUCH_REACH = 22;     // screen px: tiny stickers get a 44px target
+  const SHRINK_LIMIT = 24;    // logical px: same floor as the "Smaller" button
 
   // ── Configurable properties ───────────────────────────────────────
   let currentSticker = '⭐';
+  let currentSvgId = null;    // set when the sticker is one of our own drawings
 
-  // { sticker, x, y, dragging }: the sticker as it was when the finger landed
+  // { kind, sticker, x, y, dragging }: kind is move | resize | rotate, and
+  // sticker is how it was when the finger landed
   let gesture = null;
 
   function cm() {
@@ -28,8 +32,44 @@ window.Tools.Stamp = (() => {
     const dx = x - gesture.x, dy = y - gesture.y;
     if (!gesture.dragging && Math.hypot(dx, dy) * cm().getViewScale() < DRAG_THRESHOLD) return;
     gesture.dragging = true;
-    const { sticker } = gesture;
-    cm().holdSticker({ ...sticker, x: sticker.x + dx, y: sticker.y + dy });
+    const { kind, sticker } = gesture;
+    if (kind === 'resize') cm().holdSticker({ ...sticker, size: resizedTo(x, y) });
+    else if (kind === 'rotate') cm().holdSticker({ ...sticker, rotation: turnedTo(x, y) });
+    else cm().holdSticker({ ...sticker, x: sticker.x + dx, y: sticker.y + dy });
+  }
+
+  /** Size follows the finger's distance from the centre. Handles are never on
+      the centre, so the starting distance is never 0. */
+  function resizedTo(x, y) {
+    const { sticker, x: startX, y: startY } = gesture;
+    const factor = Math.hypot(x - sticker.x, y - sticker.y)
+      / Math.hypot(startX - sticker.x, startY - sticker.y);
+    return Math.max(Math.min(sticker.size, SHRINK_LIMIT), sticker.size * factor);
+  }
+
+  /** Rotation follows the finger around the centre, kept in (-PI, PI]. */
+  function turnedTo(x, y) {
+    const { sticker, x: startX, y: startY } = gesture;
+    const angle = (sticker.rotation || 0)
+      + Math.atan2(y - sticker.y, x - sticker.x)
+      - Math.atan2(startY - sticker.y, startX - sticker.x);
+    const turn = Math.PI * 2;
+    return angle - turn * Math.ceil((angle - Math.PI) / turn);
+  }
+
+  function choose(emoji, svgId) {
+    if (typeof emoji !== 'string' || !emoji.trim()) return;
+    currentSticker = emoji.trim();
+    currentSvgId = svgId || null;
+  }
+
+  function begin(kind, sticker, x, y) {
+    gesture = { kind, sticker, x, y, dragging: false };
+    cm().holdSticker(sticker);
+  }
+
+  function sayFull() {
+    window.showToast && window.showToast('That’s a lot of stickers! Try moving one.', 2000);
   }
 
   // ── Public API ────────────────────────────────────────────────────
@@ -39,14 +79,26 @@ window.Tools.Stamp = (() => {
       return currentSticker;
     },
 
+    /** Get the active sticker's drawing id, or null for a plain emoji. */
+    get currentSvgId() {
+      return currentSvgId;
+    },
+
     /**
-     * Change the active sticker emoji.
+     * Change the active sticker to a plain emoji.
      * @param {string} emoji  A single emoji character or short string
      */
     setSticker(emoji) {
-      if (typeof emoji === 'string' && emoji.trim().length > 0) {
-        currentSticker = emoji.trim();
-      }
+      choose(emoji);
+    },
+
+    /**
+     * Change the active sticker to a tray item.
+     * @param {{emoji: string, svgId?: string}} item  svgId picks one of our own
+     *   drawings; the emoji stands in where that drawing is unavailable
+     */
+    setStickerItem(item) {
+      if (item) choose(item.emoji, item.svgId);
     },
 
     getCursor() {
@@ -61,14 +113,19 @@ window.Tools.Stamp = (() => {
     // ── Pointer handlers ──────────────────────────────────────────
 
     onPointerDown(ctx, x, y, state) {
-      const sticker = cm().stickerAt(x, y, TOUCH_REACH / cm().getViewScale())
-        || cm().newSticker(currentSticker, x, y, state.size * 3, state.opacity);
-      if (!sticker) {
-        window.showToast && window.showToast('That’s a lot of stickers! Try moving one.', 2000);
+      const handle = cm().stickerHandleAt(x, y);
+      // These two act at once and leave no gesture for the rest of the touch
+      if (handle === 'remove') { cm().removeSelectedSticker(); return; }
+      if (handle === 'duplicate') {
+        if (!cm().duplicateSelectedSticker()) sayFull();
         return;
       }
-      gesture = { sticker, x, y, dragging: false };
-      cm().holdSticker(sticker);
+      if (handle) { begin(handle, cm().getSelectedSticker(), x, y); return; }
+
+      const sticker = cm().stickerAt(x, y, TOUCH_REACH / cm().getViewScale())
+        || cm().newSticker(currentSticker, x, y, state.size * 3, state.opacity, currentSvgId);
+      if (sticker) begin('move', sticker, x, y);
+      else sayFull();
     },
 
     onPointerMove(ctx, x, y) {

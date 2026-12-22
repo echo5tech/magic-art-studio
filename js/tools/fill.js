@@ -123,9 +123,10 @@ window.Tools.Fill = (() => {
    * @param {number} startX           - Start X (pixel coords)
    * @param {number} startY           - Start Y (pixel coords)
    * @param {number[]} fillColor      - [r, g, b, a] fill color
+   * @param {Uint8Array|null} wallMask - 1 = outline pixel the fill must not enter
    * @returns {boolean} true if at least one pixel was filled
    */
-  function floodFill(data, width, height, startX, startY, fillColor) {
+  function floodFill(data, width, height, startX, startY, fillColor, wallMask) {
     const targetColor = getPixel(data, startX, startY, width);
 
     // Don't fill if the target is already the fill color
@@ -134,8 +135,9 @@ window.Tools.Fill = (() => {
     // Visited mask: every pixel is filled at most once. Without this, a fill
     // color that is within TOLERANCE of the target (but not exactly equal)
     // would keep "matching" after being filled and spans would re-seed each
-    // other forever, freezing the tab.
-    const visited = new Uint8Array(width * height);
+    // other forever, freezing the tab. Outline walls start out as visited, so
+    // they never match and cost nothing extra to test.
+    const visited = wallMask ? wallMask.slice() : new Uint8Array(width * height);
 
     const stack = [{ x: startX, y: startY }];
     let filledCount = 0;
@@ -219,14 +221,26 @@ window.Tools.Fill = (() => {
         : (window.devicePixelRatio || 1);
 
       // Convert logical coordinates to physical pixel coordinates
-      const px = Math.floor(x * dpr);
-      const py = Math.floor(y * dpr);
+      let px = Math.floor(x * dpr);
+      let py = Math.floor(y * dpr);
 
       const width = canvas.width;   // Physical pixel width
       const height = canvas.height; // Physical pixel height
 
       // Bounds check
       if (px < 0 || px >= width || py < 0 || py >= height) return;
+
+      // A coloring page's lines are on their own layer, not in these pixels, so
+      // the fill has to be told where they are
+      const rawMask = window.CanvasManager?.getOutlineMask?.() || null;
+      const wallMask = (rawMask && rawMask.length === width * height) ? rawMask : null;
+      if (wallMask) {
+        // A tap on a line means the space right next to it
+        const open = window.CanvasManager.nearestOpenPixel(wallMask, width, height, px, py);
+        if (open === -1) return;
+        px = open % width;
+        py = Math.floor(open / width);
+      }
 
       // Read the full canvas pixel data
       const imageData = ctx.getImageData(0, 0, width, height);
@@ -236,7 +250,7 @@ window.Tools.Fill = (() => {
       const fillColor = colorToRGBA(state.color);
 
       // Execute flood fill, writing back only if it changed something
-      if (floodFill(data, width, height, px, py, fillColor)) {
+      if (floodFill(data, width, height, px, py, fillColor, wallMask)) {
         ctx.putImageData(imageData, 0, 0);
       }
     },

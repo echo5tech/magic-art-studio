@@ -49,21 +49,42 @@ window.CanvasManager = (function () {
   const MAX_PROJECT_PIXELS = 100 * 1e6;   // all layers together
   const PNG_PREFIX = 'data:image/png;base64,';
 
+  // ── Outline layer ──────────────────────────────────────────
+  // A coloring page's line art, kept apart from the paint layers so no tool can
+  // smudge or erase it: { name, canvas, ctx, visible, encoded, mask }. The mask
+  // has one byte per device px: 1 = line ("wall"), 0 = open paper.
+  let outlineLayer = null;
+  const WALL_MIN_ALPHA = 48;
+  const WALL_MAX_BRIGHTNESS = 200;        // darkest channel below this = a line
+  const WALL_NUDGE = 4;                   // device px a touch on a line may move to open paper
+
+  // Magic Lines: a stroke stays inside the outlined region it started in.
+  let magicLines = false;
+  let activeRegionMask = null;            // Uint8Array, 1 = inside; null = not clipping
+  let regionBaseline = null;              // that layer's pixels from before the stroke
+  let regionLayerId = null;
+  let reopenedInStroke = false;           // this stroke moves earlier ink; never clip it
+
   // ── Stickers ───────────────────────────────────────────────
   // Movable objects drawn above all layers: { id, emoji, x, y, size, opacity }
-  // in logical px, bottom → top. Neither the list nor its objects are ever
-  // mutated, so undo entries can simply keep references to old lists.
+  // in logical px, bottom → top. Optional, left out when unused: svgId (one of
+  // our own drawings, with the emoji as fallback) and rotation (radians).
+  // Neither the list nor its objects are ever mutated, so undo entries can
+  // simply keep references to old lists.
   const MAX_STICKERS = 200;
   const MIN_STICKER_SIZE = 4;
   const SHRINK_LIMIT = 24;                // "Smaller" stops while still easy to grab
   const MAX_STICKER_SIZE = 400;
   const MAX_EMOJI_LENGTH = 32;            // UTF-16 units; joined emoji are long
+  const MAX_SVG_ID_LENGTH = 40;
+  const DUPLICATE_OFFSET = 24;            // logical px, so a copy is never mistaken for the original
   let stickers = [];
   let heldSticker = null;                 // live preview under the finger, not yet part of the picture
   let selectedStickerId = null;
   let nextStickerId = 1;
   let stickersChangedCb = null;
   const stickerMetrics = new Map();       // emoji → ink box relative to size 1
+  const SVG_METRICS = { left: 0.5, right: 0.5, top: 0.5, bottom: 0.5 };   // drawings fill a square
 
   // ── History ────────────────────────────────────────────────
   // Entries are layer pixel patches ({ layerId, tiles, bytes }) or whole
@@ -87,6 +108,11 @@ window.CanvasManager = (function () {
   // ── Compositing ────────────────────────────────────────────
   let rafId = null;
   let strokeActive = false;
+
+  // The active tool's own guides (e.g. shape handles): display canvas only.
+  let toolOverlay = null;
+  let drawingOverlay = false;
+  let guidesFrame = null;
 
   // ── Symmetry ───────────────────────────────────────────────
   // A symmetric stroke is drawn to an offscreen buffer; the buffer is mirrored
@@ -135,6 +161,11 @@ window.CanvasManager = (function () {
     if (typeof ResizeObserver !== 'undefined') {
       new ResizeObserver(debouncedResize).observe(container);
     }
+    // Handles are sized in screen px and depend on the mode, so zooming (inline
+    // style, then the easing class) or switching modes must repaint them.
+    const repaint = new MutationObserver(repaintGuides);
+    repaint.observe(container, { attributes: true, attributeFilter: ['style', 'class'] });
+    repaint.observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
     return { canvas: displayCanvas, ctx: displayCtx };
   }
@@ -203,6 +234,7 @@ window.CanvasManager = (function () {
 
     // The canvas is untouched — rebuild every layer blank at the ideal size.
     releaseStrokeBuffer();
+    clearRegionClip();
     applyDisplaySize();
 
     layers.forEach((layer) => {
@@ -338,6 +370,7 @@ window.CanvasManager = (function () {
       if (changed) {
         dirtyAnywhere = true;   // this layer may hold unsaved ink from earlier
         markChanged();
+        if (toolOverlay) composite();   // its guides belong to the other layer
       }
       notifyLayersChanged();
     }
@@ -378,6 +411,7 @@ window.CanvasManager = (function () {
   /** Merge all visible layers down into the bottom layer. Not undoable. */
   function mergeAll() {
     if (layers.length <= 1) return;
+    clearRegionClip();   // its baseline would wipe what is merged in below
     const bottom = layers[0];
     const bctx = bottom.ctx;
 
@@ -414,6 +448,9 @@ window.CanvasManager = (function () {
     baselines.clear();
     resetHistory();
     releaseStrokeBuffer();
+    outlineLayer = null;
+    magicLines = false;
+    clearRegionClip();
     replaceStickers([]);
     contentDirty = false;
     revision += 1;
@@ -444,6 +481,147 @@ window.CanvasManager = (function () {
 
   function notifyLayersChanged() {
     if (layersChangedCb) layersChangedCb();
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  // On-canvas handles (stickers and shapes share them)
+  // ═══════════════════════════════════════════════════════════
+
+  const HANDLE_ZONE = { duplicate: 44, remove: 44, rotate: 44, resize: 48 };   // screen px
+  const HANDLE_REACH = 34;    // screen px: keeps every handle clear of the centre
+  const HANDLE_RADIUS = 14;   // screen px, painted size
+
+  /**
+   * Where the handles of a box centred on (cx, cy) go, in logical px.
+   * kinds: which of duplicate | remove | resize | rotate to include.
+   * A handle that would hang off the paper is pulled back onto it, unless that
+   * would cover the centre, which must always stay free for select and move.
+   */
+  function layoutHandles(cx, cy, width, height, rotation, kinds) {
+    const px = 1 / getViewScale();
+    const halfW = Math.max(width / 2 + 6 * px, HANDLE_REACH * px);
+    const halfH = Math.max(height / 2 + 6 * px, HANDLE_REACH * px);
+    const cos = Math.cos(rotation || 0), sin = Math.sin(rotation || 0);
+    const offsets = {
+      duplicate: [-halfW, -halfH], remove: [halfW, -halfH],
+      resize: [halfW, halfH], rotate: [0, -halfH - 26 * px]
+    };
+    const edge = HANDLE_RADIUS * px;
+    const positions = {};
+    for (const kind of kinds) {
+      const [dx, dy] = offsets[kind];
+      const exact = { x: cx + dx * cos - dy * sin, y: cy + dx * sin + dy * cos };
+      const pulled = {
+        x: clamp(exact.x, edge, canvasWidth - edge),
+        y: clamp(exact.y, edge, canvasHeight - edge)
+      };
+      const zone = (HANDLE_ZONE[kind] / 2 + 6) * px;
+      const coversCentre = Math.abs(pulled.x - cx) < zone && Math.abs(pulled.y - cy) < zone;
+      positions[kind] = coversCentre ? exact : pulled;
+    }
+    return positions;
+  }
+
+  /** The handle under a point, or null. Where zones overlap the nearest wins. */
+  function hitHandle(positions, x, y) {
+    const px = 1 / getViewScale();
+    let hit = null, nearest = Infinity;
+    for (const kind of Object.keys(positions || {})) {
+      const dx = x - positions[kind].x, dy = y - positions[kind].y;
+      const zone = HANDLE_ZONE[kind] / 2 * px;
+      const distance = Math.hypot(dx, dy);
+      if (Math.abs(dx) <= zone && Math.abs(dy) <= zone && distance < nearest) {
+        hit = kind;
+        nearest = distance;
+      }
+    }
+    return hit;
+  }
+
+  /** Paint handles as round badges. ctx must be in logical px. */
+  function drawHandles(ctx, positions, cx, cy) {
+    const px = 1 / getViewScale();
+    const line = (...points) => {
+      ctx.beginPath();
+      points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.stroke();
+    };
+    // Icons are strokes, not text, so they look the same with any font
+    const icons = {
+      duplicate() { line([-6, 0], [6, 0]); line([0, -6], [0, 6]); },
+      remove() { line([-5, -5], [5, 5]); line([5, -5], [-5, 5]); },
+      resize() {
+        line([-5, -5], [5, 5]);
+        line([-5, 0], [-5, -5], [0, -5]);
+        line([5, 0], [5, 5], [0, 5]);
+      },
+      rotate() {
+        ctx.beginPath();
+        ctx.arc(0, 0, 5.5, 0, Math.PI * 1.65);
+        ctx.stroke();
+        line([1.1, -9.2], [2.5, -4.9], [-1.8, -3.5]);   // arrowhead on the end of the arc
+      }
+    };
+    ctx.save();
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.setLineDash([]);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    if (positions.rotate) {
+      // The stem stops short of the centre so it never crosses the artwork
+      const { x, y } = positions.rotate;
+      const length = Math.hypot(x - cx, y - cy) || 1;
+      const stem = Math.min(length, 26 * px) / length;
+      ctx.strokeStyle = '#6A85BA';
+      ctx.lineWidth = 3 * px;
+      line([x, y], [x + (cx - x) * stem, y + (cy - y) * stem]);
+    }
+    for (const kind of Object.keys(positions)) {
+      ctx.save();
+      ctx.translate(positions[kind].x, positions[kind].y);
+      ctx.scale(px, px);   // icons are drawn in screen px
+      ctx.beginPath();
+      ctx.arc(0, 0, HANDLE_RADIUS, 0, Math.PI * 2);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fill();
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = kind === 'remove' ? '#C4505A' : '#6A85BA';
+      ctx.stroke();
+      icons[kind]();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  /** Let the active tool paint guides over the display (never in an export).
+      drawFn(ctx) runs after every composite, in logical px; null removes it. */
+  function setToolOverlay(drawFn) {
+    const next = typeof drawFn === 'function' ? drawFn : null;
+    if (next === toolOverlay) return;
+    toolOverlay = next;
+    if (!drawingOverlay) composite();   // an overlay may remove itself while drawing
+  }
+
+  function drawToolOverlay(ctx) {
+    if (!toolOverlay) return;
+    drawingOverlay = true;
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalAlpha = 1;
+    try { toolOverlay(ctx); } finally {
+      ctx.restore();
+      drawingOverlay = false;
+    }
+  }
+
+  /** Repaint handles, at most once a frame, if any are showing. */
+  function repaintGuides() {
+    if (guidesFrame !== null || strokeActive || (!toolOverlay && !getSelectedSticker())) return;
+    guidesFrame = requestAnimationFrame(() => {
+      guidesFrame = null;
+      composite();
+    });
   }
 
   // ═══════════════════════════════════════════════════════════
@@ -490,16 +668,26 @@ window.CanvasManager = (function () {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = '#000000';
     for (const s of list) {
+      ctx.save();
+      ctx.translate(s.x, s.y);
+      if (s.rotation) ctx.rotate(s.rotation);
       ctx.globalAlpha = s.opacity;
-      setStickerFont(ctx, s.size);
-      ctx.fillText(s.emoji, s.x, s.y);
+      // false means an unknown drawing, e.g. from a newer version of the app
+      const drawn = s.svgId && window.Stickers?.drawOriginal
+        && window.Stickers.drawOriginal(ctx, s.svgId, 0, 0, s.size) !== false;
+      if (!drawn) {
+        setStickerFont(ctx, s.size);
+        ctx.fillText(s.emoji, 0, 0);
+      }
+      ctx.restore();
     }
     ctx.restore();
   }
 
-  /** Painted bounds; reach is the least distance covered on every side. */
+  /** Painted bounds before rotation; reach is the least distance covered on
+      every side. */
   function stickerBox(s, reach) {
-    let m = stickerMetrics.get(s.emoji);
+    let m = s.svgId ? SVG_METRICS : stickerMetrics.get(s.emoji);
     if (!m) {
       displayCtx.save();
       setStickerFont(displayCtx, 100);
@@ -521,26 +709,45 @@ window.CanvasManager = (function () {
   function stickerAt(x, y, reach) {
     for (const slack of [0, reach || 0]) {
       for (let i = stickers.length - 1; i >= 0; i--) {
-        const b = stickerBox(stickers[i], slack);
-        if (x >= b.left && x <= b.right && y >= b.top && y <= b.bottom) return stickers[i];
+        const s = stickers[i];
+        const b = stickerBox(s, slack);
+        // Turn the point into the sticker's own unrotated frame
+        const cos = Math.cos(s.rotation || 0), sin = Math.sin(s.rotation || 0);
+        const px = s.x + (x - s.x) * cos + (y - s.y) * sin;
+        const py = s.y + (y - s.y) * cos - (x - s.x) * sin;
+        if (px >= b.left && px <= b.right && py >= b.top && py <= b.bottom) return s;
       }
     }
     return null;
   }
 
+  function isSvgId(id) {
+    return typeof id === 'string' && id.length > 0 && id.length <= MAX_SVG_ID_LENGTH;
+  }
+
+  /** The optional sticker fields, with unused ones left out entirely. */
+  function stickerExtras(svgId, rotation) {
+    return {
+      ...(isSvgId(svgId) ? { svgId } : {}),
+      ...(Number.isFinite(rotation) && rotation !== 0 ? { rotation } : {})
+    };
+  }
+
   /** A sticker that is not in the picture yet. Null when the paper is full. */
-  function newSticker(emoji, x, y, size, opacity) {
+  function newSticker(emoji, x, y, size, opacity, svgId) {
     if (stickers.length >= MAX_STICKERS) return null;
-    return { id: nextStickerId++, emoji, x, y, size, opacity };
+    return { id: nextStickerId++, emoji, x, y, size, opacity, ...stickerExtras(svgId) };
   }
 
   /** Preview a new or changed sticker. Its centre always stays on the paper. */
   function holdSticker(sticker) {
+    const { svgId, rotation, ...rest } = sticker;
     heldSticker = {
-      ...sticker,
+      ...rest,
       x: clamp(sticker.x, 0, canvasWidth),
       y: clamp(sticker.y, 0, canvasHeight),
-      size: clamp(sticker.size, MIN_STICKER_SIZE, MAX_STICKER_SIZE)
+      size: clamp(sticker.size, MIN_STICKER_SIZE, MAX_STICKER_SIZE),
+      ...stickerExtras(svgId, rotation)
     };
   }
 
@@ -553,7 +760,8 @@ window.CanvasManager = (function () {
     let changed = false;
     if (keep) {
       const old = stickers.find((s) => s.id === held.id);
-      changed = !old || old.x !== held.x || old.y !== held.y || old.size !== held.size;
+      changed = !old || old.x !== held.x || old.y !== held.y || old.size !== held.size ||
+        (old.rotation || 0) !== (held.rotation || 0) || old.svgId !== held.svgId;
       if (changed) {
         const before = stickers;
         stickers = withSticker(held);
@@ -610,7 +818,32 @@ window.CanvasManager = (function () {
     return true;
   }
 
-  /** Selection outline: display canvas only, never part of an export. */
+  /** Add a copy of the selected sticker, a little lower and to the right, and
+      select it: one undo step. Null when nothing was copied. */
+  function duplicateSelectedSticker() {
+    const s = getSelectedSticker();
+    if (!s || heldSticker || stickers.length >= MAX_STICKERS) return null;
+    holdSticker({ ...s, id: nextStickerId++, x: s.x + DUPLICATE_OFFSET, y: s.y + DUPLICATE_OFFSET });
+    releaseSticker(true);
+    return getSelectedSticker();
+  }
+
+  function handlesFor(s) {
+    if (!s) return null;
+    const b = stickerBox(s, 0);
+    const kinds = ['duplicate', 'remove', 'resize'];
+    // Turning is a Studio extra: fewer handles are easier for small children
+    if (document.body.classList.contains('mode-studio')) kinds.push('rotate');
+    return layoutHandles(s.x, s.y, b.right - b.left, b.bottom - b.top, s.rotation, kinds);
+  }
+
+  /** Handle centres of the held or selected sticker in logical px, or null. */
+  function getStickerHandlePositions() { return handlesFor(heldSticker || getSelectedSticker()); }
+
+  /** Which handle of the selected sticker is at a point, or null. */
+  function stickerHandleAt(x, y) { return hitHandle(handlesFor(getSelectedSticker()), x, y); }
+
+  /** Selection outline and handles: display canvas only, never part of an export. */
   function drawStickerSelection(ctx) {
     const s = heldSticker || getSelectedSticker();
     if (!s) return;
@@ -620,10 +853,16 @@ window.CanvasManager = (function () {
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalAlpha = 1;
+    ctx.save();
+    ctx.translate(s.x, s.y);
+    ctx.rotate(s.rotation || 0);
     ctx.lineWidth = 3 * px;
     ctx.strokeStyle = '#6A85BA';
     ctx.setLineDash([8 * px, 6 * px]);
-    ctx.strokeRect(b.left - pad, b.top - pad, b.right - b.left + pad * 2, b.bottom - b.top + pad * 2);
+    ctx.strokeRect(b.left - s.x - pad, b.top - s.y - pad,
+      b.right - b.left + pad * 2, b.bottom - b.top + pad * 2);
+    ctx.restore();
+    drawHandles(ctx, getStickerHandlePositions(), s.x, s.y);
     ctx.restore();
   }
 
@@ -635,10 +874,15 @@ window.CanvasManager = (function () {
     return stored.map((s) => {
       if (!s || typeof s.emoji !== 'string' || !s.emoji.trim() || s.emoji.length > MAX_EMOJI_LENGTH ||
           !within(s.x, 0, width) || !within(s.y, 0, height) ||
-          !within(s.size, MIN_STICKER_SIZE, MAX_STICKER_SIZE) || !within(s.opacity, 0, 1)) {
+          !within(s.size, MIN_STICKER_SIZE, MAX_STICKER_SIZE) || !within(s.opacity, 0, 1) ||
+          (s.svgId !== undefined && !isSvgId(s.svgId)) ||
+          (s.rotation !== undefined && !Number.isFinite(s.rotation))) {
         throw new Error('Project sticker is invalid');
       }
-      return { id: nextStickerId++, emoji: s.emoji, x: s.x, y: s.y, size: s.size, opacity: s.opacity };
+      return {
+        id: nextStickerId++, emoji: s.emoji, x: s.x, y: s.y, size: s.size, opacity: s.opacity,
+        ...stickerExtras(s.svgId, s.rotation)
+      };
     });
   }
 
@@ -673,7 +917,7 @@ window.CanvasManager = (function () {
       two states of the picture. Throws rather than return a partial project. */
   function snapshotProject() {
     const { width: pixelWidth, height: pixelHeight } = layers[0].canvas;
-    assertProjectSize(pixelWidth, pixelHeight, layers.length);
+    assertProjectSize(pixelWidth, pixelHeight, layers.length + (outlineLayer ? 1 : 0));
     return {
       version: PROJECT_VERSION,
       width: canvasWidth,
@@ -689,9 +933,19 @@ window.CanvasManager = (function () {
         background: layer.isBackground,
         image: encodeLayer(layer)
       })),
+      // Optional field: left out without an outline, like older projects
+      ...(outlineLayer ? {
+        outline: {
+          name: outlineLayer.name,
+          visible: outlineLayer.visible,
+          magicLines: !!magicLines,
+          image: encodeLayer(outlineLayer)
+        }
+      } : {}),
       // Optional field: left out when empty, like projects from before stickers
       ...(stickers.length ? {
-        stickers: stickers.map(({ emoji, x, y, size, opacity }) => ({ emoji, x, y, size, opacity }))
+        stickers: stickers.map(({ emoji, x, y, size, opacity, svgId, rotation }) => (
+          { emoji, x, y, size, opacity, ...stickerExtras(svgId, rotation) }))
       } : {})
     };
   }
@@ -731,13 +985,28 @@ window.CanvasManager = (function () {
     if (!atob(image.slice(-16)).includes('IEND')) throw new Error('Layer picture is incomplete');
   }
 
+  /** Decode a checked layer PNG onto its own canvas (device px, no scale set). */
+  async function decodeLayerCtx(image, width, height) {
+    const img = await decodeImage(image);
+    if (img.naturalWidth !== width || img.naturalHeight !== height) {
+      throw new Error('Layer picture has the wrong size');
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) throw new Error('Not enough memory for this project');
+    ctx.drawImage(img, 0, 0);
+    return ctx;
+  }
+
   /**
    * Validate and decode a stored project WITHOUT touching the live picture.
    * Rejects if anything is off; pass the result to commitProject().
    */
   async function prepareProject(project) {
     if (!project || project.version !== PROJECT_VERSION) throw new Error('Unsupported project version');
-    const { width, height, dpr: scale, pixelWidth, pixelHeight, activeLayer, layers: stored } = project;
+    const { width, height, dpr: scale, pixelWidth, pixelHeight, activeLayer, layers: stored, outline } = project;
     const validSide = (n) => Number.isInteger(n) && n > 0 && n <= MAX_SIDE;
     if (!validSide(width) || !validSide(height) || !Number.isFinite(scale) || scale <= 0 ||
         pixelWidth !== Math.floor(width * scale) || pixelHeight !== Math.floor(height * scale)) {
@@ -747,7 +1016,7 @@ window.CanvasManager = (function () {
         !Number.isInteger(activeLayer) || activeLayer < 0 || activeLayer >= stored.length) {
       throw new Error('Project layers are invalid');
     }
-    assertProjectSize(pixelWidth, pixelHeight, stored.length);
+    assertProjectSize(pixelWidth, pixelHeight, stored.length + (outline === undefined ? 0 : 1));
     for (const layer of stored) {
       if (!layer || typeof layer.name !== 'string' || typeof layer.visible !== 'boolean' ||
           !Number.isFinite(layer.opacity) || layer.opacity < 0 || layer.opacity > 1) {
@@ -755,36 +1024,48 @@ window.CanvasManager = (function () {
       }
       assertLayerPNG(layer.image, pixelWidth, pixelHeight);
     }
+    if (outline !== undefined) {
+      if (!outline || typeof outline.name !== 'string' || typeof outline.visible !== 'boolean' ||
+          (outline.magicLines !== undefined && typeof outline.magicLines !== 'boolean')) {
+        throw new Error('Project outline settings are invalid');
+      }
+      assertLayerPNG(outline.image, pixelWidth, pixelHeight);
+    }
     const preparedStickers = readStickers(project.stickers, width, height);
 
     const prepared = [];
     for (const layer of stored) {   // one at a time keeps peak memory down
-      const img = await decodeImage(layer.image);
-      if (img.naturalWidth !== pixelWidth || img.naturalHeight !== pixelHeight) {
-        throw new Error('Layer picture has the wrong size');
-      }
-      const canvas = document.createElement('canvas');
-      canvas.width = pixelWidth;
-      canvas.height = pixelHeight;
-      const ctx = canvas.getContext('2d', { willReadFrequently: true });
-      if (!ctx) throw new Error('Not enough memory for this project');
-      ctx.drawImage(img, 0, 0);
+      const ctx = await decodeLayerCtx(layer.image, pixelWidth, pixelHeight);
       const baseline = ctx.getImageData(0, 0, pixelWidth, pixelHeight);
       setupLayerCtx(ctx, scale);
       prepared.push({
         baseline,
         layer: {
-          name: layer.name, canvas, ctx, visible: layer.visible, opacity: layer.opacity,
+          name: layer.name, canvas: ctx.canvas, ctx, visible: layer.visible, opacity: layer.opacity,
           isBackground: layer.background === true, encoded: layer.image
         }
       });
     }
-    return { width, height, dpr: scale, activeLayer, layers: prepared, stickers: preparedStickers };
+    let preparedOutline = null;
+    if (outline) {
+      const ctx = await decodeLayerCtx(outline.image, pixelWidth, pixelHeight);
+      preparedOutline = {
+        name: outline.name, canvas: ctx.canvas, ctx, visible: outline.visible,
+        encoded: outline.image, mask: wallMaskOf(ctx)
+      };
+    }
+    return {
+      width, height, dpr: scale, activeLayer, layers: prepared, stickers: preparedStickers,
+      outline: preparedOutline, magicLines: !!outline && outline.magicLines === true
+    };
   }
 
   /** Swap in a prepared project at its own geometry (the view is re-fitted). */
   function commitProject(prepared) {
     releaseStrokeBuffer();
+    clearRegionClip();
+    outlineLayer = prepared.outline || null;
+    magicLines = !!prepared.magicLines;
     canvasWidth = prepared.width;
     canvasHeight = prepared.height;
     dpr = prepared.dpr;
@@ -810,6 +1091,7 @@ window.CanvasManager = (function () {
 
   function composite() {
     if (!displayCtx) return;
+    if (strokeActive && activeRegionMask) applyActiveRegionClip();
     displayCtx.save();
     displayCtx.setTransform(1, 0, 0, 1, 0, 0);
     displayCtx.fillStyle = '#FFFFFF';
@@ -824,8 +1106,10 @@ window.CanvasManager = (function () {
         drawSymmetricImages(displayCtx, (canvasWidth * dpr) / 2, (canvasHeight * dpr) / 2);
       }
     }
+    drawOutline(displayCtx);
     drawStickers(displayCtx, heldSticker ? withSticker(heldSticker) : stickers);
     drawStickerSelection(displayCtx);
+    drawToolOverlay(displayCtx);
     displayCtx.restore();
   }
 
@@ -843,7 +1127,11 @@ window.CanvasManager = (function () {
 
   /** Stop live compositing (stroke finished or aborted). */
   function endStroke() {
+    // Ink since the last frame must be clipped before saveState() records it
+    if (activeRegionMask) applyActiveRegionClip();
+    clearRegionClip();
     if (symStrokeActive) bakeSymmetricStroke();   // commit the mirrored stroke
+    reopenedInStroke = false;
     strokeActive = false;
     if (rafId !== null) {
       cancelAnimationFrame(rafId);
@@ -1129,6 +1417,26 @@ window.CanvasManager = (function () {
     return false;
   }
 
+  /**
+   * Take back the latest undo step so it can be drawn again differently: the
+   * layer and its baseline return to how they were before it, and the next
+   * saveState() records the replacement. Unlike undo() nothing is left to redo.
+   * Only works when that step is pixels on the given layer.
+   */
+  function reopenTopHistoryStep(layerId) {
+    const top = undoStack[undoStack.length - 1];
+    if (!top || top.stickers || top.layerId !== layerId || !getLayer(layerId)) return false;
+    // A handle can lie in another region than the ink it moves, so clipping to
+    // where this touch began would cut that ink away
+    clearRegionClip();
+    reopenedInStroke = strokeActive;
+    undoStack.pop();
+    historyBytes -= top.bytes;
+    applyHistoryEntry(top, false);
+    composite();
+    return true;
+  }
+
   function canUndo() {
     return undoStack.length > 0;
   }
@@ -1158,6 +1466,7 @@ window.CanvasManager = (function () {
   /** Discard in-progress drawing on the active layer (pinch/cancel rescue). */
   function abortStroke() {
     if (symStrokeActive) clearStrokeBuffer();   // discard the in-progress mirror
+    clearRegionClip();
     resetDirty();
     const layer = getActiveLayer();
     if (!layer) return;
@@ -1179,6 +1488,7 @@ window.CanvasManager = (function () {
     symmetry.mode = mode || 'off';
     if (segments) symmetry.segments = segments;
     if (symmetry.mode === 'off' && !symStrokeActive) releaseStrokeBuffer();
+    if (toolOverlay) composite();   // guides may not apply to mirrored drawing
   }
   function getSymmetry() { return { mode: symmetry.mode, segments: symmetry.segments }; }
   function symmetryEnabled() { return symmetry.mode !== 'off'; }
@@ -1269,6 +1579,227 @@ window.CanvasManager = (function () {
   }
 
   // ═══════════════════════════════════════════════════════════
+  // Outline layer
+  // ═══════════════════════════════════════════════════════════
+
+  /**
+   * Put line art on top of all layers, replacing any outline already there.
+   * source: a canvas or a loaded <img>. opts.fit: 'contain' (default) uses the
+   * centred square that coloring pages are drawn in, 'stretch' fills the paper,
+   * 'raw' copies device px 1:1. Returns false if the source can't be drawn.
+   */
+  function setOutlineLayer(source, opts = {}) {
+    const isImage = !!source && 'naturalWidth' in source;
+    const sourceWidth = source ? (isImage ? source.naturalWidth : source.width) : 0;
+    const sourceHeight = source ? (isImage ? source.naturalHeight : source.height) : 0;
+    if (!(sourceWidth > 0 && sourceHeight > 0)) return false;
+
+    const canvas = makeLayerCanvas();
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.imageSmoothingQuality = 'high';   // thin lines must not break up when scaled
+    if (opts.fit === 'raw') {
+      ctx.drawImage(source, 0, 0);
+    } else if (opts.fit === 'stretch') {
+      ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+    } else {
+      const scale = Math.min(canvasWidth, canvasHeight) / Math.max(sourceWidth, sourceHeight);
+      const w = sourceWidth * scale, h = sourceHeight * scale;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.drawImage(source, (canvasWidth - w) / 2, (canvasHeight - h) / 2, w, h);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+    }
+
+    clearRegionClip();
+    outlineLayer = {
+      name: opts.name || 'Outline', canvas, ctx, visible: true, encoded: null, mask: wallMaskOf(ctx)
+    };
+    markChanged();
+    notifyLayersChanged();
+    composite();
+    return true;
+  }
+
+  function getOutlineLayer() {
+    return outlineLayer && {
+      name: outlineLayer.name, canvas: outlineLayer.canvas, visible: outlineLayer.visible, magicLines
+    };
+  }
+
+  function setOutlineVisible(visible) {
+    if (!outlineLayer) return;
+    const changed = outlineLayer.visible !== !!visible;
+    outlineLayer.visible = !!visible;
+    if (changed) markChanged();
+    composite();
+    notifyLayersChanged();
+  }
+
+  function removeOutlineLayer() {
+    if (!outlineLayer) return;
+    outlineLayer = null;
+    clearRegionClip();
+    markChanged();
+    composite();
+    notifyLayersChanged();
+  }
+
+  function setMagicLines(enabled) {
+    const changed = magicLines !== !!enabled;
+    magicLines = !!enabled;
+    if (changed && outlineLayer) markChanged();   // only stored along with an outline
+  }
+
+  function getMagicLines() { return magicLines; }
+
+  /** Multiplied, so the white of an opaque page lets the paint show through. */
+  function drawOutline(ctx) {
+    if (!outlineLayer || !outlineLayer.visible) return;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.drawImage(outlineLayer.canvas, 0, 0);
+    ctx.restore();
+  }
+
+  /** Where the lines are: 1 = wall, 0 = open. Walls grow by 1 px on each side so
+      paint can't slip through a faint spot in an anti-aliased line. */
+  function wallMaskOf(ctx) {
+    const { width, height } = ctx.canvas;
+    const data = ctx.getImageData(0, 0, width, height).data;
+    const mask = new Uint8Array(width * height);
+    let i = 0;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++, i++) {
+        const p = i * 4;
+        if (data[p + 3] < WALL_MIN_ALPHA ||
+            Math.min(data[p], data[p + 1], data[p + 2]) >= WALL_MAX_BRIGHTNESS) continue;
+        mask[i] = 1;
+        if (x > 0) mask[i - 1] = 1;
+        if (x < width - 1) mask[i + 1] = 1;
+        if (y > 0) mask[i - width] = 1;
+        if (y < height - 1) mask[i + width] = 1;
+      }
+    }
+    return mask;
+  }
+
+  /** The visible outline's walls, one byte per device px, or null. Read only. */
+  function getOutlineMask() {
+    return outlineLayer && outlineLayer.visible ? outlineLayer.mask : null;
+  }
+
+  /** Index of the open pixel nearest to (x, y), or -1 if a touch there is too deep
+      in a line. Shared with Fill, so both always pick the same side of a line. */
+  function nearestOpenPixel(mask, width, height, x, y) {
+    let best = -1, bestDistance = WALL_NUDGE * WALL_NUDGE + 1;
+    for (let dy = -WALL_NUDGE; dy <= WALL_NUDGE; dy++) {
+      for (let dx = -WALL_NUDGE; dx <= WALL_NUDGE; dx++) {
+        const nx = x + dx, ny = y + dy, distance = dx * dx + dy * dy;
+        if (distance >= bestDistance || nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+        if (mask[ny * width + nx]) continue;
+        best = ny * width + nx;
+        bestDistance = distance;
+      }
+    }
+    return best;
+  }
+
+  // ── Magic Lines ────────────────────────────────────────────
+
+  function clearRegionClip() {
+    activeRegionMask = null;
+    regionBaseline = null;
+    regionLayerId = null;
+  }
+
+  /**
+   * Keep the stroke starting at this point (logical px) inside its outlined
+   * region until endStroke() or abortStroke(). Returns whether it is clipped.
+   */
+  function beginRegionClip(logicalX, logicalY) {
+    clearRegionClip();
+    if (!outlineLayer || !outlineLayer.visible || !magicLines || symStrokeActive || reopenedInStroke) return false;
+    const layer = getActiveLayer();
+    if (!layer) return false;
+    const { width, height } = layer.canvas;
+    const walls = outlineLayer.mask;
+    if (walls.length !== width * height) return false;
+
+    const start = nearestOpenPixel(walls, width, height,
+      clamp(Math.floor(logicalX * dpr), 0, width - 1), clamp(Math.floor(logicalY * dpr), 0, height - 1));
+    if (start === -1) return false;
+    activeRegionMask = regionAround(walls, width, height, start);
+    regionBaseline = baselineFor(layer) || layerSnapshot(layer);
+    regionLayerId = layer.id;
+    return true;
+  }
+
+  /** Scanline flood fill over open pixels, 4-connected: 1 = same region as start. */
+  function regionAround(walls, width, height, start) {
+    const region = new Uint8Array(width * height);
+    const stack = [start];
+    while (stack.length) {
+      const seed = stack.pop();
+      if (region[seed]) continue;
+      const rowStart = seed - seed % width, rowEnd = rowStart + width - 1;
+      let left = seed, right = seed;
+      while (left > rowStart && !walls[left - 1]) left--;
+      while (right < rowEnd && !walls[right + 1]) right++;
+      region.fill(1, left, right + 1);
+      // One seed per open run in the rows above and below
+      for (const step of [-width, width]) {
+        const from = left + step, to = right + step;
+        if (from < 0 || to >= region.length) continue;
+        let inRun = false;
+        for (let i = from; i <= to; i++) {
+          const open = !walls[i] && !region[i];
+          if (open && !inRun) stack.push(i);
+          inRun = open;
+        }
+      }
+    }
+    return region;
+  }
+
+  /** Put everything the stroke painted outside its region back as it was. Runs
+      every frame of a stroke, so it only writes when there is something to undo. */
+  function applyActiveRegionClip() {
+    const layer = getLayer(regionLayerId);
+    if (!layer) return;
+    const { width, height } = layer.canvas;
+    if (regionBaseline.width !== width || regionBaseline.height !== height ||
+        activeRegionMask.length !== width * height) return;
+
+    // Dirty hints describe the active layer only
+    const { left, top, right, bottom } = regionLayerId === activeLayerId
+      ? dirtyRegion(width, height) : { left: 0, top: 0, right: width, bottom: height };
+    const stride = right - left;
+    const image = layer.ctx.getImageData(left, top, stride, bottom - top);
+    const now = new Uint32Array(image.data.buffer);
+    const old = new Uint32Array(regionBaseline.data.buffer);
+    let minX = stride, maxX = -1, minY = -1, maxY = -1;
+    for (let y = top; y < bottom; y++) {
+      let i = y * width + left;
+      let j = (y - top) * stride;
+      for (let x = 0; x < stride; x++, i++, j++) {
+        if (now[j] === old[i] || activeRegionMask[i]) continue;
+        now[j] = old[i];
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (minY === -1) minY = y - top;
+        maxY = y - top;
+      }
+    }
+    if (maxY === -1) return;
+
+    layer.ctx.save();
+    layer.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    layer.ctx.putImageData(image, left, top, minX, minY, maxX - minX + 1, maxY - minY + 1);
+    layer.ctx.restore();
+  }
+
+  // ═══════════════════════════════════════════════════════════
   // Canvas-wide operations
   // ═══════════════════════════════════════════════════════════
 
@@ -1290,6 +1821,7 @@ window.CanvasManager = (function () {
       fctx.drawImage(layer.canvas, 0, 0);
     }
     fctx.globalAlpha = 1;
+    drawOutline(fctx);
     drawStickers(fctx, stickers);
     return flat;
   }
@@ -1417,6 +1949,19 @@ window.CanvasManager = (function () {
     canResizeSticker,
     resizeSelectedSticker,
     removeSelectedSticker,
+    duplicateSelectedSticker,
+    getStickerHandlePositions,
+    stickerHandleAt,
+    // outline layer
+    setOutlineLayer,
+    getOutlineLayer,
+    setOutlineVisible,
+    removeOutlineLayer,
+    setMagicLines,
+    getMagicLines,
+    getOutlineMask,
+    nearestOpenPixel,
+    beginRegionClip,
     // editable projects
     onContentChanged,
     getRevision,
@@ -1430,6 +1975,11 @@ window.CanvasManager = (function () {
     abortStroke,
     isStrokeActive,
     composite,
+    // on-canvas handles and tool guides
+    layoutHandles,
+    hitHandle,
+    drawHandles,
+    setToolOverlay,
     // symmetry
     setSymmetry,
     getSymmetry,
@@ -1440,6 +1990,7 @@ window.CanvasManager = (function () {
     saveState,
     undo,
     redo,
+    reopenTopHistoryStep,
     canUndo,
     canRedo,
     getHistoryStats,
