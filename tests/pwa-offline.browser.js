@@ -1,0 +1,139 @@
+/* Run in a disposable localhost session after opening /?mode=kids.
+   npx agent-browser eval --stdin < tests/pwa-offline.browser.js */
+(async () => {
+  if (!['localhost', '127.0.0.1'].includes(location.hostname)) throw new Error('Run only in a disposable localhost browser session.');
+  const results = [];
+  const assert = (condition, message) => {
+    if (!condition) throw new Error(message);
+    results.push(message);
+  };
+  const withTimeout = async (promise, label) => {
+    let timer;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Timed out waiting for ' + label)), 10000);
+    });
+    try { return await Promise.race([promise, timeout]); }
+    finally { clearTimeout(timer); }
+  };
+
+  const registration = await withTimeout(navigator.serviceWorker.ready, 'service worker');
+  assert(registration.active, 'Service worker is ready');
+  const channel = new MessageChannel();
+  const reply = new Promise(resolve => { channel.port1.onmessage = event => resolve(event.data); });
+  const cacheName = 'magic-art-studio-v25';
+  try {
+    registration.active.postMessage({ type: 'GET_VERSION' }, [channel.port2]);
+    const info = await withTimeout(reply, 'GET_VERSION');
+    assert(info.version === 'v25' && info.cache === cacheName, 'Worker reports v25 and its precache');
+  } finally { channel.port1.close(); }
+
+  // Check before fetching the icons so runtime caching cannot hide a missing precache entry.
+  const expectedIcons = [
+    ['icons/icon-192.png', 192, 'any'],
+    ['icons/icon-512.png', 512, 'any'],
+    ['icons/apple-touch-icon.png', 180, 'any'],
+    ['icons/icon-maskable-192.png', 192, 'maskable'],
+    ['icons/icon-maskable-512.png', 512, 'maskable'],
+  ];
+  assert(await caches.has(cacheName), 'v25 precache exists');
+  const cache = await caches.open(cacheName);
+  const cached = new Set((await cache.keys()).map(request => request.url));
+  const shell = new Set(['./', './privacy.html', './manifest.json', './js/pwa.js', ...expectedIcons.map(([src]) => src)]);
+  for (const el of document.querySelectorAll('script[src], link[rel="stylesheet"]')) {
+    const url = new URL(el.src || el.href);
+    if (url.origin === location.origin) shell.add(url.pathname);
+  }
+  for (const path of shell) {
+    assert(cached.has(new URL(path, location.href).href), 'Precached ' + path);
+  }
+
+  const response = await fetch('./manifest.json');
+  assert(response.status === 200, 'Manifest returns 200');
+  const manifest = await response.json();
+  assert(manifest.theme_color === '#F8F7F3' && manifest.background_color === '#F8F7F3', 'Manifest matches warm paper');
+  for (const [name, mode] of [['Little Artist', 'kids'], ['Studio Artist', 'studio']]) {
+    const shortcut = manifest.shortcuts?.find(item => item.name === name);
+    const icon = shortcut?.icons?.[0];
+    assert(shortcut?.url === './?mode=' + mode && icon?.src === 'icons/icon-192.png' &&
+      icon.sizes === '192x192' && icon.type === 'image/png', name + ' shortcut opens the right mode with its icon');
+  }
+  for (const [src, size, purpose] of expectedIcons) {
+    assert(manifest.icons.some(icon => icon.src === src && icon.purpose === purpose &&
+      icon.sizes === size + 'x' + size && icon.type === 'image/png'), src + ' is declared for ' + purpose);
+  }
+  const anyUrls = new Set(manifest.icons.filter(icon => icon.purpose === 'any')
+    .map(icon => new URL(icon.src, response.url).href));
+  assert(manifest.icons.filter(icon => icon.purpose === 'maskable')
+    .every(icon => !anyUrls.has(new URL(icon.src, response.url).href)), 'Maskable icons have dedicated URLs');
+  const decoded = new Set();
+  for (const icon of [...manifest.icons, ...manifest.shortcuts.flatMap(item => item.icons)]) {
+    const url = new URL(icon.src, response.url);
+    assert(url.origin === location.origin, icon.src + ' is local');
+    // Shortcuts reuse a regular icon already checked at the same size.
+    const key = url.href + ' ' + icon.sizes;
+    if (decoded.has(key)) continue;
+    decoded.add(key);
+    const imageResponse = await fetch(url);
+    assert(imageResponse.status === 200, icon.src + ' returns 200');
+    const image = new Image();
+    image.src = URL.createObjectURL(await imageResponse.blob());
+    try { await image.decode(); }
+    finally { URL.revokeObjectURL(image.src); }
+    const dimensions = image.naturalWidth + 'x' + image.naturalHeight;
+    assert(dimensions === icon.sizes, icon.src + ' expected ' + icon.sizes + ', decoded ' + dimensions);
+    if (icon.purpose !== 'maskable') continue;
+    const canvas = document.createElement('canvas');
+    const width = canvas.width = image.naturalWidth;
+    const height = canvas.height = image.naturalHeight;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(image, 0, 0);
+    const pixels = ctx.getImageData(0, 0, width, height).data;
+    assert(pixels.every((value, i) => i % 4 !== 3 || value === 255), icon.src + ' is fully opaque');
+    const corners = [0, width - 1, width * (height - 1), width * height - 1];
+    assert(corners.every(p => pixels[4 * p] === 248 && pixels[4 * p + 1] === 247 && pixels[4 * p + 2] === 243),
+      icon.src + ' has four warm paper corners');
+  }
+
+  const pwa = window.PWA;
+  assert(['init', 'getStatus', 'canInstall', 'promptInstall', 'checkForUpdate', 'shouldReloadOnUpdate']
+    .every(key => typeof pwa?.[key] === 'function'), 'PWA API is available');
+  pwa.init();
+  const status = pwa.getStatus();
+  assert(status.offlineReady && status.online === navigator.onLine && typeof status.standalone === 'boolean',
+    'PWA reports offline readiness, connectivity and display mode');
+  const modal = document.querySelector('#grownupsModal');
+  const wasOpen = modal.classList.contains('visible');
+  if (!wasOpen) document.querySelector('#btn-grownups').click();
+  try {
+    const section = modal.querySelector('.modal__body.grownups section.grownups-section#grownupsPwaSection');
+    assert(section && document.querySelectorAll('#grownupsPwaSection').length === 1, 'One PWA section appears in Grown-ups');
+    const badge = section.querySelector('[role="status"][aria-live="polite"]');
+    const title = section.querySelector('h3');
+    assert(title?.textContent.includes('App & Offline Status') && section.getAttribute('aria-labelledby') === title.id &&
+      badge?.textContent.includes('Ready offline'),
+      'Offline status has a heading and a polite live region');
+    assert(badge.offsetHeight > 0 && getComputedStyle(badge).visibility === 'visible' &&
+      section.scrollWidth <= section.clientWidth, 'Status renders without horizontal overflow');
+    const button = section.querySelector('button');
+    const visible = !!button?.offsetHeight;
+    assert(visible === pwa.canInstall(), 'Install action matches browser support');
+    if (visible) {
+      assert(button.type === 'button' && button.textContent.includes('Install app') && button.offsetHeight >= 44,
+        'Install button is labelled and at least 44px high');
+    }
+  } finally { if (!wasOpen) document.querySelector('#grownupsClose').click(); }
+
+  const cm = window.CanvasManager;
+  const { isDirty, canUndo } = cm;
+  try {
+    cm.isDirty = () => true;
+    cm.canUndo = () => false;
+    assert(pwa.shouldReloadOnUpdate() === false, 'Dirty artwork is protected even without undo history');
+    cm.isDirty = () => false;
+    cm.canUndo = () => true;
+    assert(pwa.shouldReloadOnUpdate() === false, 'Undo history prevents an update reload');
+    cm.canUndo = () => false;
+    assert(pwa.shouldReloadOnUpdate() === true, 'A clean canvas permits an update reload');
+  } finally { Object.assign(cm, { isDirty, canUndo }); }
+  return { passed: results.length, checks: results };
+})();

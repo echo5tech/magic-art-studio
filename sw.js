@@ -11,9 +11,16 @@
  *  - Google Fonts: cache-first runtime cache (font files are immutable).
  */
 
-const VERSION = 'v24';
+const VERSION = 'v25';
 const PRECACHE = `magic-art-studio-${VERSION}`;
 const FONT_CACHE = 'magic-art-fonts-v1';
+const MAX_FONT_ENTRIES = 30;
+const FIREBASE_API_HOSTS = new Set([
+  'firestore.googleapis.com',
+  'firebasestorage.googleapis.com',
+  'identitytoolkit.googleapis.com',
+  'securetoken.googleapis.com',
+]);
 
 // App shell — everything needed to boot offline (precached without query
 // strings; fetch matching uses ignoreSearch).
@@ -25,7 +32,11 @@ const ASSETS = [
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',
+  './icons/apple-touch-icon.png',
+  './icons/icon-maskable-192.png',
+  './icons/icon-maskable-512.png',
   './js/app.js',
+  './js/pwa.js',
   './js/audio.js',
   './js/canvas-manager.js',
   './js/gallery.js',
@@ -59,19 +70,27 @@ self.addEventListener('install', (event) => {
       // cache:'reload' bypasses the HTTP cache — without it a VERSION bump
       // can "precache" the very same stale bytes the HTTP cache holds
       cache.addAll(ASSETS.map((url) => new Request(url, { cache: 'reload' })))
-    )
+    ).then(() => self.skipWaiting())
   );
-  self.skipWaiting();
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data?.type === 'SKIP_WAITING') {
+    event.waitUntil(self.skipWaiting());
+  } else if (event.data?.type === 'GET_VERSION') {
+    const target = event.ports[0] || event.source;
+    target?.postMessage({ version: VERSION, cache: PRECACHE });
+  }
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(
-        keys
-          .filter((key) => key !== PRECACHE && key !== FONT_CACHE)
-          .map((key) => caches.delete(key))
-      )
+      Promise.all(keys.map((key) => {
+        // Older versions shared this cache without an entry limit.
+        if (key === FONT_CACHE) return caches.open(key).then(trimFontCache);
+        if (key !== PRECACHE) return caches.delete(key);
+      }))
     ).then(() => self.clients.claim())
   );
 });
@@ -81,16 +100,18 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+  if (FIREBASE_API_HOSTS.has(url.hostname)) return;
 
   // Google Fonts: cache-first (CSS + font files rarely change). Re-request
   // the stylesheet in CORS mode so its status is visible — otherwise an
   // opaque error response could get pinned in the cache forever.
   if (url.hostname === 'fonts.googleapis.com') {
-    event.respondWith(cacheFirst(new Request(request.url, { mode: 'cors' }), FONT_CACHE));
+    event.respondWith(fontCacheFirst(event, new Request(request.url, { mode: 'cors' })));
     return;
   }
   if (url.hostname === 'fonts.gstatic.com') {
-    event.respondWith(cacheFirst(request, FONT_CACHE));
+    event.respondWith(fontCacheFirst(event, request));
     return;
   }
 
@@ -106,8 +127,14 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(staleWhileRevalidate(event));
 });
 
-async function cacheFirst(request, cacheName) {
-  const cache = await caches.open(cacheName);
+async function trimFontCache(cache) {
+  const keys = await cache.keys();
+  // Cache.keys() returns requests in insertion order.
+  await Promise.all(keys.slice(0, -MAX_FONT_ENTRIES).map((key) => cache.delete(key)));
+}
+
+async function fontCacheFirst(event, request) {
+  const cache = await caches.open(FONT_CACHE);
   const cached = await cache.match(request);
   if (cached) return cached;
 
@@ -115,7 +142,7 @@ async function cacheFirst(request, cacheName) {
   // Cache only successful, readable responses — never an opaque/error
   // response, which would be pinned forever under cache-first
   if (response && response.ok) {
-    cache.put(request, response.clone());
+    event.waitUntil(cache.put(request, response.clone()).then(() => trimFontCache(cache)));
   }
   return response;
 }
