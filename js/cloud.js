@@ -549,8 +549,21 @@ window.Cloud = (function () {
           throw new Error('No active user to link');
         }
         const provider = new mods.auth.GoogleAuthProvider();
-        const cred = await mods.auth.linkWithPopup(auth.currentUser, provider);
-        return formatUser(cred && cred.user);
+        try {
+          const cred = await mods.auth.linkWithPopup(auth.currentUser, provider);
+          return formatUser(cred && cred.user);
+        } catch (err) {
+          if (err && err.code === 'auth/credential-already-in-use') {
+            const existingCred = mods.auth.GoogleAuthProvider.credentialFromError
+              ? mods.auth.GoogleAuthProvider.credentialFromError(err)
+              : null;
+            const signedIn = (existingCred && mods.auth.signInWithCredential)
+              ? await mods.auth.signInWithCredential(auth, existingCred)
+              : await mods.auth.signInWithPopup(auth, provider);
+            return formatUser(signedIn && signedIn.user);
+          }
+          throw err;
+        }
       },
 
       async uploadArtwork(payload) {
@@ -843,6 +856,8 @@ window.Cloud = (function () {
             currentState = 'offline';
             renderUI();
           } else {
+            // Allocate cloudId synchronously so a racing delete can find it.
+            getOrCreateCloudId(savedId);
             const bg = (async () => {
               let record = null;
               if (typeof window.Gallery.getById === 'function') {
@@ -851,6 +866,7 @@ window.Cloud = (function () {
                 } catch (err) {
                   record = null;
                 }
+                if (record === null) return; // Deleted before background sync started.
               }
               await syncArtwork(record || fallbackRecord);
             })().catch((err) => {
@@ -1213,8 +1229,12 @@ window.Cloud = (function () {
       await ensureAdapterReady();
       const remoteList = (await activeAdapter.listArtworks()) || [];
       const map = readMap();
+      const queue = readQueue();
       const pendingDeletes = new Set(
-        readQueue().filter((q) => q.op === 'delete').map((q) => q.cloudId)
+        queue.filter((q) => q.op === 'delete').map((q) => q.cloudId)
+      );
+      const pendingUpserts = new Set(
+        queue.filter((q) => q.op === 'upsert').map((q) => q.cloudId)
       );
 
       let pulled = 0;
@@ -1227,7 +1247,7 @@ window.Cloud = (function () {
         const cloudId = meta && (meta.cloudId || meta.id);
         if (!cloudId) continue;
 
-        if (pendingDeletes.has(cloudId)) {
+        if (pendingDeletes.has(cloudId) || pendingUpserts.has(cloudId)) {
           skipped++;
           continue;
         }

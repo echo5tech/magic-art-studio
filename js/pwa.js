@@ -72,6 +72,8 @@ window.PWA = (function () {
   async function promptInstall() {
     if (!canInstall()) return false;
     const event = installEvent;
+    const button = section?.querySelector('button');
+    const hadFocus = !!button && document.activeElement === button;
     installEvent = null; // A prompt can only be used once.
     render();
     try {
@@ -79,12 +81,18 @@ window.PWA = (function () {
       return (await event.userChoice).outcome === 'accepted';
     } catch {
       return false;
+    } finally {
+      if (hadFocus && (!document.activeElement || document.activeElement === document.body)) {
+        document.getElementById('grownupsClose')?.focus();
+      }
     }
   }
 
   function shouldReloadOnUpdate() {
-    // A gallery picture or template can be dirty before the first undo step.
-    return !window.CanvasManager?.isDirty?.() && !window.CanvasManager?.canUndo?.();
+    // Never reload over dirty artwork, undo history, an in-progress first stroke, or open text input.
+    const cm = window.CanvasManager;
+    const textOpen = !!document.getElementById('textPopup')?.classList.contains('visible');
+    return !cm?.isDirty?.() && !cm?.canUndo?.() && !cm?.isStrokeActive?.() && !textOpen;
   }
 
   function onControllerChange() {

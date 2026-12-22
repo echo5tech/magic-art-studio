@@ -1994,7 +1994,7 @@
       if (e.key !== 'Escape' && document.querySelector('.modal-overlay.visible, .confirm-dialog.visible, .welcome-overlay.visible')) return;
 
       // Ctrl/Cmd + Z = Undo
-      if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !e.shiftKey) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
         e.preventDefault();
         if (state.isDrawing) return;
         if (window.CanvasManager.undo()) {
@@ -2006,7 +2006,7 @@
       }
 
       // Ctrl/Cmd + Shift + Z = Redo
-      if ((e.ctrlKey || e.metaKey) && e.key === 'z' && e.shiftKey) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && e.shiftKey) {
         e.preventDefault();
         if (state.isDrawing) return;
         if (window.CanvasManager.redo()) {
@@ -2018,7 +2018,7 @@
       }
 
       // Ctrl/Cmd + Y = Redo (alternate)
-      if ((e.ctrlKey || e.metaKey) && e.key === 'y') {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
         e.preventDefault();
         if (state.isDrawing) return;
         if (window.CanvasManager.redo()) {

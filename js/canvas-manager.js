@@ -1152,6 +1152,9 @@ window.CanvasManager = (function () {
     };
   }
 
+  /** True while a pointer stroke is actively in progress. */
+  function isStrokeActive() { return strokeActive; }
+
   /** Discard in-progress drawing on the active layer (pinch/cancel rescue). */
   function abortStroke() {
     if (symStrokeActive) clearStrokeBuffer();   // discard the in-progress mirror
@@ -1425,6 +1428,7 @@ window.CanvasManager = (function () {
     beginStroke,
     endStroke,
     abortStroke,
+    isStrokeActive,
     composite,
     // symmetry
     setSymmetry,

@@ -157,13 +157,13 @@ Security rules live at the repository root and are wired into [`firebase.json`](
 ### Deploying Rules & Hosting
 
 ```bash
-firebase deploy --only firestore:rules,storage:rules,hosting
+firebase deploy --only firestore:rules,storage,hosting
 ```
 
 To deploy only security rules after an edit:
 
 ```bash
-firebase deploy --only firestore:rules,storage:rules
+firebase deploy --only firestore:rules,storage
 ```
 
 ---

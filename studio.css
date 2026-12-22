@@ -266,7 +266,7 @@ button:focus-visible, input:focus-visible { scroll-margin: 8px; }
   .tool-dock .family-btn__label { display: none; }
   .desk-heading { top: 59px; }
   .canvas-area { top: 84px; bottom: 50px; }
-  .desk-footer { right: 14px; left: auto; bottom: 4px; max-width: 41%; }
+  .desk-footer { right: 14px; left: auto; bottom: 4px; max-width: 35%; }
   .pocket-palette { left: 84px; right: auto; bottom: 3px; height: 44px; width: 360px; gap: 0; }
   .pocket-color { min-width: 44px; max-width: 45px; height: 44px; }
   /* Keeps the color dot's tap area clear of the close button above it */
@@ -298,7 +298,7 @@ button:focus-visible, input:focus-visible { scroll-margin: 8px; }
 }
 /* Keep secondary UI within the drawing desk rather than under the options card. */
 /* Sits above the zoom pill, which it used to cover */
-#fullscreenBtn { right: calc(var(--desk-right) + 21px); bottom: 161px; width: 44px; height: 44px; }
+#fullscreenBtn { right: calc(var(--desk-right) + 21px); bottom: calc(161px + var(--safe-bottom, 0px)); width: 44px; height: 44px; }
 .zoom-btn { width: 44px; height: 44px; }
 .mode-kids #fullscreenBtn { display: none; }
 .template-item { font-family: var(--font-display); text-align: center; }

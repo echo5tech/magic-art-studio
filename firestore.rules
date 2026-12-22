@@ -9,7 +9,7 @@ service cloud.firestore {
     function isValidArtwork(uid, artworkId) {
       let data = request.resource.data;
       return artworkId is string
-        && artworkId.size() > 0
+        && artworkId.matches('^[A-Za-z0-9_-]{1,128}$')
         && data.keys().hasOnly([
           'name',
           'createdAt',
@@ -36,14 +36,14 @@ service cloud.firestore {
         && data.thumbnail is string
         && data.thumbnail.size() <= 250000
         && data.storagePath is string
-        && data.storagePath.matches('^artworks/' + uid + '/[A-Za-z0-9_-]+\\.png$')
+        && data.storagePath == 'artworks/' + uid + '/' + artworkId + '.png'
         && data.hasProject is bool
         && (
           (
             data.hasProject == true
             && 'projectStoragePath' in data
             && data.projectStoragePath is string
-            && data.projectStoragePath.matches('^artworks/' + uid + '/[A-Za-z0-9_-]+\\.project\\.json$')
+            && data.projectStoragePath == 'artworks/' + uid + '/' + artworkId + '.project.json'
           )
           ||
           (

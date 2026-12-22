@@ -90,7 +90,7 @@ self.addEventListener('activate', (event) => {
       Promise.all(keys.map((key) => {
         // Older versions shared this cache without an entry limit.
         if (key === FONT_CACHE) return caches.open(key).then(trimFontCache);
-        if (key !== PRECACHE) return caches.delete(key);
+        if (key !== PRECACHE && key.startsWith('magic-art-studio-')) return caches.delete(key);
       }))
     ).then(() => self.clients.claim())
   );

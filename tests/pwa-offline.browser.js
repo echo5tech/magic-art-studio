@@ -124,16 +124,28 @@
   } finally { if (!wasOpen) document.querySelector('#grownupsClose').click(); }
 
   const cm = window.CanvasManager;
-  const { isDirty, canUndo } = cm;
+  const textPopup = document.getElementById('textPopup');
+  const { isDirty, canUndo, isStrokeActive } = cm;
+  const textWasVisible = textPopup?.classList.contains('visible');
   try {
     cm.isDirty = () => true;
     cm.canUndo = () => false;
+    cm.isStrokeActive = () => false;
     assert(pwa.shouldReloadOnUpdate() === false, 'Dirty artwork is protected even without undo history');
     cm.isDirty = () => false;
     cm.canUndo = () => true;
     assert(pwa.shouldReloadOnUpdate() === false, 'Undo history prevents an update reload');
     cm.canUndo = () => false;
+    cm.isStrokeActive = () => true;
+    assert(pwa.shouldReloadOnUpdate() === false, 'An active first stroke prevents an update reload');
+    cm.isStrokeActive = () => false;
+    textPopup?.classList.add('visible');
+    assert(pwa.shouldReloadOnUpdate() === false, 'Open text input prevents an update reload');
+    textPopup?.classList.remove('visible');
     assert(pwa.shouldReloadOnUpdate() === true, 'A clean canvas permits an update reload');
-  } finally { Object.assign(cm, { isDirty, canUndo }); }
+  } finally {
+    Object.assign(cm, { isDirty, canUndo, isStrokeActive });
+    if (textPopup && !textWasVisible) textPopup.classList.remove('visible');
+  }
   return { passed: results.length, checks: results };
 })();

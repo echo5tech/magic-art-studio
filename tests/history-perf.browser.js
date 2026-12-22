@@ -137,7 +137,9 @@
     assert(clean.tileSize === 64 && clean.maxHistoryBytes > 0 && clean.fullFrameBytes > 0, 'History reports its tile size, budget and frame size');
     assert(['undoCount', 'redoCount', 'historyBytes', 'lastEntryTiles', 'lastEntryBytes'].every(key => clean[key] === 0),
       'Clean paper has no history');
-    for (const [memory, megabytes] of [[2, 24], [4, 32], [8, 48], [undefined, 48]]) {
+    const expectedDefault = (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) ? 32 : 48;
+    for (const [memory, megabytes] of [[2, 24], [4, 32], [8, 48], [undefined, expectedDefault]]) {
       assert(withDeviceMemory(memory, () => stats().maxHistoryBytes) === megabytes * 1024 * 1024,
         `Undo budget is ${megabytes} MiB when deviceMemory is ${memory}`);
     }
@@ -147,6 +149,20 @@
     stroke([.2, .3], [.4, .35]);
     const drawn = pixels();
     assert(!same(drawn, blank) && stats().undoCount === 1, 'A pointer stroke paints and adds one undo step');
+    let heldUndoCount = -1;
+    let heldRedoCount = -1;
+    stroke([.2, .45], [.4, .5], () => {
+      click('#btn-undo');
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }));
+      heldUndoCount = stats().undoCount;
+      click('#btn-redo');
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'y', ctrlKey: true, bubbles: true }));
+      heldRedoCount = stats().redoCount;
+    });
+    assert(heldUndoCount === 1 && heldRedoCount === 0 && stats().undoCount === 2,
+      'Undo and redo are ignored while a stroke is actively held');
+    click('#btn-undo');
+    assert(same(pixels(), drawn), 'Undo removes only the second stroke after release');
     click('#btn-undo');
     assert(same(pixels(), blank), 'Undo button removes every pixel of the stroke');
     click('#btn-redo');
