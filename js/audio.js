@@ -33,6 +33,27 @@ window.AudioManager = (function () {
     rainbow: { type: 'sine', freq: 600, duration: 0.05, volume: 0.07, freqEnd: 1200 }
   };
 
+  // Restricted storage (e.g. Safari with cookies blocked) can throw on the
+  // mere mention of localStorage — preferences are best-effort
+  function readPref(key) {
+    try { return localStorage.getItem(key); } catch (err) { return null; }
+  }
+
+  function writePref(key, value) {
+    try { localStorage.setItem(key, String(value)); } catch (err) { /* not persisted */ }
+  }
+
+  /**
+   * Resume the context if the browser paused it: 'suspended' is autoplay
+   * policy, 'interrupted' is iOS Safari after a call or app switch.
+   */
+  function resumeContext() {
+    if (audioCtx.state !== 'suspended' && audioCtx.state !== 'interrupted') return;
+    try {
+      audioCtx.resume()?.catch(() => {}); // the next sound retries
+    } catch (err) { /* same */ }
+  }
+
   /**
    * Initialize the audio system (must be called from a user gesture).
    */
@@ -46,9 +67,9 @@ window.AudioManager = (function () {
       masterGain.connect(audioCtx.destination);
 
       // Load mute preferences
-      if (localStorage.getItem('magicart_sfx_muted') === 'true') isSfxMuted = true;
-      if (localStorage.getItem('magicart_bgm_muted') === 'true') isBgmMuted = true;
-      if (localStorage.getItem('magicart_master_muted') === 'true') isMasterMuted = true;
+      if (readPref('magicart_sfx_muted') === 'true') isSfxMuted = true;
+      if (readPref('magicart_bgm_muted') === 'true') isBgmMuted = true;
+      if (readPref('magicart_master_muted') === 'true') isMasterMuted = true;
 
       isInitialized = true;
 
@@ -63,7 +84,8 @@ window.AudioManager = (function () {
    * Generate and play a simple background music loop using Web Audio.
    */
   function startBackgroundMusic() {
-    if (!audioCtx || bgMusic) return;
+    if (!audioCtx || bgMusic || isBgmMuted) return;
+    resumeContext();
 
     // Create a gentle, looping ambient melody
     bgMusicGain = audioCtx.createGain();
@@ -136,10 +158,7 @@ window.AudioManager = (function () {
     if (!sfx) return;
 
     try {
-      // Resume audio context if suspended (browser policy)
-      if (audioCtx.state === 'suspended') {
-        audioCtx.resume();
-      }
+      resumeContext();
 
       const now = audioCtx.currentTime;
 
@@ -209,7 +228,7 @@ window.AudioManager = (function () {
     } else if (!isBgmMuted) {
       startBackgroundMusic();
     }
-    localStorage.setItem('magicart_master_muted', isMasterMuted.toString());
+    writePref('magicart_master_muted', isMasterMuted);
     return isMasterMuted;
   }
 
@@ -222,22 +241,30 @@ window.AudioManager = (function () {
    */
   function toggleSfx() {
     isSfxMuted = !isSfxMuted;
-    localStorage.setItem('magicart_sfx_muted', isSfxMuted.toString());
+    writePref('magicart_sfx_muted', isSfxMuted);
     return isSfxMuted;
+  }
+
+  /**
+   * Set BGM mute explicitly (safe to repeat).
+   * @returns {boolean} the new muted state
+   */
+  function setBgmMuted(muted) {
+    isBgmMuted = !!muted;
+    if (isBgmMuted) {
+      stopBackgroundMusic();
+    } else if (!isMasterMuted) {
+      startBackgroundMusic();
+    }
+    writePref('magicart_bgm_muted', isBgmMuted);
+    return isBgmMuted;
   }
 
   /**
    * Toggle BGM mute on/off.
    */
   function toggleBgm() {
-    isBgmMuted = !isBgmMuted;
-    if (isBgmMuted) {
-      stopBackgroundMusic();
-    } else if (!isMasterMuted) {
-      startBackgroundMusic();
-    }
-    localStorage.setItem('magicart_bgm_muted', isBgmMuted.toString());
-    return isBgmMuted;
+    return setBgmMuted(!isBgmMuted);
   }
 
   function getSfxMuted() {
@@ -256,6 +283,7 @@ window.AudioManager = (function () {
     toggleSfx,
     getSfxMuted,
     toggleBgm,
+    setBgmMuted,
     getBgmMuted,
     stopBackgroundMusic
   };

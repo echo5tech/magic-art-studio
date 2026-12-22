@@ -55,6 +55,7 @@ window.Zoom = (function () {
     canvasArea.addEventListener('touchstart', handleTouchStart, { passive: false });
     canvasArea.addEventListener('touchmove', handleTouchMove, { passive: false });
     canvasArea.addEventListener('touchend', handleTouchEnd);
+    canvasArea.addEventListener('touchcancel', handleTouchEnd);
 
     // CanvasManager.init runs before Zoom.init and may already have set a
     // base fit scale (e.g. landscape phones) — render it now
@@ -85,6 +86,24 @@ window.Zoom = (function () {
     setZoom(1, true);
   }
 
+  /** Stop easing: drop the class together with its listeners. */
+  function endZoomAnimation() {
+    if (!canvasContainer) return;
+    canvasContainer.removeEventListener('transitionend', handleZoomTransition);
+    canvasContainer.removeEventListener('transitioncancel', handleZoomTransition);
+    canvasContainer.classList.remove('zoom-animated');
+  }
+
+  function handleZoomTransition(e) {
+    // These events bubble — ignore children and other properties
+    if (e.target !== canvasContainer || e.propertyName !== 'transform') return;
+    // Zooming again mid-flight queues a transitioncancel for the replaced
+    // transition; it arrives once the new one is already running
+    if (e.type === 'transitioncancel' && canvasContainer.getAnimations?.().some(
+      (a) => a.transitionProperty === 'transform' && a.playState === 'running')) return;
+    endZoomAnimation();
+  }
+
   /**
    * Set zoom level.
    * @param {boolean} animated - ease the transform (button/reset zoom only;
@@ -94,14 +113,14 @@ window.Zoom = (function () {
     currentZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, level));
     const nextTransform = `translate(${panX}px, ${panY}px) scale(${baseScale * currentZoom})`;
 
-    if (animated && canvasContainer && canvasContainer.style.transform !== nextTransform) {
+    if (animated && canvasContainer && canvasContainer.style.transform !== nextTransform &&
+        !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       canvasContainer.classList.add('zoom-animated');
-      const cleanup = () => canvasContainer.classList.remove('zoom-animated');
-      // transitioncancel covers interruption (e.g. a pinch landing mid-flight)
-      canvasContainer.addEventListener('transitionend', cleanup, { once: true });
-      canvasContainer.addEventListener('transitioncancel', cleanup, { once: true });
-    } else if (canvasContainer) {
-      canvasContainer.classList.remove('zoom-animated');
+      // Same function reference every time, so re-adding is a no-op
+      canvasContainer.addEventListener('transitionend', handleZoomTransition);
+      canvasContainer.addEventListener('transitioncancel', handleZoomTransition);
+    } else {
+      endZoomAnimation();
     }
     applyTransform();
     updateDisplay();
@@ -119,7 +138,7 @@ window.Zoom = (function () {
    */
   function setBaseScale(scale) {
     baseScale = scale > 0 ? scale : 1;
-    if (canvasContainer) canvasContainer.classList.remove('zoom-animated');
+    endZoomAnimation();
     applyTransform();
   }
 
@@ -214,7 +233,7 @@ window.Zoom = (function () {
       if (pinchStartCb) pinchStartCb();
       if (!enabled) return;
       // Pinch is direct manipulation — never animated
-      if (canvasContainer) canvasContainer.classList.remove('zoom-animated');
+      endZoomAnimation();
       beginPinch(touches[0], touches[1]);
     }
   }
@@ -228,6 +247,8 @@ window.Zoom = (function () {
     const touches = canvasTouches(e);
     if (touches.length === 2 && isPinching && enabled) {
       e.preventDefault();
+      // Both fingers on one point: no ratio to scale by (NaN/Infinity)
+      if (!(initialPinchDistance > 0)) return;
 
       const touch1 = touches[0];
       const touch2 = touches[1];

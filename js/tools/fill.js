@@ -123,12 +123,13 @@ window.Tools.Fill = (() => {
    * @param {number} startX           - Start X (pixel coords)
    * @param {number} startY           - Start Y (pixel coords)
    * @param {number[]} fillColor      - [r, g, b, a] fill color
+   * @returns {boolean} true if at least one pixel was filled
    */
   function floodFill(data, width, height, startX, startY, fillColor) {
     const targetColor = getPixel(data, startX, startY, width);
 
     // Don't fill if the target is already the fill color
-    if (colorsEqual(targetColor, fillColor)) return;
+    if (colorsEqual(targetColor, fillColor)) return false;
 
     // Visited mask: every pixel is filled at most once. Without this, a fill
     // color that is within TOLERANCE of the target (but not exactly equal)
@@ -137,6 +138,7 @@ window.Tools.Fill = (() => {
     const visited = new Uint8Array(width * height);
 
     const stack = [{ x: startX, y: startY }];
+    let filledCount = 0;
 
     while (stack.length > 0) {
       const { x, y } = stack.pop();
@@ -174,6 +176,7 @@ window.Tools.Fill = (() => {
         setPixel(data, i, y, width, fillColor);
         visited[rowOffset + i] = 1;
       }
+      filledCount += right - left + 1;
 
       // --- Seed adjacent rows (above and below) ---
       for (const dy of [-1, 1]) {
@@ -196,6 +199,8 @@ window.Tools.Fill = (() => {
         }
       }
     }
+
+    return filledCount > 0;
   }
 
   return {
@@ -230,11 +235,10 @@ window.Tools.Fill = (() => {
       // Parse the fill color
       const fillColor = colorToRGBA(state.color);
 
-      // Execute flood fill
-      floodFill(data, width, height, px, py, fillColor);
-
-      // Write the modified pixel data back to the canvas
-      ctx.putImageData(imageData, 0, 0);
+      // Execute flood fill, writing back only if it changed something
+      if (floodFill(data, width, height, px, py, fillColor)) {
+        ctx.putImageData(imageData, 0, 0);
+      }
     },
 
     /**

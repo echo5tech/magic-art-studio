@@ -13,6 +13,7 @@ window.Tools.Eyedropper = (() => {
 
   let onPickCb = null;
   let sampling = false;
+  let startColor = null;   // Brush color before the live preview changed it
 
   function toHex(n) {
     return n.toString(16).padStart(2, '0');
@@ -37,6 +38,7 @@ window.Tools.Eyedropper = (() => {
 
     onPointerDown(ctx, x, y, state) {
       sampling = true;
+      startColor = state.color;
       const color = sample(x, y);
       if (color && onPickCb) onPickCb(color, 'move');
     },
@@ -50,8 +52,22 @@ window.Tools.Eyedropper = (() => {
     onPointerUp(ctx, x, y, state) {
       if (!sampling) return;
       sampling = false;
+      startColor = null;
       const color = sample(x, y);
       if (color && onPickCb) onPickCb(color, 'end');
+    },
+
+    /** Interrupted drag: undo the live preview, never commit a pick. */
+    onPointerCancel() {
+      const color = sampling ? startColor : null;
+      sampling = false;
+      startColor = null;
+      if (color && onPickCb) onPickCb(color, 'move');
+    },
+
+    onDeactivate() {
+      sampling = false;
+      startColor = null;
     },
 
     getCursor() {

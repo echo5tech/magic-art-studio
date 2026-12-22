@@ -68,12 +68,15 @@ window.Tools.Spray = (() => {
     }, SPRAY_INTERVAL);
   }
 
-  /** Stop the continuous spray interval. */
+  /** Stop the continuous spray interval and drop the stroke's references. */
   function stopSpraying() {
+    spraying = false;
     if (intervalId !== null) {
       clearInterval(intervalId);
       intervalId = null;
     }
+    lastCtx = null;
+    lastState = null;
   }
 
   // ── Public API ────────────────────────────────────────────────────
@@ -107,18 +110,16 @@ window.Tools.Spray = (() => {
     },
 
     onPointerUp(ctx, x, y, state) {
-      spraying = false;
       stopSpraying();
-      lastCtx = null;
-      lastState = null;
+    },
+
+    onPointerCancel() {
+      stopSpraying();
     },
 
     /** Clean up if tool is deactivated while spraying. */
     onDeactivate(ctx, state) {
-      spraying = false;
       stopSpraying();
-      lastCtx = null;
-      lastState = null;
     },
   };
 })();

@@ -312,6 +312,13 @@ window.Tools.Shape = (() => {
     }
   }
 
+  /** End the drag and release the multi-MB snapshot. */
+  function resetDrag() {
+    drawing = false;
+    snapshot = null;
+    prevRect = null;
+  }
+
   // ── Public API ────────────────────────────────────────────────────
   return {
     /** Change the active shape type. */
@@ -360,9 +367,16 @@ window.Tools.Shape = (() => {
       // Full restore + final render — runs once, guarantees a clean base
       if (snapshot) ctx.putImageData(snapshot, 0, 0);
       renderShape(ctx, state, x, y);
-      drawing = false;
-      snapshot = null;
-      prevRect = null;
+      resetDrag();
+    },
+
+    /** Draws nothing: the app restores the layer's pixels itself. */
+    onPointerCancel() {
+      resetDrag();
+    },
+
+    onDeactivate() {
+      resetDrag();
     },
   };
 })();
