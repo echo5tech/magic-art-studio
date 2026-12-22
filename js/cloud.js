@@ -234,6 +234,13 @@ window.Cloud = (function () {
     return byteLength <= MAX_THUMBNAIL_LENGTH ? thumbnail : '';
   }
 
+  function sanitizeBookId(bookId) {
+    if (typeof bookId !== 'string') return null;
+    const trimmed = bookId.trim();
+    if (!trimmed) return null;
+    return trimmed.slice(0, 64);
+  }
+
   function generateCloudId() {
     let rand = '';
     try {
@@ -719,7 +726,8 @@ window.Cloud = (function () {
           projectStoragePath: projectPath,
           hasProject: hasProject,
           version: 1,
-          localId: payload.localId === undefined ? null : payload.localId
+          localId: payload.localId === undefined ? null : payload.localId,
+          bookId: sanitizeBookId(payload && payload.bookId)
         };
 
         await mods.firestore.setDoc(docRef, docData, { merge: false });
@@ -768,7 +776,8 @@ window.Cloud = (function () {
             projectStoragePath: data.projectStoragePath || null,
             hasProject: Boolean(data.hasProject),
             version: typeof data.version === 'number' ? data.version : 1,
-            localId: data.localId !== undefined ? data.localId : null
+            localId: data.localId !== undefined ? data.localId : null,
+            bookId: sanitizeBookId(data.bookId)
           });
         });
         return items;
@@ -821,6 +830,7 @@ window.Cloud = (function () {
           project: project,
           hasProject: Boolean(project),
           localId: data.localId !== undefined ? data.localId : null,
+          bookId: sanitizeBookId(data.bookId),
           storagePath: storagePath,
           projectStoragePath: projectStoragePath,
           version: typeof data.version === 'number' ? data.version : 1
@@ -949,7 +959,8 @@ window.Cloud = (function () {
       storagePath: storagePath,
       projectStoragePath: projectStoragePath,
       version: 1,
-      localId: record.id !== undefined && record.id !== null ? Number(record.id) : null
+      localId: record.id !== undefined && record.id !== null ? Number(record.id) : null,
+      bookId: sanitizeBookId(record && record.bookId)
     };
   }
 
@@ -979,6 +990,12 @@ window.Cloud = (function () {
           if (options && options.project) {
             fallbackRecord.project = options.project;
           }
+          const activeBookId = (options && typeof options.bookId === 'string' && options.bookId)
+            ? options.bookId
+            : (typeof window.Gallery.getActiveBookId === 'function' ? window.Gallery.getActiveBookId() : null);
+          if (activeBookId) {
+            fallbackRecord.bookId = activeBookId;
+          }
 
           if (!isOnline()) {
             // Enqueue synchronously when offline so state/queue are immediately consistent
@@ -991,13 +1008,15 @@ window.Cloud = (function () {
             getOrCreateCloudId(savedId);
             const bg = (async () => {
               let record = null;
+              let lookupFailed = false;
               if (typeof window.Gallery.getById === 'function') {
                 try {
                   record = await window.Gallery.getById(savedId);
                 } catch (err) {
+                  lookupFailed = true;
                   record = null;
                 }
-                if (record === null) return; // Deleted before background sync started.
+                if (!lookupFailed && (!record || record.trashedAt)) return; // Deleted or trashed before background sync started.
               }
               await syncArtwork(record || fallbackRecord);
             })().catch((err) => {
@@ -1121,6 +1140,10 @@ window.Cloud = (function () {
       return { synced: false, queued: false, skipped: true };
     }
 
+    if (record && record.trashedAt) {
+      return { synced: false, queued: false, skipped: true };
+    }
+
     const cloudId = localId !== null
       ? getOrCreateCloudId(localId)
       : ((record && record.cloudId) || generateCloudId());
@@ -1136,7 +1159,7 @@ window.Cloud = (function () {
       if (typeof window !== 'undefined' && window.Gallery && typeof window.Gallery.getById === 'function') {
         record = await window.Gallery.getById(localId);
       }
-      if (!record) {
+      if (!record || record.trashedAt) {
         return { synced: false, queued: false, skipped: true };
       }
     }
@@ -1348,8 +1371,8 @@ window.Cloud = (function () {
             if (item.localId !== null && typeof window !== 'undefined' && window.Gallery && typeof window.Gallery.getById === 'function') {
               record = await window.Gallery.getById(item.localId);
             }
-            if (!record) {
-              // Local item no longer exists — drop stale upsert
+            if (!record || record.trashedAt) {
+              // Local item no longer exists or is trashed — drop stale upsert
               dequeueMatchingOp(item.cloudId, item.op, item.queuedAt);
               continue;
             }
@@ -1511,6 +1534,10 @@ window.Cloud = (function () {
         }
         if (remote.project && typeof remote.project === 'object') {
           saveOpts.project = remote.project;
+        }
+        const remoteBookId = sanitizeBookId(remote.bookId || meta.bookId);
+        if (remoteBookId) {
+          saveOpts.bookId = remoteBookId;
         }
 
         // Write via unwrapped Gallery.save so pulling NEVER triggers a re-upload loop
@@ -1774,11 +1801,11 @@ window.Cloud = (function () {
   async function syncAllLocalAndFlush() {
     await flushQueue({ force: true });
     if (typeof window !== 'undefined' && window.Gallery && typeof window.Gallery.getAll === 'function') {
-      const artworks = (await window.Gallery.getAll()) || [];
+      const artworks = (await window.Gallery.getAll({ allBooks: true })) || [];
       const map = readMap();
       for (let i = 0; i < artworks.length; i++) {
         const art = artworks[i];
-        if (!art || art.id === undefined || art.id === null) continue;
+        if (!art || art.id === undefined || art.id === null || art.trashedAt) continue;
         const cid = map.byLocal[String(art.id)];
         const mapped = cid ? map.byCloud[cid] : null;
         let shouldUpload = false;

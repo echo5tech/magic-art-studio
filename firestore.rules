@@ -19,7 +19,8 @@ service cloud.firestore {
           'projectStoragePath',
           'hasProject',
           'version',
-          'localId'
+          'localId',
+          'bookId'
         ])
         && data.keys().hasAll([
           'name',
@@ -55,7 +56,8 @@ service cloud.firestore {
         && data.updatedAt is timestamp
         && data.version is int
         && data.version == 1
-        && (!('localId' in data) || data.localId == null || data.localId is int || data.localId is string);
+        && (!('localId' in data) || data.localId == null || data.localId is int || data.localId is string)
+        && (!('bookId' in data) || data.bookId == null || (data.bookId is string && data.bookId.size() > 0 && data.bookId.size() <= 64));
     }
 
     match /users/{uid}/artworks/{artworkId} {
