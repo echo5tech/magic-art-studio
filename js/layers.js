@@ -75,7 +75,9 @@ window.Layers = (function () {
     const focused = listContainer.contains(document.activeElement) ? document.activeElement : null;
     const focusedLayer = focused?.closest('.layer-item')?.dataset.layerId;
     const focusedControl = focused?.dataset.control;
-    const scrollTop = listContainer.scrollTop;
+    // The side panel does the scrolling; emptying the list must not move it
+    const scroller = listContainer.closest('.side-panel__content');
+    const scrollTop = scroller?.scrollTop;
     listContainer.innerHTML = '';
 
     const layers = cm().getLayers();
@@ -101,10 +103,6 @@ window.Layers = (function () {
       // Thumbnail
       const thumb = makeThumbnail(layer);
 
-      // Name + opacity
-      const body = document.createElement('div');
-      body.className = 'layer-item__body';
-
       // A real button so the keyboard can pick a layer. It has no handler of its
       // own: its click bubbles to the row's.
       const name = makeButton('select', `Select ${layer.name}`);
@@ -125,9 +123,6 @@ window.Layers = (function () {
       });
       opacity.addEventListener('click', (e) => e.stopPropagation());
       opacity.addEventListener('pointerdown', (e) => e.stopPropagation());
-
-      body.appendChild(name);
-      body.appendChild(opacity);
 
       // Reorder + delete controls
       const controls = document.createElement('div');
@@ -168,7 +163,8 @@ window.Layers = (function () {
 
       item.appendChild(visBtn);
       item.appendChild(thumb);
-      item.appendChild(body);
+      item.appendChild(name);
+      item.appendChild(opacity);
       item.appendChild(controls);
 
       // Select layer on click
@@ -180,7 +176,7 @@ window.Layers = (function () {
       listContainer.appendChild(item);
     }
 
-    listContainer.scrollTop = scrollTop;
+    if (scroller) scroller.scrollTop = scrollTop;
     if (focused) restoreFocus(focusedLayer, focusedControl);
   }
 

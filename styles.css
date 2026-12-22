@@ -124,7 +124,6 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --bottom-bar-h: 0px;   /* height of the phone bottom action bar (set <768) */
   --float-1: calc(var(--space-lg) + var(--safe-bottom));
-  --float-2: calc(var(--float-1) + 48px + var(--space-sm));
 
   /* Motion — gentle spring (≈2% overshoot), iOS sheet & alert curves */
   --ease-spring: cubic-bezier(0.3, 1.25, 0.5, 1);
@@ -1368,13 +1367,11 @@ summary:focus-visible,
   scrollbar-color: var(--border-medium) transparent;
 }
 
-.sticker-grid::-webkit-scrollbar,
-.layer-list::-webkit-scrollbar {
+.sticker-grid::-webkit-scrollbar {
   width: 4px;
 }
 
-.sticker-grid::-webkit-scrollbar-thumb,
-.layer-list::-webkit-scrollbar-thumb {
+.sticker-grid::-webkit-scrollbar-thumb {
   background: var(--border-medium);
   border-radius: var(--radius-pill);
 }
@@ -1876,30 +1873,25 @@ summary:focus-visible,
 /* ============================================================
    Layer Panel
    ============================================================ */
+/* No scroller of its own: the side panel scrolls, so the rows and the
+   +Add / Merge actions below them share one scroll position */
 .layer-list {
   display: flex;
   flex-direction: column;
   gap: var(--space-xs);
-  /* Unbounded layer count scrolls inside its box; the +Add / Merge
-     actions below stay reachable and the panel never overflows */
-  max-height: clamp(150px, 38vh, 360px);
-  max-height: clamp(150px, 38dvh, 360px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: thin;
-  scrollbar-color: var(--border-medium) transparent;
 }
 
+/* A card per layer: [eye][thumbnail][name], then opacity (selected layer
+   only), then move/delete. Every control has its own 44px box. */
 .layer-item {
-  display: flex;
+  display: grid;
+  grid-template-columns: 44px 40px minmax(0, 1fr);
   align-items: center;
   gap: var(--space-xs);
-  min-height: 56px;
-  padding: var(--space-xs) var(--space-sm);
+  padding: var(--space-xs);
   border-radius: var(--radius-md);
   background: var(--bg-secondary);
-  border: 2px solid transparent;
+  border: 2px solid var(--border-light);
   cursor: pointer;
   transition:
     background var(--duration-fast) var(--ease-smooth),
@@ -1925,8 +1917,8 @@ summary:focus-visible,
 }
 
 .layer-item__visibility {
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
   border: none;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -1949,21 +1941,14 @@ summary:focus-visible,
   height: 32px;
   border-radius: var(--radius-xs);
   border: 1px solid var(--border-medium);
-  flex-shrink: 0;
-}
-
-.layer-item__body {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2xs);
-  min-width: 0;
 }
 
 .layer-item__name {
   /* A button, styled to look like plain text */
+  min-width: 0;
+  min-height: 44px;
   border: 0;
-  padding: 0;
+  padding: 0 var(--space-xs);
   background: none;
   color: inherit;
   text-align: left;
@@ -1985,8 +1970,10 @@ summary:focus-visible,
 .layer-item__opacity {
   -webkit-appearance: none;
   appearance: none;
+  grid-column: 1 / -1;
   width: 100%;
-  height: 24px;
+  height: 44px;
+  margin: 0;
   background: transparent;
   outline: none;
   cursor: pointer;
@@ -2027,15 +2014,21 @@ summary:focus-visible,
 }
 
 .layer-item__controls {
+  grid-column: 1 / -1;
   display: flex;
-  flex-direction: column;
   gap: var(--space-xs);
-  flex-shrink: 0;
+  border-top: 1px solid var(--border-light);
+  padding-top: var(--space-xs);
+}
+
+/* Delete sits apart from the two reorder buttons */
+.layer-item__controls button[data-control="delete"] {
+  margin-left: auto;
 }
 
 .layer-item__controls button {
-  width: 28px;
-  height: 20px;
+  width: 44px;
+  height: 44px;
   border: none;
   border-radius: var(--radius-xs);
   background: transparent;
@@ -2107,8 +2100,9 @@ summary:focus-visible,
    ============================================================ */
 .zoom-controls {
   position: absolute;
-  bottom: var(--float-1);
-  right: calc(var(--space-lg) + env(safe-area-inset-right, 0px));
+  /* Wholly on the paper, which sits up to 24px inside the canvas area */
+  bottom: calc(var(--float-1) + var(--space-lg));
+  right: calc(2 * var(--space-lg) + env(safe-area-inset-right, 0px));
   display: flex;
   align-items: center;
   gap: var(--space-xs);
@@ -2418,11 +2412,6 @@ summary:focus-visible,
   .sticker-grid {
     max-height: clamp(96px, 24vh, 150px);
     max-height: clamp(96px, 24dvh, 150px);
-  }
-
-  .layer-list {
-    max-height: clamp(104px, 26vh, 168px);
-    max-height: clamp(104px, 26dvh, 168px);
   }
 
   /* Kids mode is ALWAYS single-column: the big kid cards don't pack two-up,
@@ -2790,51 +2779,6 @@ summary:focus-visible,
 }
 
 /* ============================================================
-   Fullscreen Button — frosted, stacked above the zoom pill
-   ============================================================ */
-.fullscreen-btn {
-  position: fixed;
-  bottom: calc(var(--float-2) + var(--bottom-bar-h));
-  right: calc(var(--space-lg) + env(safe-area-inset-right, 0px));
-  z-index: 50;
-  width: 40px;
-  height: 40px;
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-md);
-  background: var(--material-thick);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  backdrop-filter: var(--material-blur);
-  color: var(--text-secondary);
-  font-size: 1rem;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: var(--shadow-medium);
-  transition:
-    background var(--duration-fast) var(--ease-smooth),
-    color var(--duration-fast) var(--ease-smooth),
-    transform var(--duration-normal) var(--ease-spring);
-}
-
-@supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-  .fullscreen-btn { background: var(--bg-panel-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .fullscreen-btn:hover {
-    background: var(--accent-primary);
-    color: var(--text-primary);
-    transform: scale(1.06);
-  }
-}
-
-.fullscreen-btn:active {
-  transform: scale(var(--press-icon));
-  transition-duration: 0ms;
-}
-
-/* ============================================================
    Toast Notifications — top-center banners (Apple style)
    ============================================================ */
 .toast-container {
@@ -3114,6 +3058,9 @@ summary:focus-visible,
   padding: var(--space-xl);
   overflow: hidden;
 }
+
+/* The picker stacks above ordinary modals; Grown-ups' corner opens from it */
+.welcome-overlay.visible ~ #grownupsModal { z-index: 10001; }
 
 .welcome-overlay.visible {
   display: flex;
@@ -3557,7 +3504,6 @@ summary:focus-visible,
 @media (pointer: coarse) {
   :root {
     --control-size: 44px;
-    --float-2: calc(var(--float-1) + 56px + var(--space-sm));
   }
 
   .sticker-tab,
@@ -3567,18 +3513,9 @@ summary:focus-visible,
 
   .zoom-btn,
   .modal__close,
-  .side-panel__close,
-  .fullscreen-btn,
-  .layer-item__visibility {
+  .side-panel__close {
     width: 44px;
     height: 44px;
-  }
-
-  /* 44pt wide; 30px tall + 4px spacing satisfies WCAG 2.5.8 (24px min).
-     A full 44pt-tall pair would need a layer-row redesign. */
-  .layer-item__controls button {
-    width: 44px;
-    height: 30px;
   }
 }
 
@@ -3610,12 +3547,6 @@ summary:focus-visible,
     width: 48px;
     height: 48px;
     font-size: var(--icon-lg);
-  }
-
-  /* Floating controls hug the safe area in landscape */
-  .zoom-controls,
-  .fullscreen-btn {
-    right: calc(var(--space-sm) + env(safe-area-inset-right, 0px));
   }
 }
 

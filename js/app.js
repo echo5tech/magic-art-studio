@@ -415,8 +415,31 @@
     });
   }
 
+  // Remember who opened the picker so closing returns focus to them
+  let welcomeOpener = null;
+
   function showWelcomeOverlay() {
-    document.getElementById('welcomeOverlay')?.classList.add('visible');
+    const overlay = document.getElementById('welcomeOverlay');
+    if (!overlay) return;
+    if (!overlay.classList.contains('visible')) welcomeOpener = document.activeElement;
+    overlay.classList.add('visible');
+    overlay.querySelector('[data-pick-mode]')?.focus();
+  }
+
+  function closeWelcomeOverlay() {
+    const overlay = document.getElementById('welcomeOverlay');
+    overlay.classList.remove('visible');
+    // Never leave focus stranded on a button inside the hidden picker
+    if (overlay.contains(document.activeElement)) document.activeElement.blur();
+    const opener = welcomeOpener;
+    welcomeOpener = null;
+    if (!opener || opener === document.body) return;
+    // The opener may sit in a popover or modal that has since closed
+    if (opener.isConnected && !opener.closest('.action-popover:not(.visible), .modal-overlay:not(.visible)')) {
+      opener.focus();
+      if (document.activeElement === opener) return;
+    }
+    document.getElementById('btn-more')?.focus();
   }
 
   // ─── Grown-ups Corner ────────────────────────────────────
@@ -492,7 +515,7 @@
       btn.addEventListener('click', () => {
         applyMode(btn.dataset.pickMode);
         // Choreographed exit: fade + card scale, then remove
-        overlay.classList.remove('visible');
+        closeWelcomeOverlay();
         overlay.classList.add('exiting');
         overlay.addEventListener('animationend', function onEnd(e) {
           if (e.target !== overlay) return; // ignore the card's animation
@@ -506,6 +529,27 @@
         );
       });
     });
+
+    // Capture phase: Escape and Tab belong to the picker alone, unless a
+    // modal or confirm dialog is open on top of it
+    document.addEventListener('keydown', (e) => {
+      if (!overlay.classList.contains('visible')) return;
+      if (document.querySelector('.modal-overlay.visible, .confirm-dialog.visible')) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closeWelcomeOverlay();
+      } else if (e.key === 'Tab') {
+        e.preventDefault();
+        e.stopPropagation();
+        const items = [...overlay.querySelectorAll('[data-pick-mode], #welcomeGrownups')];
+        const at = items.indexOf(document.activeElement);
+        const step = e.shiftKey ? -1 : 1;
+        // Focus from outside enters at the matching end
+        const next = at === -1 ? (e.shiftKey ? items.length - 1 : 0) : (at + step + items.length) % items.length;
+        items[next]?.focus();
+      }
+    }, true);
   }
 
   function isToolAllowed(toolName) {

@@ -247,8 +247,8 @@ button:focus-visible, input:focus-visible { scroll-margin: 8px; }
   .panel-overlay { z-index: 210; }
   .panel-toggle-btn, .mode-kids .panel-toggle-btn { display: none !important; }
   .action-popover { right: 10px; top: 63px; }
-  .zoom-controls { bottom: 10px; }
-  .fullscreen-btn { display: none; }
+  /* The canvas area already ends well above the bottom safe area here */
+  .zoom-controls { bottom: 32px; }
 }
 @media (max-width: 380px) {
   .brand-copy { display: none; }
@@ -274,6 +274,8 @@ button:focus-visible, input:focus-visible { scroll-margin: 8px; }
   .side-panel { top: 63px; bottom: 8px; }
   .invitation-doodle { width: 100px; margin-bottom: 5px; }
   .paper-invitation h1 { font-size: 17px; }
+  /* At 600px wide the idea button reaches the quick colors otherwise */
+  .idea-button { padding-left: 4px; padding-right: 4px; }
 }
 /* Reduced motion. Durations are near-zero rather than `animation: none` so the
    animationend/transitionend cleanups in JS (toasts, wiggle, welcome exit,
@@ -296,9 +298,6 @@ button:focus-visible, input:focus-visible { scroll-margin: 8px; }
 @media print {
   .tool-dock, .desk-heading, .desk-footer, .pocket-palette { display: none !important; }
 }
-/* Keep secondary UI within the drawing desk rather than under the options card. */
-/* Sits above the zoom pill, which it used to cover */
-#fullscreenBtn { right: calc(var(--desk-right) + 21px); bottom: calc(161px + var(--safe-bottom, 0px)); width: 44px; height: 44px; }
 .zoom-btn { width: 44px; height: 44px; }
 .mode-kids #fullscreenBtn { display: none; }
 .template-item { font-family: var(--font-display); text-align: center; }
