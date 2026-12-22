@@ -20,11 +20,11 @@
   assert(registration.active, 'Service worker is ready');
   const channel = new MessageChannel();
   const reply = new Promise(resolve => { channel.port1.onmessage = event => resolve(event.data); });
-  const cacheName = 'magic-art-studio-v29';
+  const cacheName = 'magic-art-studio-v30';
   try {
     registration.active.postMessage({ type: 'GET_VERSION' }, [channel.port2]);
     const info = await withTimeout(reply, 'GET_VERSION');
-    assert(info.version === 'v29' && info.cache === cacheName, 'Worker reports v29 and its precache');
+    assert(info.version === 'v30' && info.cache === cacheName, 'Worker reports v30 and its precache');
   } finally { channel.port1.close(); }
 
   // Check before fetching the icons so runtime caching cannot hide a missing precache entry.
@@ -35,7 +35,7 @@
     ['icons/icon-maskable-192.png', 192, 'maskable'],
     ['icons/icon-maskable-512.png', 512, 'maskable'],
   ];
-  assert(await caches.has(cacheName), 'v29 precache exists');
+  assert(await caches.has(cacheName), 'v30 precache exists');
   const cache = await caches.open(cacheName);
   const cached = new Set((await cache.keys()).map(request => request.url));
   const shell = new Set(['./', './privacy.html', './manifest.json', './js/pwa.js', ...expectedIcons.map(([src]) => src)]);

@@ -110,6 +110,8 @@ try {
     [390, 844, 'wave1-living-ui', 'kids'],
     [1366, 900, 'wave2-creation-magic', 'studio'],
     [390, 844, 'wave2-creation-magic', 'kids'],
+    [1366, 900, 'wave3-artbook-studio', 'studio'],
+    [390, 844, 'wave3-artbook-studio', 'kids'],
   ]) {
     const { context, page, errors } = await session(width, height, mode, false);
     await run(page, name);
