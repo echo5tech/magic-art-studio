@@ -268,6 +268,7 @@
     setupToolbarScrollAffordance();
     setupGrownups();
     setupArtDesk();
+    window.StarterCards?.init?.();
 
     // Initialize audio on first interaction
     document.addEventListener('pointerdown', initAudioOnce, { once: true });
@@ -786,6 +787,56 @@
     });
   }
 
+  // ─── Inline brush choices ────────────────────────────────
+  function createSubbrushButton(tool) {
+    const variant = document.getElementById('tool-' + tool);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'subbrush-btn';
+    button.dataset.subtool = tool;
+    button.setAttribute('aria-label', variant?.getAttribute('aria-label') || tool);
+
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const icon = document.createElementNS(svgNS, 'svg');
+    icon.setAttribute('class', 'studio-icon');
+    icon.setAttribute('aria-hidden', 'true');
+    const use = document.createElementNS(svgNS, 'use');
+    use.setAttribute('href', '#icon-sub-' + tool);
+    icon.appendChild(use);
+
+    const label = document.createElement('span');
+    label.setAttribute('aria-hidden', 'true');
+    label.textContent = variant?.querySelector('.variant-label')?.textContent || tool;
+    button.append(icon, label);
+    button.addEventListener('click', () => setTool(tool));
+    return button;
+  }
+
+  function renderSubbrushStrip() {
+    const section = document.getElementById('section-subbrushes');
+    const grid = document.getElementById('subbrushGrid');
+    if (!section || !grid) return;
+
+    const family = familyOf(state.currentTool);
+    const tools = family?.id === 'draw' || family?.id === 'magic'
+      ? family.tools.filter(isToolAllowed) : [];
+    if (tools.length < 2) {
+      section.style.display = 'none';
+      grid.replaceChildren();
+      return;
+    }
+
+    // Keep the focused button in place when only the selection changes.
+    if (grid.childElementCount !== tools.length ||
+        tools.some((tool, i) => grid.children[i].dataset.subtool !== tool)) {
+      const title = document.getElementById('subbrushesTitle');
+      if (title) title.textContent = family.id === 'magic' ? 'Magic brush' : 'Brush style';
+      grid.replaceChildren(...tools.map(createSubbrushButton));
+    }
+    syncPressed('#subbrushGrid .subbrush-btn', (btn) => btn.dataset.subtool === state.currentTool);
+    revealSection(section);
+  }
+
   // ─── Tool variant popover ────────────────────────────────
   let closeVariantPopover = () => {};
 
@@ -854,6 +905,15 @@
     const pop = document.getElementById('toolVariantPopover');
     if (!pop) return;
 
+    pop.querySelectorAll('.tool-btn[data-tool]').forEach((button) => {
+      if (button.querySelector('.variant-label')) return;
+      const name = button.dataset.tooltip || button.getAttribute('aria-label') || button.dataset.tool;
+      const label = document.createElement('span');
+      label.className = 'variant-label';
+      label.textContent = button.dataset.tool === 'paintbrush' ? 'Brush' : name.replace(' Brush', '').replace(' Pen', '');
+      button.appendChild(label);
+    });
+
     closeVariantPopover = function close() {
       if (!pop.classList.contains('visible')) return;
       const refocusFamily = pop.contains(document.activeElement);
@@ -920,6 +980,7 @@
     const sectionKaleido = document.getElementById('section-kaleido');
     const sectionSymmetry = document.getElementById('section-symmetry');
 
+    renderSubbrushStrip();
     revealSection(sectionColors);
     revealSection(sectionSize);
     sectionStickers.style.display = 'none';
@@ -1002,6 +1063,12 @@
         const wasOpen = btn.getAttribute('aria-expanded') === 'true';
         const target = id === 'make' && state.mode === 'kids' ? 'stamp' : familyTargetTool(id);
         if (target) setTool(target);
+        // The strip lives in the options panel, which starts closed on phones.
+        const strip = document.getElementById('section-subbrushes');
+        if (!wasActive && strip && strip.style.display !== 'none') {
+          if (isOverlayPanel() && !state.panelOpen) openPanel();
+          strip.scrollIntoView({ block: 'nearest' });
+        }
         if (wasActive && !wasOpen && (id !== 'make' || state.mode === 'studio')) {
           openVariantPopover(id, btn);
         }
@@ -1558,6 +1625,8 @@
     if (isShowingLayers) {
       updatePanelSections(state.currentTool);
     } else {
+      const subbrushSection = document.getElementById('section-subbrushes');
+      if (subbrushSection) subbrushSection.style.display = 'none';
       document.getElementById('section-colors').style.display = 'none';
       document.getElementById('section-size').style.display = 'none';
       document.getElementById('section-stickers').style.display = 'none';
@@ -2592,10 +2661,10 @@
     }
     closeActionPopover = close;
     function place() {
-      for (const id of ['btn-new', 'btn-templates']) {
+      for (const id of ['btn-new']) {
         const button = document.getElementById(id);
         if (mobile.matches) popover.insertBefore(button, secondary);
-        else primary.insertBefore(button, document.getElementById('btn-gallery'));
+        else primary.insertBefore(button, document.getElementById('btn-templates'));
       }
       close();
     }
@@ -2689,12 +2758,6 @@
       document.getElementById('ideaText').textContent = prompt;
       document.getElementById('ideaButton').setAttribute('aria-label', prompt + '. Tap for another idea.');
       window.AudioManager.play('click');
-    });
-    document.querySelectorAll('.tool-variant-popover [data-tool]').forEach((button) => {
-      const label = document.createElement('span');
-      label.className = 'variant-label';
-      label.textContent = button.dataset.tool === 'paintbrush' ? 'Brush' : button.dataset.tooltip.replace(' Brush', '').replace(' Pen', '');
-      button.appendChild(label);
     });
 
     // Keep hidden dialogs out of the tab order, and keep focus inside open dialogs.
