@@ -36,6 +36,14 @@
   const MODE_KEY = 'magicart_mode';
   let paperChangeInFlight = false;
 
+  function safeStorageGet(key) {
+    try { return localStorage.getItem(key); } catch { return null; }
+  }
+
+  function safeStorageSet(key, value) {
+    try { localStorage.setItem(key, value); } catch { /* restricted storage */ }
+  }
+
   // ─── Color Palette (kid-friendly pastels + bold) ─────────
   const PALETTES = {
     bright: [
@@ -266,7 +274,7 @@
 
     // Start drawing immediately: URL override > stored preference > Little Artist.
     const urlMode = new URLSearchParams(window.location.search).get('mode');
-    const storedMode = localStorage.getItem(MODE_KEY);
+    const storedMode = safeStorageGet(MODE_KEY);
     if (urlMode === 'kids' || urlMode === 'studio') {
       applyMode(urlMode, { persist: false });
     } else if (storedMode === 'kids' || storedMode === 'studio') {
@@ -284,7 +292,7 @@
     }
 
     // Reflect persisted master-mute on the toolbar button
-    if (localStorage.getItem('magicart_master_muted') === 'true') {
+    if (safeStorageGet('magicart_master_muted') === 'true') {
       const audioBtn = document.getElementById('btn-audio');
       if (audioBtn) {
         audioBtn.textContent = '🔇';
@@ -317,7 +325,7 @@
   function applyMode(mode, opts) {
     state.mode = mode;
     if (!opts || opts.persist !== false) {
-      localStorage.setItem(MODE_KEY, mode);
+      safeStorageSet(MODE_KEY, mode);
     }
 
     document.body.classList.toggle('mode-kids', mode === 'kids');
@@ -2197,7 +2205,7 @@
     const musicToggle = document.getElementById('musicToggle');
 
     if (sfxToggle) {
-      sfxToggle.checked = localStorage.getItem('magicart_sfx_muted') !== 'true';
+      sfxToggle.checked = safeStorageGet('magicart_sfx_muted') !== 'true';
       sfxToggle.addEventListener('change', () => {
         window.AudioManager.init();
         const muted = window.AudioManager.toggleSfx();
@@ -2207,7 +2215,7 @@
     }
 
     if (musicToggle) {
-      musicToggle.checked = localStorage.getItem('magicart_bgm_muted') !== 'true';
+      musicToggle.checked = safeStorageGet('magicart_bgm_muted') !== 'true';
       musicToggle.addEventListener('change', () => {
         window.AudioManager.init();
         const muted = window.AudioManager.toggleBgm();

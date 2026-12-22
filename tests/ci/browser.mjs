@@ -104,6 +104,8 @@ try {
     [1366, 900, 'ui-a11y', 'studio'],
     [390, 844, 'ui-a11y', 'kids'],
     [1366, 900, 'cloud-sync', 'studio'],
+    [1366, 900, 'tools-engine', 'studio'],
+    [390, 844, 'tools-engine', 'studio'],
   ]) {
     const { context, page, errors } = await session(width, height, mode, false);
     await run(page, name);
