@@ -8,7 +8,7 @@
   <title>Privacy Policy — Magic Art Studio</title>
   <style>
     :root {
-      --bg: #FAF7F2;
+      --bg: #F8F7F3;
       --text: #3D3A35;
       --text-2: #6B665E;
       --ink: #3E7D5C;
@@ -34,6 +34,10 @@
     ul { padding-left: 22px; margin-bottom: 12px; }
     li { margin-bottom: 6px; }
     strong { color: var(--text); }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.875em;
+    }
     a { color: var(--ink); font-weight: 600; }
     .back {
       display: inline-block;
@@ -54,25 +58,45 @@
   <main>
     <a class="back" href="./">← Back to Magic Art Studio</a>
     <h1>🎨 Magic Art Studio — Privacy Policy</h1>
-    <p class="updated">Last updated: July 10, 2026</p>
+    <p class="updated">Last updated: December 22, 2026</p>
 
     <p><strong>The short version:</strong> Magic Art Studio is a drawing app made for
-    children. The app itself collects no personal information — no accounts, no ads,
-    no analytics, no tracking, and nothing is sold or shared. Your child's artwork
-    never leaves the device unless you choose to share or print it.</p>
+    children. By default, it runs completely locally with zero cloud activity — no
+    accounts, no ads, no analytics, no tracking, and nothing is sold or shared. Your
+    child's artwork stays in local browser storage (IndexedDB) on your device and
+    never leaves unless a grown-up chooses to share, print, or explicitly turn on
+    optional Cloud Backup.</p>
 
     <h2>What stays on your device</h2>
     <ul>
       <li><strong>Artwork</strong> — drawings saved to the gallery, and the automatic
-        backup of the drawing in progress, are stored only in the browser's local
+        backup of the drawing in progress, are stored locally in the browser's
         database (IndexedDB) on your device.</li>
       <li><strong>Settings</strong> — the chosen mode (Little Artist / Studio Artist)
         and sound preferences are stored in local storage on your device.</li>
     </ul>
-    <p>None of this is transmitted to us. Uninstalling the app (or clearing the
-    browser's site data) permanently deletes it all.</p>
+    <p>In default local-only mode, none of this is transmitted anywhere. Uninstalling
+    the app (or clearing the browser's site data) permanently deletes all local
+    data.</p>
 
-    <h2>The only network data: hosting logs</h2>
+    <h2>Optional Cloud Backup (Grown-Ups Only)</h2>
+    <p>Cloud Backup is completely off by default and sits behind the press-and-hold
+    gate in <strong>Grown-Ups' Corner</strong>:</p>
+    <ul>
+      <li><strong>No cloud code by default</strong> — the app only loads Firebase SDK
+        scripts from Google (<code>www.gstatic.com</code>) if a grown-up explicitly
+        configures and enables Cloud Backup in Grown-Ups' Corner.</li>
+      <li><strong>What is stored</strong> — when enabled, artwork metadata and
+        thumbnails are stored in Cloud Firestore, and full PNG and editable-project
+        files are stored in Cloud Storage for Firebase.</li>
+      <li><strong>Authentication</strong> — Cloud Backup uses Firebase Anonymous
+        Authentication by default, or an optional parent-linked Google account if a
+        grown-up chooses to sign in for cross-device backup.</li>
+      <li><strong>Opting out anytime</strong> — turning Cloud Backup off immediately
+        returns the app to local-only mode with zero cloud activity.</li>
+    </ul>
+
+    <h2>Hosting logs (default mode)</h2>
     <p>Like every website, the servers that deliver the app (Firebase Hosting, a
     Google service) automatically record transient technical logs — such as IP
     address, browser type, and request time — when the app or an update is
@@ -88,28 +112,33 @@
     your choice; nothing is uploaded to us.</p>
 
     <h2>No accounts, no purchases, no third parties</h2>
-    <p>The app has no sign-in, no in-app purchases, no advertising, no analytics
-    SDKs, and no social features. The only third party involved is the hosting
-    provider described above.</p>
+    <p>In default local-only mode, the app has zero sign-in and zero cloud activity,
+    and the only third party involved is the hosting provider described above. Across
+    the entire app, there are no child accounts, no in-app purchases, no advertising,
+    no analytics SDKs, and no social features. If a grown-up turns on optional Cloud
+    Backup behind the press-and-hold gate, Google Firebase services are used solely
+    to store and sync your family's backups (with an optional parent-linked Google
+    account for cross-device sync).</p>
 
     <h2>Children's privacy (COPPA)</h2>
     <p>Magic Art Studio is designed for children and complies with the Children's
-    Online Privacy Protection Act. Because the app collects no personal information
-    beyond the hosting logs used for internal operations, no parental consent
-    mechanism is required. Parent-facing screens (like the Grown-Ups corner that
-    links here) sit behind a press-and-hold gate.</p>
+    Online Privacy Protection Act. By default, the app runs entirely on-device with
+    zero cloud activity and collects no personal information beyond the hosting logs
+    used for internal operations. All grown-up controls — including optional Cloud
+    Backup, parent Google account linking, and this policy link — sit behind a
+    press-and-hold gate in Grown-Ups' Corner and are intended strictly for parents
+    and guardians, never for children.</p>
 
     <h2>Changes to this policy</h2>
-    <p>If the app ever changes in a way that affects privacy (for example, adding
-    optional cloud backup), this policy will be updated here first, with the date
-    above, before any such feature ships.</p>
+    <p>If the app ever changes in a way that affects how data is handled, this policy
+    will be updated here first, with the date above, before any such change ships.</p>
 
     <h2>Contact</h2>
     <p>Questions or concerns? Email
       <a href="mailto:tommy@saturnhq.net">tommy@saturnhq.net</a>.</p>
 
     <footer>
-      Magic Art Studio · Artwork stays on your device · No data collection
+      Magic Art Studio · Local-only by default · Optional grown-up Cloud Backup · No ads or analytics
     </footer>
   </main>
 </body>

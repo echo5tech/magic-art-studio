@@ -1,5 +1,5 @@
 /* Browser regression checks for opt-in Cloud Sync (mock adapter, zero external network).
-   Run: npx agent-browser open 'http://127.0.0.1:4173/?mode=kids'
+   Run: npx agent-browser open 'http://127.0.0.1:4173/?mode=studio'
         npx agent-browser eval --stdin < tests/cloud-sync.browser.js
    Runs entirely locally in a disposable localhost browser session and cleans up
    all IndexedDB and localStorage test artifacts before exiting. */
@@ -125,7 +125,8 @@
 
   const requiredMethods = [
     'init', 'isEnabled', 'getStatus', 'setAdapter', 'enable', 'disable',
-    'syncArtwork', 'deleteArtwork', 'flushQueue', 'pullToLocalGallery', 'linkParentGoogleAccount'
+    'syncArtwork', 'deleteArtwork', 'flushQueue', 'pullToLocalGallery',
+    'linkParentGoogleAccount', 'syncAllLocalAndFlush'
   ];
   assert(
     requiredMethods.every((fn) => typeof window.Cloud[fn] === 'function'),
@@ -147,6 +148,9 @@
   } else if (!$('#grownupsCloudSection')) {
     await window.Cloud.init();
   }
+
+  const origSetItem = Storage.prototype.setItem;
+  let mockAdapterRef = null;
 
   try {
     // ── 3. Default privacy-safe state ──────────────────────────────────────────
@@ -179,6 +183,7 @@
       deleteCalls: 0,
       listCalls: 0,
       downloadCalls: 0,
+      uploadError: null,
       async init(config) {
         this.lastConfig = config ? { ...config } : null;
         return true;
@@ -206,6 +211,12 @@
       async uploadArtwork(payload) {
         this.uploadCalls++;
         if (!mockOnline) throw new Error('Mock adapter offline during upload');
+        if (this.uploadError) {
+          const err = typeof this.uploadError === 'function'
+            ? this.uploadError(payload)
+            : this.uploadError;
+          if (err) throw err;
+        }
         const parsedProject = payload.project
           ? JSON.parse(JSON.stringify(payload.project))
           : (typeof payload.projectJson === 'string' ? JSON.parse(payload.projectJson) : null);
@@ -270,6 +281,7 @@
       }
     };
 
+    mockAdapterRef = mockAdapter;
     window.Cloud.setAdapter(mockAdapter);
     await window.Cloud.enable({ projectId: 'test-local' });
 
@@ -421,15 +433,17 @@
       stickers: [{ emoji: '🌈', x: 200, y: 180, size: 72, opacity: 0.9 }]
     });
     const remoteProjectJson = JSON.stringify(remoteProject);
-    const nowIso = new Date().toISOString();
+    // Intentionally older than Date.now() so syncAllLocalAndFlush() verifies
+    // lastSyncedLocalDate prevents redundant re-uploads of untouched pulled drawings.
+    const olderRemoteIso = '2026-01-01T00:00:00.000Z';
 
     mockArtworks.set('remote_only_42', {
       cloudId: 'remote_only_42',
       localId: null,
       uid: 'test-uid-1',
       name: 'Cloud Rainbow',
-      createdAt: nowIso,
-      updatedAt: nowIso,
+      createdAt: olderRemoteIso,
+      updatedAt: olderRemoteIso,
       thumbnail: remoteThumb,
       fullImage: remoteFullImg,
       pngBlob: dataUrlToBlob(remoteFullImg),
@@ -478,14 +492,175 @@
       'Pulling from cloud does not trigger an unintended re-upload'
     );
 
+    const uploadsBeforeSyncNow = mockAdapter.uploadCalls;
+    await window.Cloud.syncAllLocalAndFlush();
+    assert(
+      mockAdapter.uploadCalls === uploadsBeforeSyncNow,
+      'Cloud.syncAllLocalAndFlush() after pullToLocalGallery() makes 0 redundant uploads for untouched pulled drawings'
+    );
+
     // ── 8. Optional parent Google account linking smoke check ──────────────────
     const linked = await window.Cloud.linkParentGoogleAccount();
     assert(
       Boolean(linked) && !linked.isAnonymous && linked.email === 'parent@example.com',
       'Cloud.linkParentGoogleAccount() links anonymous session to parent Google account'
     );
+
+    // ── 9. Oversized thumbnail (> 250,000 UTF-8 bytes) sanitizes to '' ─────────
+    const uploadsBeforeOversized = mockAdapter.uploadCalls;
+    const oversizedThumb = 'data:image/png;base64,' + 'A'.repeat(250050);
+    const oversizedId = await window.Gallery.save(oversizedThumb, fullImg, 'Oversized Thumbnail Art');
+    createdLocalIds.add(oversizedId);
+
+    const syncedOversized = await waitFor(
+      () => mockAdapter.uploadCalls >= uploadsBeforeOversized + 1 &&
+        window.Cloud.getStatus().pendingCount === 0 &&
+        window.Cloud.getStatus().state !== 'syncing'
+    );
+    assert(syncedOversized, 'Artwork with oversized thumbnail uploads cleanly');
+    const oversizedUploaded = Array.from(mockArtworks.values()).find((art) => art.localId === oversizedId);
+    assert(Boolean(oversizedUploaded), 'Uploaded record for oversized-thumbnail artwork exists in mockArtworks');
+    assert(
+      oversizedUploaded.thumbnail === '',
+      'Oversized thumbnail (> 250,000 UTF-8 bytes) sanitizes to strictly empty string instead of sliced base64'
+    );
+
+    // ── 10. Permanent error quarantine (permission-denied & payload-too-large) ─
+    // 10a. permission-denied during flushQueue({ force: true })
+    mockOnline = false;
+    const permDeniedId = await window.Gallery.save(thumb, fullImg, 'Permission Denied Art');
+    createdLocalIds.add(permDeniedId);
+
+    const queuedPermDenied = await waitFor(() => window.Cloud.getStatus().pendingCount === 1);
+    assert(
+      queuedPermDenied && window.Cloud.getStatus().pendingCount === 1,
+      'Offline save enqueues 1 pending op before permission-denied quarantine check'
+    );
+
+    mockAdapter.uploadError = Object.assign(
+      new Error('Permission denied by rules'),
+      { code: 'permission-denied' }
+    );
+    mockOnline = true;
+    const uploadsBeforePermFlush = mockAdapter.uploadCalls;
+    await window.Cloud.flushQueue({ force: true });
+
+    assert(
+      mockAdapter.uploadCalls === uploadsBeforePermFlush + 1,
+      'flushQueue({ force: true }) attempts the queued upload once before quarantining'
+    );
+    const permStatus = window.Cloud.getStatus();
+    assert(
+      permStatus.pendingCount === 0,
+      'Permanent permission-denied error quarantines and removes item from sync queue'
+    );
+    assert(
+      typeof permStatus.lastError === 'string' && permStatus.lastError.includes('Permission denied'),
+      'Cloud.getStatus().lastError records the permission-denied error message'
+    );
+    const statusTextEl = $('#cloudStatusText');
+    assert(
+      Boolean(statusTextEl) && (statusTextEl.textContent || '').includes('Permission denied'),
+      '#cloudStatusText displays the permanent error message'
+    );
+
+    const uploadsAfterPermFlush = mockAdapter.uploadCalls;
+    await window.Cloud.flushQueue({ force: true });
+    assert(
+      mockAdapter.uploadCalls === uploadsAfterPermFlush,
+      'Subsequent flushQueue({ force: true }) makes 0 additional upload calls after quarantine'
+    );
+
+    // 10b. payload-too-large client-side size validation (>= 5 MB rejected before adapter)
+    mockAdapter.uploadError = null;
+    const uploadsBeforeTooLarge = mockAdapter.uploadCalls;
+    const tooLargeRes = await window.Cloud.syncArtwork({
+      id: null,
+      name: 'Huge Art',
+      thumbnail: thumb,
+      fullImage: fullImg,
+      project: { huge: 'x'.repeat(5 * 1024 * 1024 + 64) }
+    });
+    assert(
+      mockAdapter.uploadCalls === uploadsBeforeTooLarge,
+      'Client-side size validation rejects >= 5 MB payload before calling adapter.uploadArtwork'
+    );
+    assert(
+      Boolean(tooLargeRes) && tooLargeRes.synced === false && tooLargeRes.queued === false,
+      'syncArtwork returns { synced: false, queued: false } for payload-too-large'
+    );
+    const tooLargeStatus = window.Cloud.getStatus();
+    assert(
+      tooLargeStatus.pendingCount === 0 && Boolean(tooLargeStatus.lastError),
+      'payload-too-large keeps pendingCount === 0 and populates Cloud.getStatus().lastError'
+    );
+
+    // ── 11. localStorage.setItem throwing QuotaExceededError fallback ──────────
+    try {
+      Storage.prototype.setItem = function () {
+        if (typeof DOMException === 'function') {
+          throw new DOMException('Quota exceeded', 'QuotaExceededError');
+        }
+        const err = new Error('Quota exceeded');
+        err.name = 'QuotaExceededError';
+        throw err;
+      };
+
+      mockOnline = false;
+      const quotaId = await window.Gallery.save(thumb, fullImg, 'Quota Fallback Art');
+      createdLocalIds.add(quotaId);
+
+      assert(
+        window.Cloud.isEnabled() === true,
+        'Cloud.isEnabled() stays true when localStorage.setItem throws QuotaExceededError'
+      );
+      const quotaQueued = await waitFor(() => window.Cloud.getStatus().pendingCount === 1);
+      assert(
+        quotaQueued && window.Cloud.getStatus().pendingCount === 1,
+        'Offline save queues 1 pending op via in-memory fallback when localStorage throws QuotaExceededError'
+      );
+
+      mockOnline = true;
+      const uploadsBeforeQuotaFlush = mockAdapter.uploadCalls;
+      const quotaFlushRes = await window.Cloud.flushQueue({ force: true });
+      assert(
+        window.Cloud.getStatus().pendingCount === 0 &&
+        Boolean(quotaFlushRes) && quotaFlushRes.remaining === 0 && quotaFlushRes.failed === 0 &&
+        mockAdapter.uploadCalls === uploadsBeforeQuotaFlush + 1,
+        'flushQueue({ force: true }) drains and uploads artwork via in-memory fallback under QuotaExceededError'
+      );
+
+      const quotaUploaded = Array.from(mockArtworks.values()).find((art) => art.localId === quotaId);
+      assert(
+        Boolean(quotaUploaded) && Boolean(quotaUploaded.cloudId),
+        'Artwork uploaded under QuotaExceededError is stored in mockArtworks with a cloudId'
+      );
+      const quotaCloudId = quotaUploaded.cloudId;
+      const mockSizeAfterQuotaFirst = mockArtworks.size;
+
+      const uploadsBeforeQuotaUpdate = mockAdapter.uploadCalls;
+      await window.Gallery.save(thumb, fullImg2, 'Quota Fallback Art', { id: quotaId });
+      const quotaUpdated = await waitFor(
+        () => mockAdapter.uploadCalls >= uploadsBeforeQuotaUpdate + 1 &&
+          window.Cloud.getStatus().pendingCount === 0 &&
+          window.Cloud.getStatus().state !== 'syncing'
+      );
+      assert(quotaUpdated, 'Updating artwork under QuotaExceededError triggers a cloud upload');
+      assert(
+        mockArtworks.size === mockSizeAfterQuotaFirst &&
+        mockArtworks.has(quotaCloudId) &&
+        mockArtworks.get(quotaCloudId).fullImage === fullImg2,
+        'Updating the same local artwork under QuotaExceededError reuses its tracked cloudId without duplicating'
+      );
+    } finally {
+      Storage.prototype.setItem = origSetItem;
+    }
   } finally {
-    // ── 9. Thorough Cleanup ────────────────────────────────────────────────────
+    // ── 12. Thorough Cleanup ───────────────────────────────────────────────────
+    Storage.prototype.setItem = origSetItem;
+    if (mockAdapterRef) {
+      mockAdapterRef.uploadError = null;
+    }
     try {
       if (window.Cloud && typeof window.Cloud.disable === 'function') {
         await window.Cloud.disable({ clearQueue: true, clearConfig: true, clearMap: true });

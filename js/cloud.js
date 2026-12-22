@@ -17,6 +17,21 @@ window.Cloud = (function () {
   const FIREBASE_CDN_BASE = 'https://www.gstatic.com/firebasejs/11.6.0/';
   const MAX_NAME_LENGTH = 120;
   const MAX_THUMBNAIL_LENGTH = 250000;
+  const MAX_BLOB_BYTES = 5 * 1024 * 1024;
+  const MAX_ATTEMPTS = 5;
+  const RETRY_BASE_DELAY_MS = 2000;
+  const PERMANENT_ERROR_CODES = new Set([
+    'permission-denied',
+    'firestore/permission-denied',
+    'storage/unauthorized',
+    'invalid-argument',
+    'firestore/invalid-argument',
+    'storage/invalid-argument',
+    'payload-too-large',
+    'unauthenticated',
+    'firestore/unauthenticated',
+    'storage/unauthenticated'
+  ]);
 
   // ─── Internal state ──────────────────────────────────────
   let initialized = false;
@@ -37,34 +52,89 @@ window.Cloud = (function () {
 
   const knownCreatedAt = new Map();
   const pendingBackgroundOps = new Set();
+  const memStorage = new Map();
+  const memDirtyKeys = new Set();
 
   // ─── Safe storage & utility helpers ──────────────────────
   function safeGetItem(key) {
-    try {
-      if (typeof localStorage === 'undefined') return null;
-      return localStorage.getItem(key);
-    } catch (err) {
-      return null;
+    if (memDirtyKeys.has(key)) {
+      return memStorage.has(key) ? memStorage.get(key) : null;
     }
+    try {
+      if (typeof localStorage !== 'undefined') {
+        return localStorage.getItem(key);
+      }
+    } catch (err) {
+      // Fall back to in-memory storage
+    }
+    return memStorage.has(key) ? memStorage.get(key) : null;
   }
 
   function safeSetItem(key, value) {
+    const strVal = String(value);
+    memStorage.set(key, strVal);
     try {
-      if (typeof localStorage === 'undefined') return false;
-      localStorage.setItem(key, value);
-      return true;
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(key, strVal);
+        memDirtyKeys.delete(key);
+        return true;
+      }
     } catch (err) {
-      return false;
+      // Fall back to in-memory storage
     }
+    memDirtyKeys.add(key);
+    return true;
   }
 
   function safeRemoveItem(key) {
+    memStorage.delete(key);
     try {
-      if (typeof localStorage === 'undefined') return false;
-      localStorage.removeItem(key);
-      return true;
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(key);
+        memDirtyKeys.delete(key);
+        return true;
+      }
     } catch (err) {
-      return false;
+      // Fall back to in-memory storage
+    }
+    memDirtyKeys.add(key);
+    return true;
+  }
+
+  function createCloudError(code, message) {
+    const err = new Error(message);
+    err.code = code;
+    return err;
+  }
+
+  function getErrorCode(err) {
+    if (!err || typeof err !== 'object') return null;
+    if (typeof err.code === 'string' && err.code) {
+      return err.code;
+    }
+    return null;
+  }
+
+  function isPermanentError(err) {
+    const code = getErrorCode(err);
+    if (!code) return false;
+    return PERMANENT_ERROR_CODES.has(code.toLowerCase());
+  }
+
+  function validateUploadPayload(payload) {
+    if (!payload || !payload.pngBlob || typeof payload.pngBlob.size !== 'number' || !(payload.pngBlob.size > 0)) {
+      throw createCloudError('invalid-argument', 'Artwork image is empty or invalid');
+    }
+    if (!(payload.pngBlob.size < MAX_BLOB_BYTES)) {
+      throw createCloudError('payload-too-large', 'Artwork image exceeds the 5 MB cloud upload limit');
+    }
+    if (payload.hasProject || payload.projectBlob) {
+      if (!payload.projectBlob || typeof payload.projectBlob.size !== 'number' || !(payload.projectBlob.size > 0)) {
+        throw createCloudError('invalid-argument', 'Artwork project data is empty or invalid');
+      }
+      if (!(payload.projectBlob.size < MAX_BLOB_BYTES)) {
+        throw createCloudError('payload-too-large', 'Artwork project exceeds the 5 MB cloud upload limit');
+      }
     }
   }
 
@@ -150,10 +220,18 @@ window.Cloud = (function () {
   }
 
   function sanitizeThumbnail(thumbnail) {
-    if (typeof thumbnail !== 'string') return '';
-    return thumbnail.length > MAX_THUMBNAIL_LENGTH
-      ? thumbnail.slice(0, MAX_THUMBNAIL_LENGTH)
-      : thumbnail;
+    if (typeof thumbnail !== 'string' || !thumbnail) return '';
+    let byteLength;
+    if (typeof TextEncoder !== 'undefined') {
+      byteLength = new TextEncoder().encode(thumbnail).length;
+    } else {
+      try {
+        byteLength = unescape(encodeURIComponent(thumbnail)).length;
+      } catch (err) {
+        byteLength = thumbnail.length;
+      }
+    }
+    return byteLength <= MAX_THUMBNAIL_LENGTH ? thumbnail : '';
   }
 
   function generateCloudId() {
@@ -310,12 +388,14 @@ window.Cloud = (function () {
           const hasLid = entry.localId !== undefined && entry.localId !== null && !Number.isNaN(Number(entry.localId));
           normalized.byCloud[cid] = {
             localId: hasLid ? Number(entry.localId) : null,
-            updatedAt: typeof entry.updatedAt === 'string' ? entry.updatedAt : null
+            updatedAt: typeof entry.updatedAt === 'string' ? entry.updatedAt : null,
+            lastSyncedLocalDate: typeof entry.lastSyncedLocalDate === 'string' ? entry.lastSyncedLocalDate : null
           };
         } else if (typeof entry === 'number' || (typeof entry === 'string' && entry !== '' && !Number.isNaN(Number(entry)))) {
           normalized.byCloud[cid] = {
             localId: Number(entry),
-            updatedAt: null
+            updatedAt: null,
+            lastSyncedLocalDate: null
           };
         }
       });
@@ -328,7 +408,8 @@ window.Cloud = (function () {
         const numId = Number(localKey);
         normalized.byCloud[cid] = {
           localId: Number.isNaN(numId) ? null : numId,
-          updatedAt: null
+          updatedAt: null,
+          lastSyncedLocalDate: null
         };
       }
     });
@@ -358,13 +439,14 @@ window.Cloud = (function () {
     map.byLocal[key] = cloudId;
     map.byCloud[cloudId] = {
       localId: Number.isNaN(numId) ? null : numId,
-      updatedAt: null
+      updatedAt: null,
+      lastSyncedLocalDate: null
     };
     writeMap(map);
     return cloudId;
   }
 
-  function setMapping(localId, cloudId, updatedAt) {
+  function setMapping(localId, cloudId, updatedAt, lastSyncedLocalDate) {
     if (!cloudId) return;
     const map = readMap();
     const hasLocal = localId !== undefined && localId !== null && !Number.isNaN(Number(localId));
@@ -386,7 +468,10 @@ window.Cloud = (function () {
 
     map.byCloud[cloudId] = {
       localId: numId,
-      updatedAt: typeof updatedAt === 'string' ? updatedAt : (prevEntry ? prevEntry.updatedAt : null)
+      updatedAt: typeof updatedAt === 'string' ? updatedAt : (prevEntry ? prevEntry.updatedAt : null),
+      lastSyncedLocalDate: typeof lastSyncedLocalDate === 'string'
+        ? lastSyncedLocalDate
+        : (prevEntry && typeof prevEntry.lastSyncedLocalDate === 'string' ? prevEntry.lastSyncedLocalDate : null)
     };
     writeMap(map);
   }
@@ -417,14 +502,24 @@ window.Cloud = (function () {
       return item && typeof item === 'object' &&
         (item.op === 'upsert' || item.op === 'delete') &&
         typeof item.cloudId === 'string' && item.cloudId.length > 0;
-    }).map((item) => ({
-      op: item.op,
-      cloudId: item.cloudId,
-      localId: item.localId !== undefined && item.localId !== null && !Number.isNaN(Number(item.localId))
-        ? Number(item.localId)
-        : null,
-      queuedAt: typeof item.queuedAt === 'string' ? item.queuedAt : nowIso()
-    }));
+    }).map((item) => {
+      const attempts = typeof item.attempts === 'number' && Number.isFinite(item.attempts) && item.attempts >= 0
+        ? Math.floor(item.attempts)
+        : 0;
+      const nextRetryAt = typeof item.nextRetryAt === 'number' && Number.isFinite(item.nextRetryAt) && item.nextRetryAt >= 0
+        ? item.nextRetryAt
+        : 0;
+      return {
+        op: item.op,
+        cloudId: item.cloudId,
+        localId: item.localId !== undefined && item.localId !== null && !Number.isNaN(Number(item.localId))
+          ? Number(item.localId)
+          : null,
+        queuedAt: typeof item.queuedAt === 'string' ? item.queuedAt : nowIso(),
+        attempts: attempts,
+        nextRetryAt: nextRetryAt
+      };
+    });
   }
 
   function writeQueue(queue) {
@@ -440,9 +535,39 @@ window.Cloud = (function () {
       localId: localId !== undefined && localId !== null && !Number.isNaN(Number(localId))
         ? Number(localId)
         : null,
-      queuedAt: nowIso()
+      queuedAt: nowIso(),
+      attempts: 0,
+      nextRetryAt: 0
     });
     writeQueue(queue);
+  }
+
+  function updateQueuedOp(cloudId, expectedOp, expectedQueuedAt, patch) {
+    if (!cloudId || !patch || typeof patch !== 'object') return false;
+    const queue = readQueue();
+    let updated = false;
+    const next = queue.map((entry) => {
+      if (entry.cloudId !== cloudId) return entry;
+      if (expectedOp && entry.op !== expectedOp) return entry;
+      if (expectedQueuedAt && entry.queuedAt !== expectedQueuedAt) return entry;
+      updated = true;
+      return {
+        op: entry.op,
+        cloudId: entry.cloudId,
+        localId: entry.localId,
+        queuedAt: entry.queuedAt,
+        attempts: typeof patch.attempts === 'number' && Number.isFinite(patch.attempts) && patch.attempts >= 0
+          ? Math.floor(patch.attempts)
+          : entry.attempts,
+        nextRetryAt: typeof patch.nextRetryAt === 'number' && Number.isFinite(patch.nextRetryAt) && patch.nextRetryAt >= 0
+          ? patch.nextRetryAt
+          : entry.nextRetryAt
+      };
+    });
+    if (updated) {
+      writeQueue(next);
+    }
+    return updated;
   }
 
   function dequeueMatchingOp(cloudId, expectedOp, expectedQueuedAt) {
@@ -795,8 +920,14 @@ window.Cloud = (function () {
     let projectStoragePath = null;
 
     if (record.project && typeof record.project === 'object') {
+      project = record.project;
       projectJson = JSON.stringify(record.project);
-      project = JSON.parse(projectJson);
+      projectBlob = new Blob([projectJson], { type: 'application/json' });
+      projectStoragePath = 'artworks/' + uid + '/' + cloudId + '.project.json';
+      hasProject = true;
+    } else if (typeof record.project === 'string' && record.project.length > 0) {
+      project = null;
+      projectJson = record.project;
       projectBlob = new Blob([projectJson], { type: 'application/json' });
       projectStoragePath = 'artworks/' + uid + '/' + cloudId + '.project.json';
       hasProject = true;
@@ -1018,11 +1149,13 @@ window.Cloud = (function () {
       const user = await ensureAdapterReady();
       const uid = (user && user.uid) || 'anonymous';
       const payload = buildUploadPayload(record, cloudId, uid);
+      validateUploadPayload(payload);
       const result = await activeAdapter.uploadArtwork(payload);
       const finalCloudId = (result && result.cloudId) || cloudId;
       const updatedAt = (result && result.updatedAt) || payload.updatedAt;
+      const lastSyncedLocalDate = typeof record.date === 'string' ? record.date : updatedAt;
 
-      setMapping(localId, finalCloudId, updatedAt);
+      setMapping(localId, finalCloudId, updatedAt, lastSyncedLocalDate);
       knownCreatedAt.set(finalCloudId, payload.createdAt);
       dequeueMatchingOp(cloudId, 'upsert');
       if (finalCloudId !== cloudId) {
@@ -1040,8 +1173,22 @@ window.Cloud = (function () {
         updatedAt: updatedAt
       };
     } catch (err) {
-      enqueueOp('upsert', cloudId, localId);
       lastError = err && err.message ? err.message : String(err);
+      if (isPermanentError(err)) {
+        dequeueMatchingOp(cloudId);
+        currentState = 'error';
+        renderUI();
+        return {
+          synced: false,
+          queued: false,
+          permanent: true,
+          cloudId: cloudId,
+          localId: localId,
+          error: lastError,
+          code: getErrorCode(err)
+        };
+      }
+      enqueueOp('upsert', cloudId, localId);
       currentState = isOnline() ? 'error' : 'offline';
       renderUI();
       return {
@@ -1088,27 +1235,43 @@ window.Cloud = (function () {
       renderUI();
       return { deleted: true, queued: false, cloudId: cloudId, localId: numId };
     } catch (err) {
+      lastError = err && err.message ? err.message : String(err);
+      if (isPermanentError(err)) {
+        dequeueMatchingOp(cloudId);
+        currentState = 'error';
+        renderUI();
+        return {
+          deleted: false,
+          queued: false,
+          permanent: true,
+          cloudId: cloudId,
+          localId: numId,
+          error: lastError,
+          code: getErrorCode(err)
+        };
+      }
       enqueueOp('delete', cloudId, numId);
       removeMapping(numId, cloudId);
       knownCreatedAt.delete(cloudId);
-      lastError = err && err.message ? err.message : String(err);
       currentState = isOnline() ? 'error' : 'offline';
       renderUI();
       return { deleted: false, queued: true, cloudId: cloudId, localId: numId, error: lastError };
     }
   }
 
-  async function flushQueue() {
+  async function flushQueue(options) {
     if (flushPromise) {
       return flushPromise;
     }
+
+    const force = Boolean(options && options.force);
 
     flushPromise = (async () => {
       await waitForBackgroundOps();
 
       const initialQueue = readQueue();
       if (!isEnabled()) {
-        return { flushed: 0, failed: 0, remaining: initialQueue.length };
+        return { flushed: 0, failed: 0, quarantined: 0, deferred: 0, remaining: initialQueue.length };
       }
 
       if (initialQueue.length === 0) {
@@ -1116,13 +1279,40 @@ window.Cloud = (function () {
           currentState = 'idle';
         }
         renderUI();
-        return { flushed: 0, failed: 0, remaining: 0 };
+        return { flushed: 0, failed: 0, quarantined: 0, deferred: 0, remaining: 0 };
       }
 
       if (!isOnline()) {
         currentState = 'offline';
         renderUI();
-        return { flushed: 0, failed: 0, remaining: initialQueue.length };
+        return { flushed: 0, failed: 0, quarantined: 0, deferred: 0, remaining: initialQueue.length };
+      }
+
+      const now = Date.now();
+      let quarantined = 0;
+      const dueItems = [];
+      for (let i = 0; i < initialQueue.length; i++) {
+        const item = initialQueue[i];
+        if ((item.attempts || 0) >= MAX_ATTEMPTS) {
+          dequeueMatchingOp(item.cloudId, item.op, item.queuedAt);
+          quarantined++;
+          continue;
+        }
+        if (force || !item.nextRetryAt || item.nextRetryAt <= now) {
+          dueItems.push(item);
+        }
+      }
+
+      if (dueItems.length === 0) {
+        const remainingAfterCheck = readQueue().length;
+        renderUI();
+        return {
+          flushed: 0,
+          failed: 0,
+          quarantined: quarantined,
+          deferred: remainingAfterCheck,
+          remaining: remainingAfterCheck
+        };
       }
 
       currentState = 'syncing';
@@ -1136,15 +1326,22 @@ window.Cloud = (function () {
         lastError = err && err.message ? err.message : String(err);
         currentState = isOnline() ? 'error' : 'offline';
         renderUI();
-        return { flushed: 0, failed: initialQueue.length, remaining: readQueue().length };
+        const remainingNow = readQueue().length;
+        return {
+          flushed: 0,
+          failed: dueItems.length,
+          quarantined: quarantined,
+          deferred: Math.max(0, remainingNow - dueItems.length),
+          remaining: remainingNow
+        };
       }
 
       const uid = (user && user.uid) || 'anonymous';
       let flushed = 0;
       let failed = 0;
 
-      for (let i = 0; i < initialQueue.length; i++) {
-        const item = initialQueue[i];
+      for (let i = 0; i < dueItems.length; i++) {
+        const item = dueItems[i];
         try {
           if (item.op === 'upsert') {
             let record = null;
@@ -1157,10 +1354,12 @@ window.Cloud = (function () {
               continue;
             }
             const payload = buildUploadPayload(record, item.cloudId, uid);
+            validateUploadPayload(payload);
             const res = await activeAdapter.uploadArtwork(payload);
             const finalCloudId = (res && res.cloudId) || item.cloudId;
             const updatedAt = (res && res.updatedAt) || payload.updatedAt;
-            setMapping(item.localId, finalCloudId, updatedAt);
+            const lastSyncedLocalDate = typeof record.date === 'string' ? record.date : updatedAt;
+            setMapping(item.localId, finalCloudId, updatedAt, lastSyncedLocalDate);
             knownCreatedAt.set(finalCloudId, payload.createdAt);
             dequeueMatchingOp(item.cloudId, item.op, item.queuedAt);
             flushed++;
@@ -1174,10 +1373,29 @@ window.Cloud = (function () {
         } catch (err) {
           failed++;
           lastError = err && err.message ? err.message : String(err);
+          if (isPermanentError(err)) {
+            dequeueMatchingOp(item.cloudId, item.op, item.queuedAt);
+            quarantined++;
+          } else {
+            const nextAttempts = (item.attempts || 0) + 1;
+            if (nextAttempts >= MAX_ATTEMPTS) {
+              dequeueMatchingOp(item.cloudId, item.op, item.queuedAt);
+              quarantined++;
+            } else {
+              const nextRetryAt = Date.now() + RETRY_BASE_DELAY_MS * Math.pow(2, nextAttempts - 1);
+              updateQueuedOp(item.cloudId, item.op, item.queuedAt, {
+                attempts: nextAttempts,
+                nextRetryAt: nextRetryAt
+              });
+            }
+          }
         }
       }
 
-      const remaining = readQueue().length;
+      const afterQueue = readQueue();
+      const remaining = afterQueue.length;
+      const afterNow = Date.now();
+      const deferred = afterQueue.filter((entry) => entry.nextRetryAt && entry.nextRetryAt > afterNow).length;
       if (flushed > 0) {
         lastSyncAt = nowIso();
       }
@@ -1190,7 +1408,13 @@ window.Cloud = (function () {
       }
 
       renderUI();
-      return { flushed: flushed, failed: failed, remaining: remaining };
+      return {
+        flushed: flushed,
+        failed: failed,
+        quarantined: quarantined,
+        deferred: deferred,
+        remaining: remaining
+      };
     })();
 
     try {
@@ -1291,8 +1515,17 @@ window.Cloud = (function () {
 
         // Write via unwrapped Gallery.save so pulling NEVER triggers a re-upload loop
         const savedId = await saveLocalRaw.call(window.Gallery, thumb, fullImg, name, saveOpts);
+        let savedRec = null;
+        if (typeof window.Gallery.getById === 'function') {
+          try {
+            savedRec = await window.Gallery.getById(savedId);
+          } catch (err) {
+            savedRec = null;
+          }
+        }
+        const savedLocalDate = savedRec && typeof savedRec.date === 'string' ? savedRec.date : nowIso();
         const remoteUpdatedAt = remote.updatedAt || meta.updatedAt || nowIso();
-        setMapping(savedId, cloudId, remoteUpdatedAt);
+        setMapping(savedId, cloudId, remoteUpdatedAt, savedLocalDate);
         if (remote.createdAt || meta.createdAt) {
           knownCreatedAt.set(cloudId, remote.createdAt || meta.createdAt);
         }
@@ -1539,7 +1772,7 @@ window.Cloud = (function () {
 
   // ─── Grown-ups' Corner UI Injection ──────────────────────
   async function syncAllLocalAndFlush() {
-    await flushQueue();
+    await flushQueue({ force: true });
     if (typeof window !== 'undefined' && window.Gallery && typeof window.Gallery.getAll === 'function') {
       const artworks = (await window.Gallery.getAll()) || [];
       const map = readMap();
@@ -1548,9 +1781,21 @@ window.Cloud = (function () {
         if (!art || art.id === undefined || art.id === null) continue;
         const cid = map.byLocal[String(art.id)];
         const mapped = cid ? map.byCloud[cid] : null;
-        const artMs = parseTimeMs(art.date);
-        const syncedMs = mapped ? parseTimeMs(mapped.updatedAt) : 0;
-        if (!cid || (artMs > 0 && artMs > syncedMs)) {
+        let shouldUpload = false;
+        if (!cid) {
+          shouldUpload = true;
+        } else if (mapped && mapped.lastSyncedLocalDate) {
+          shouldUpload = Boolean(
+            art.date &&
+            art.date !== mapped.lastSyncedLocalDate &&
+            parseTimeMs(art.date) > parseTimeMs(mapped.lastSyncedLocalDate)
+          );
+        } else {
+          const artMs = parseTimeMs(art.date);
+          const syncedMs = mapped ? parseTimeMs(mapped.updatedAt) : 0;
+          shouldUpload = artMs > 0 && artMs > syncedMs;
+        }
+        if (shouldUpload) {
           await syncArtwork(art);
         }
       }
@@ -1800,6 +2045,7 @@ window.Cloud = (function () {
     syncArtwork,
     deleteArtwork,
     flushQueue,
+    syncAllLocalAndFlush,
     pullToLocalGallery,
     linkParentGoogleAccount
   };
