@@ -9,7 +9,12 @@ process.chdir(import.meta.dirname);
 const types = { '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.html': 'text/html', '.png': 'image/png' };
 const assets = new Set(readdirSync('site', { recursive: true }).filter(f => types[extname(f)]));
 const server = createServer((req, res) => {
-  const name = new URL(req.url, 'http://localhost').pathname.slice(1) || 'index.html';
+  // Firebase Hosting clean URLs redirect explicit HTML paths.
+  const path = new URL(req.url, 'http://localhost').pathname;
+  if (path === '/index.html' || path === '/privacy.html') {
+    return res.writeHead(301, { Location: path === '/index.html' ? '/' : '/privacy' }).end();
+  }
+  const name = path === '/privacy' ? 'privacy.html' : path.slice(1) || 'index.html';
   if (!assets.has(name)) return res.writeHead(404).end();
   res.writeHead(200, { 'Content-Type': types[extname(name)] });
   res.end(readFileSync('site/' + name));
@@ -20,7 +25,7 @@ const origin = 'http://127.0.0.1:' + server.address().port;
 let browser;
 try {
   browser = await chromium.launch();
-  for (const [width, height] of [[1366, 900], [390, 844]]) {
+  async function session(width, height, mode, offline) {
     const context = await browser.newContext({ viewport: { width, height }, hasTouch: width < 500 });
     const page = await context.newPage();
     const errors = [];
@@ -29,17 +34,54 @@ try {
       if (r.url().startsWith(origin + '/') && r.status() >= 400) errors.push(r.status() + ' ' + r.url());
     });
     await context.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort());
-    await page.goto(origin + '/?mode=kids');
-    const result = await page.evaluate(readFileSync('../art-desk.browser.js', 'utf8'));
-    assert(result.passed > 0 && result.passed === result.checks.length);
-    console.log(width, result.passed, 'art desk checks passed');
+    await page.goto(origin + '/?mode=' + mode);
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
-    await context.setOffline(true);
+    if (offline) await context.setOffline(true);
+    return { context, page, errors };
+  }
+
+  async function run(page, name) {
+    const result = await page.evaluate(readFileSync('../' + name + '.browser.js', 'utf8'));
+    assert(result.passed > 0 && result.passed === result.checks.length);
+    console.log(name, result.passed, 'checks passed');
+    return result;
+  }
+
+  for (const [width, height] of [[1366, 900], [390, 844]]) {
+    const { context, page, errors } = await session(width, height, 'kids', true);
     const response = await page.reload();
     assert(response.fromServiceWorker(), 'Offline page must be served by service worker');
     await page.waitForFunction(() => !!window.CanvasManager?.getCanvas());
+    assert.equal(await page.evaluate(() => navigator.onLine), false);
+    await run(page, 'art-desk');
+    await page.goto(origin + '/privacy');
+    assert((await page.locator('h1').innerText()).includes('Privacy Policy'));
+    await page.goto(origin + '/index.html');
+    await page.waitForFunction(() => !!window.CanvasManager?.getCanvas());
     assert.deepEqual(errors, []);
     console.log(width, 'offline canvas initialized');
+    await context.close();
+  }
+
+  // Each suite needs fresh IndexedDB. Both recovery phases share one tab.
+  for (const [name, mode, offline] of [
+    ['editable-projects', 'studio', false],
+    ['movable-sticker', 'kids', false],
+    ['editable-recovery', 'studio', false],
+    ['editable-recovery', 'studio', true],
+  ]) {
+    const { context, page, errors } = await session(1366, 900, mode, offline);
+    const result = await run(page, name);
+    if (name === 'editable-recovery') {
+      assert.equal(result.phase, 1);
+      const response = await page.reload();
+      if (offline) assert(response.fromServiceWorker());
+      await page.waitForSelector('#mainCanvas');
+      const restored = await run(page, name);
+      assert.equal(restored.phase, 2);
+      assert.equal(restored.online, !offline);
+    }
+    assert.deepEqual(errors, []);
     await context.close();
   }
 } finally {

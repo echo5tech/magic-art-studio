@@ -45,30 +45,80 @@ window.Gallery = (function () {
   }
 
   /**
-   * Save a new artwork.
+   * Save an artwork; resolves with its record ID once the write has committed.
+   * The old record survives untouched if anything in the write fails.
    * @param {string} thumbnail - Data URL of the thumbnail image
-   * @param {string} fullImage - Data URL of the full-size image
-   * @param {string} name - Optional name for the artwork
+   * @param {string} fullImage - Data URL of the flattened full-size image
+   * @param {string} name - Optional name for a new artwork
+   * @param {object} [options]
+   * @param {number} [options.id] - Record to update. If it has been deleted the
+   *   artwork is added under a new ID; a deleted ID is never brought back.
+   * @param {object} [options.project] - Editable layers (CanvasManager.snapshotProject)
+   * @param {object} [options.recovery] - Matching autosave record, committed in
+   *   the same transaction so recovery always knows the artwork's ID
    */
-  function save(thumbnail, fullImage, name) {
+  function save(thumbnail, fullImage, name, options) {
+    const { id, project, recovery } = options || {};
     return new Promise((resolve, reject) => {
       if (!db) return reject(new Error('DB not initialized'));
 
-      const transaction = db.transaction([STORE_NAME], 'readwrite');
+      const withRecovery = !!recovery && db.objectStoreNames.contains(AUTOSAVE_STORE);
+      const transaction = db.transaction(withRecovery ? [STORE_NAME, AUTOSAVE_STORE] : [STORE_NAME], 'readwrite');
       const store = transaction.objectStore(STORE_NAME);
+      const fields = { thumbnail, fullImage, date: new Date().toISOString() };
+      if (project) fields.project = project;
 
-      const artwork = {
-        thumbnail,
-        fullImage,
-        name: name || 'Untitled',
-        date: new Date().toISOString()
+      let savedId;
+      const finish = (key) => {
+        savedId = key;
+        if (withRecovery) {
+          transaction.objectStore(AUTOSAVE_STORE).put({ ...recovery, galleryId: key }, AUTOSAVE_KEY);
+        }
+      };
+      const add = () => {
+        const request = store.add({ ...fields, name: name || 'Untitled' });
+        request.onsuccess = () => finish(request.result);
       };
 
-      const request = store.add(artwork);
+      if (id === undefined || id === null) {
+        add();
+      } else {
+        const lookup = store.get(id);
+        lookup.onsuccess = () => {
+          if (!lookup.result) { add(); return; }
+          const artwork = { ...lookup.result, ...fields };
+          if (!project) delete artwork.project;   // never pair old layers with a new image
+          store.put(artwork).onsuccess = () => finish(id);
+        };
+      }
 
-      transaction.oncomplete = () => resolve(request.result);
+      transaction.oncomplete = () => resolve(savedId);
+      // A failed request always aborts the transaction, so this covers errors too
       transaction.onabort = () => reject(transaction.error || new Error('Storage transaction aborted'));
-      transaction.onerror = () => reject(transaction.error);
+    });
+  }
+
+  /**
+   * What the grid needs, newest first. Walks a cursor so the full-size images
+   * and layers of the whole gallery are never held in memory together.
+   */
+  function listArtworks() {
+    return new Promise((resolve, reject) => {
+      if (!db) return reject(new Error('DB not initialized'));
+      const transaction = db.transaction([STORE_NAME], 'readonly');
+      const request = transaction.objectStore(STORE_NAME).openCursor();
+      const artworks = [];
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) return;
+        const { id, name, date, thumbnail } = cursor.value;
+        artworks.push({ id, name, date, thumbnail });
+        cursor.continue();
+      };
+      transaction.oncomplete = () => resolve(
+        artworks.sort((a, b) => String(b.date).localeCompare(String(a.date)) || b.id - a.id)
+      );
+      transaction.onabort = () => reject(transaction.error || new Error('Storage transaction aborted'));
     });
   }
 
@@ -125,15 +175,28 @@ window.Gallery = (function () {
 
   /**
    * Autosave snapshot (single record, best-effort crash recovery).
-   * Record shape: { fullImage: dataURL, savedAt: ISO string }
+   * Record shape: { fullImage: dataURL, savedAt: ISO string } plus, since
+   * editable projects: { project, paperId, galleryId, gallerySaved }.
+   * @param {boolean} [inheritId] - a gallery save of this paper is in flight:
+   *   keep the ID it stores, which the caller can't know yet
    */
-  function putAutosave(record) {
+  function putAutosave(record, inheritId) {
     return new Promise((resolve, reject) => {
       if (!db || !db.objectStoreNames.contains(AUTOSAVE_STORE)) {
         return reject(new Error('Autosave store not available'));
       }
       const transaction = db.transaction([AUTOSAVE_STORE], 'readwrite');
-      const request = transaction.objectStore(AUTOSAVE_STORE).put(record, AUTOSAVE_KEY);
+      const store = transaction.objectStore(AUTOSAVE_STORE);
+      if (inheritId) {
+        const lookup = store.get(AUTOSAVE_KEY);
+        lookup.onsuccess = () => {
+          const previous = lookup.result;
+          const samePaper = previous && record.paperId && previous.paperId === record.paperId;
+          store.put(samePaper ? { ...record, galleryId: previous.galleryId ?? record.galleryId } : record, AUTOSAVE_KEY);
+        };
+      } else {
+        store.put(record, AUTOSAVE_KEY);
+      }
       transaction.oncomplete = () => resolve();
       transaction.onabort = () => reject(transaction.error || new Error('Storage transaction aborted'));
       transaction.onerror = () => reject(transaction.error);
@@ -168,13 +231,14 @@ window.Gallery = (function () {
   /**
    * Render the gallery grid in the modal.
    * @param {HTMLElement} container - The gallery grid container
-   * @param {function} onLoad - Callback when user selects a drawing to load
+   * @param {function} onLoad - Callback when user selects a drawing to load;
+   *   receives { id, name, date, thumbnail }, use getById for the picture
    * @param {function} [onDeleteRequest] - Optional (art, doDelete) hook so the
    *   app can confirm before deleting; doDelete removes + re-renders.
    */
   async function renderGallery(container, onLoad, onDeleteRequest) {
     try {
-      const artworks = await getAll();
+      const artworks = await listArtworks();
 
       if (artworks.length === 0) {
         container.innerHTML = `
@@ -189,8 +253,7 @@ window.Gallery = (function () {
 
       container.innerHTML = '';
 
-      // Show newest first
-      artworks.reverse().forEach((art) => {
+      artworks.forEach((art) => {
         const item = document.createElement('div');
         item.className = 'gallery-item';
         const dateStr = new Date(art.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });

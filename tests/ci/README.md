@@ -12,6 +12,6 @@ On a fresh Linux runner, add `--with-deps` to the browser install command.
 
 The build stages tracked files under `tests/ci/site/` using the current Firebase Hosting exclusions. Add new files to Git before testing. Review the public file allowlist in `build.mjs` when introducing new asset types. The generated site and test dependencies are excluded from Hosting.
 
-Playwright serves that directory on loopback and runs the existing art desk checks in fresh desktop and phone-sized Chromium contexts. It then reloads offline through the service worker and checks canvas initialization.
+Playwright serves that directory on loopback and simulates Firebase clean URL redirects. Fresh desktop and phone-sized Chromium sessions reload offline before running the art desk checks. Separate sessions test editable projects, movable stickers and crash recovery both online and offline.
 
 GitHub runs **Build and test** on pull requests targeting master, pushes to master and manual runs. Successful jobs retain the tested site for seven days. The artifact name includes the tested SHA (the merge commit for a pull request). No Firebase credentials or deployment steps are used. A green check gives reviewers test evidence only. Production requires separate approval.

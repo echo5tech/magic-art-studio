@@ -11,7 +11,7 @@
  *  - Google Fonts: cache-first runtime cache (font files are immutable).
  */
 
-const VERSION = 'v21';
+const VERSION = 'v24';
 const PRECACHE = `magic-art-studio-${VERSION}`;
 const FONT_CACHE = 'magic-art-fonts-v1';
 
@@ -19,7 +19,6 @@ const FONT_CACHE = 'magic-art-fonts-v1';
 // strings; fetch matching uses ignoreSearch).
 const ASSETS = [
   './',
-  './index.html',
   './privacy.html',
   './styles.css',
   './studio.css',
@@ -123,24 +122,27 @@ async function cacheFirst(request, cacheName) {
 
 async function networkFirst(request) {
   const cache = await caches.open(PRECACHE);
-  // Only the app shell may refresh the './index.html' cache slot — other
-  // pages (privacy.html) cache under their own URL, or offline boot would
-  // serve the wrong page as the app.
-  const url = new URL(request.url);
-  const isShell = url.pathname.endsWith('/') || url.pathname.endsWith('/index.html');
+  // Firebase redirects /index.html to /. A redirected response cannot
+  // satisfy an offline navigation, so use the direct root response throughout.
+  const path = new URL(request.url).pathname;
+  const root = new URL(self.registration.scope).pathname;
+  const key = path === root || path === root + 'index.html' ? './'
+    : path === root + 'privacy' || path === root + 'privacy.html' ? './privacy.html'
+    : request;
   try {
     const response = await fetch(request);
-    if (response && response.status === 200) {
-      cache.put(isShell ? './index.html' : request, response.clone());
+    if (response.status === 200 && !response.redirected) {
+      cache.put(key, response.clone());
     }
     return response;
   } catch (err) {
-    const cached = await cache.match(isShell ? './index.html' : request, { ignoreSearch: true });
-    if (cached) return cached;
-    // Unknown page while offline: fall back to the app shell
-    const shell = await cache.match('./index.html');
-    if (shell) return shell;
-    throw err;
+    const cached = await cache.match(key, { ignoreSearch: true }) || await cache.match('./');
+    if (!cached) throw err;
+    // The privacy page can also be precached through a clean-URL redirect.
+    if (cached.redirected) {
+      return new Response(cached.body, { status: cached.status, headers: cached.headers });
+    }
+    return cached;
   }
 }
 

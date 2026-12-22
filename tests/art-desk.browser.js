@@ -149,26 +149,32 @@
   assert($('#confirmDialog').classList.contains('visible'), 'New picture asks before replacing existing work');
   click('#confirmCancel');
   assert(picture() === beforeIdea, 'Cancel keeps every pixel intact');
+  // An already saved picture needs no archive, so give it one unsaved edit.
+  draw([[.3,.75], [.45,.9], [.45,.9]]);
+  const edited = picture();
+  assert(edited !== beforeIdea, 'Saved picture can still be edited');
   const originalSave = Gallery.save;
   try {
     Gallery.save = () => Promise.reject(new Error('Simulated storage full'));
     click('#btn-new');
     click('#confirmOk');
     await wait(50);
-    assert(picture() === beforeIdea && cm.isDirty(), 'Failed archive keeps current artwork intact');
+    assert(picture() === edited && cm.isDirty(), 'Failed archive keeps current artwork intact');
   } finally { Gallery.save = originalSave; }
   const beforeArchive = (await Gallery.getAll()).length;
   click('#btn-new');
   click('#confirmOk');
-  await wait(250);
-  assert((await Gallery.getAll()).length === beforeArchive + 1, 'New picture archives the previous artwork');
+  await wait(400);
+  const archived = await Gallery.getAll();
+  assert(archived.length === beforeArchive && archived.some(art => art.fullImage === edited),
+    'New picture archives unsaved edits into the artwork already in My art');
   assert(!cm.isDirty() && !cm.canUndo(), 'New picture provides a clean sheet');
 
   click('#btn-gallery');
   await wait(150);
   click('#galleryGrid .gallery-item__open');
-  await wait(200);
-  assert(picture() === beforeIdea, 'Opening saved artwork restores the original pixels');
+  await wait(400);
+  assert(picture() === edited, 'Opening saved artwork restores the original pixels');
   cm.clearCanvas();
 
   click('#btn-templates');
