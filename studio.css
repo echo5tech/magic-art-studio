@@ -276,5 +276,24 @@ button:focus-visible { outline: 3px solid #6A85BA; outline-offset: 3px; }
   .tool-dock .family-btn__label { display: none; }
 }
 
+/* Smaller / Bigger stand in for the footer while a sticker is selected. */
+.desk-footer.has-sticker { justify-content: center; }
+.desk-footer.has-sticker > :not(.sticker-size) { display: none; }
+.sticker-size { display: flex; gap: 10px; }
+.sticker-size__btn { min-width: 120px; height: 48px; padding: 0 16px; display: flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid #C9D9C2; border-radius: 15px; background: #E9EFE3; color: #496042; cursor: pointer; font: 800 13px var(--font-display); }
+.sticker-size__btn > span:first-child { font-size: 26px; line-height: 1; }
+.sticker-size__btn:disabled { opacity: .4; cursor: default; }
+.sticker-size__btn--remove { border-color: #E3C4BC; background: #F6E6E1; color: #8A4A3C; }
+@media (max-width: 420px) {
+  /* Three controls share a narrow phone row; each keeps a 44px+ target */
+  .sticker-size { gap: 8px; }
+  .sticker-size__btn { min-width: 76px; padding: 0 10px; }
+}
+@media (max-height: 500px) and (min-width: 600px) {
+  /* Shares its row with the quick colors */
+  .sticker-size__btn { min-width: 52px; width: 52px; height: 44px; padding: 0; }
+  .sticker-size__label { display: none; }
+}
+
 /* A small visual hint that these familiar tools also have more brushes. */
 #family-draw::after, #family-magic::after { content: "··"; position: absolute; right: 6px; top: 1px; font-size: 13px; color: #8A947D; }

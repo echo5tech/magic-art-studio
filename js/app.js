@@ -205,6 +205,11 @@
       window.Layers.render();
       updateUndoRedoState();
     });
+    // Also covers changes that don't re-render the panel, like layer opacity
+    window.CanvasManager.onContentChanged(() => {
+      setSaveStatus('Saving…', 'saving');
+      scheduleAutosave();
+    });
 
     // Build UI
     buildColorPicker();
@@ -224,6 +229,7 @@
     setupModalEvents();
     setupKeyboardShortcuts();
     setupTextTool();
+    setupStickerSize();
     setupEyedropper();
     setupCursorPreview();
     setupOpacitySlider();
@@ -623,8 +629,11 @@
     const ctx = activeCtx();
     const tool = getActiveTool();
     // Let the tool reset its internal stroke state (any pixels it draws are
-    // wiped by abortStroke right after)
-    if (tool && tool.onPointerUp && ctx) {
+    // wiped by abortStroke right after). Tools whose pointer-up commits
+    // something other than pixels provide onPointerCancel instead.
+    if (tool && tool.onPointerCancel) {
+      tool.onPointerCancel();
+    } else if (tool && tool.onPointerUp && ctx) {
       tool.onPointerUp(ctx, 0, 0, { ...state });
     }
     if (ctx) ctx.globalAlpha = 1.0;
@@ -960,6 +969,7 @@
     document.getElementById('btn-new')?.addEventListener('click', () => {
       startFreshPaper('📄', 'Keep this picture and start a new one?', () => {
         window.CanvasManager.clearCanvas();
+        paper = makePaper();
         window.Gallery.clearAutosave().catch(() => {});
         window.AudioManager.play('clear');
         window.showToast('🎨 A fresh page, a new adventure!', 1800);
@@ -1311,6 +1321,43 @@
     });
   }
 
+  // ─── Selected sticker: Smaller / Bigger ──────────────────
+  function setupStickerSize() {
+    const cm = window.CanvasManager;
+    const controls = document.getElementById('stickerSize');
+    const buttons = [
+      [document.getElementById('stickerSmaller'), 0.8],
+      [document.getElementById('stickerBigger'), 1.25]
+    ];
+    if (!controls) return;
+
+    buttons.forEach(([button, factor]) => {
+      button.addEventListener('click', () => {
+        if (paperChangeInFlight || state.isDrawing) return;
+        if (!cm.resizeSelectedSticker(factor)) return;
+        window.AudioManager.play('click');
+        buzz(10);
+        updateUndoRedoState();
+      });
+    });
+
+    document.getElementById('stickerRemove')?.addEventListener('click', () => {
+      if (paperChangeInFlight || state.isDrawing) return;
+      if (!cm.removeSelectedSticker()) return;
+      window.AudioManager.play('click');
+      buzz(10);
+      updateUndoRedoState();
+    });
+
+    // The controls borrow the footer's place, so the paper never moves
+    cm.onStickersChanged(() => {
+      const selected = !!cm.getSelectedSticker();
+      controls.hidden = !selected;
+      controls.parentElement.classList.toggle('has-sticker', selected);
+      buttons.forEach(([button, factor]) => { button.disabled = !cm.canResizeSticker(factor); });
+    });
+  }
+
   // ─── Shape Tool Panel ────────────────────────────────────
   function setupShapePanel() {
     document.querySelectorAll('.shape-btn[data-shape]').forEach((btn) => {
@@ -1611,27 +1658,123 @@
     cancelBtn.focus();
   }
 
-  // Archive before replacing the paper. A failed save leaves the current picture intact.
+  function isConfirmOpen() {
+    return document.getElementById('confirmDialog').classList.contains('visible');
+  }
+
+  // Ask, then archive before replacing the paper. A failed save leaves the
+  // current picture intact.
   function startFreshPaper(icon, message, onReady) {
+    if (paperChangeInFlight || isConfirmOpen()) return;
+    if (!window.CanvasManager.isDirty()) { replacePaper(onReady); return; }
+    showConfirmDialog(icon, message, () => replacePaper(onReady),
+      { okLabel: 'Save & start', cancelLabel: 'Keep drawing' });
+  }
+
+  /** onReady must swap the picture AND `paper` synchronously. */
+  async function replacePaper(onReady) {
     if (paperChangeInFlight) return;
-    if (!window.CanvasManager.isDirty()) { onReady(); return; }
-    showConfirmDialog(icon, message, async () => {
-      if (paperChangeInFlight) return;
-      paperChangeInFlight = true;
-      try {
-        await window.Gallery.save(
-          window.CanvasManager.getThumbnail(200),
-          window.CanvasManager.exportDataURL(),
-          'Artwork ' + new Date().toLocaleDateString()
-        );
-        onReady();
-      } catch (error) {
-        window.showToast('Your picture is still here. Tap Save and try again.', 3000);
-        setSaveStatus('Couldn’t save · picture kept', 'error');
-      } finally {
-        paperChangeInFlight = false;
+    paperChangeInFlight = true;
+    try {
+      if (state.isDrawing) cancelActiveStroke();
+      // A first Save still in flight is about to tell us this picture's ID
+      if (gallerySave) await gallerySave.catch(() => {});
+      // Something may still change the picture during a save (undo key, photo
+      // finishing to load): archive again rather than drop that change
+      for (let attempt = 0; hasUnsavedWork(); attempt++) {
+        if (attempt === 3) throw new Error('Picture kept changing while saving');
+        await savePaper();
       }
-    }, { okLabel: 'Save & start', cancelLabel: 'Keep drawing' });
+      onReady();
+    } catch (error) {
+      console.error('Failed to replace the picture:', error);
+      window.showToast('Your picture is still here. Tap Save and try again.', 3000);
+      setSaveStatus('Couldn’t save · picture kept', 'error');
+    } finally {
+      paperChangeInFlight = false;
+    }
+  }
+
+  // ─── Current picture ─────────────────────────────────────
+  // Which gallery record the paper belongs to, and which CanvasManager
+  // revision that record holds. Replaced whenever the picture is replaced, so
+  // a late callback can never mark or rename a different picture.
+  const NEVER_SAVED = -1;
+  let paper = makePaper();
+  let gallerySave = null;   // in-flight gallery write; there is never more than one
+
+  function makePaper(galleryId, savedRevision, id) {
+    return {
+      id: id || Date.now().toString(36) + '-' + Math.random().toString(36).slice(2),
+      galleryId: galleryId ?? null,
+      savedRevision: savedRevision ?? NEVER_SAVED
+    };
+  }
+
+  function hasUnsavedWork() {
+    return window.CanvasManager.isDirty() && window.CanvasManager.getRevision() !== paper.savedRevision;
+  }
+
+  function recoveryRecord(project, fullImage, gallerySaved) {
+    return {
+      fullImage, project, gallerySaved,
+      paperId: paper.id,
+      galleryId: paper.galleryId,
+      savedAt: new Date().toISOString()
+    };
+  }
+
+  /** Write the paper to its own gallery record (created on the first save). */
+  function savePaper() {
+    if (gallerySave) return gallerySave;
+    gallerySave = writePaper().finally(() => { gallerySave = null; });
+    return gallerySave;
+  }
+
+  async function writePaper() {
+    const cm = window.CanvasManager;
+    const target = paper;
+    // A half-finished stroke may still be cancelled, so never call that saved
+    const revision = state.isDrawing ? NEVER_SAVED : cm.getRevision();
+    const project = cm.snapshotProject();
+    const fullImage = cm.exportDataURL();
+    const recovery = cm.isDirty() && !state.isDrawing ? recoveryRecord(project, fullImage, true) : null;
+    const id = await window.Gallery.save(
+      cm.getThumbnail(200), fullImage, 'Artwork ' + new Date().toLocaleDateString(),
+      { id: target.galleryId, project, recovery }
+    );
+    target.galleryId = id;
+    target.savedRevision = revision;
+    if (recovery) autosavedRevision = revision;
+  }
+
+  /** Decode a gallery/recovery record completely before any live art changes. */
+  async function prepareArtwork(record) {
+    if (record.project) {
+      try {
+        return { project: await window.CanvasManager.prepareProject(record.project), complete: true };
+      } catch (error) {
+        console.warn('Layers could not be opened, using the flat picture:', error);
+      }
+    }
+    return { image: await window.CanvasManager.decodeImage(record.fullImage), complete: !record.project };
+  }
+
+  function showArtwork(prepared) {
+    const cm = window.CanvasManager;
+    if (prepared.project) {
+      cm.commitProject(prepared.project);
+    } else {
+      // Art from before editable projects: one raster layer
+      const img = prepared.image;
+      cm.clearCanvas();
+      const cw = cm.getWidth(), ch = cm.getHeight();
+      const scale = Math.min(cw / img.width, ch / img.height);
+      const w = img.width * scale, h = img.height * scale;
+      cm.drawImage(img, (cw - w) / 2, (ch - h) / 2, w, h);
+      cm.saveState();
+    }
+    updateUndoRedoState();
   }
 
   // ─── Save / Share ────────────────────────────────────────
@@ -1640,18 +1783,15 @@
     if (savingArtwork) return;
     savingArtwork = true;
     try {
-      const thumbnail = window.CanvasManager.getThumbnail(200);
-      const fullImage = window.CanvasManager.exportDataURL();
-      const name = 'Artwork ' + new Date().toLocaleDateString();
-
-      await window.Gallery.save(thumbnail, fullImage, name);
+      await savePaper();
       window.AudioManager.play('save');
       buzz([15, 40, 15]);
       celebrate();
       window.showToast && window.showToast('💾 Drawing saved to gallery!', 2000);
 
       pulseButton('btn-save');
-      setSaveStatus('Saved to My art', 'saved');
+      // Drawing may have continued during the write; autosave reports on that
+      if (!hasUnsavedWork()) setSaveStatus('Saved to My art', 'saved');
     } catch (err) {
       console.error('Failed to save:', err);
       window.showToast && window.showToast('😢 Could not save — try again?', 2200);
@@ -1694,31 +1834,57 @@
   }
 
   // ─── Gallery Load ────────────────────────────────────────
-  function onGalleryLoad(artwork) {
-    const img = new Image();
-    img.onload = () => {
-      startFreshPaper('🖼️', 'Keep this picture and open your saved art?', () => {
-        window.CanvasManager.clearCanvas();
-        const cw = window.CanvasManager.getWidth();
-        const ch = window.CanvasManager.getHeight();
-        const scale = Math.min(cw / img.width, ch / img.height);
-        const w = img.width * scale, h = img.height * scale;
-        window.CanvasManager.drawImage(img, (cw - w) / 2, (ch - h) / 2, w, h);
-        window.CanvasManager.saveState();
-        updateUndoRedoState();
-        closeModal('galleryModal');
-        window.AudioManager.play('save');
-        window.showToast('🖼️ Drawing loaded — keep creating!', 1800);
-      });
-    };
-    img.onerror = () => window.showToast('This picture couldn’t open. Your drawing is still here.', 2500);
-    img.src = artwork.fullImage;
+  let galleryLoadRequest = 0;
+  async function onGalleryLoad(artwork) {
+    const request = ++galleryLoadRequest;   // the last picture tapped wins
+    // Already on the paper, possibly with newer edits: reloading the stored
+    // copy would put old pixels in front of the next Save
+    if (artwork.id === paper.galleryId) {
+      closeModal('galleryModal');
+      window.showToast('🖼️ This picture is already open!', 1800);
+      return;
+    }
+    let prepared;
+    try {
+      const record = await window.Gallery.getById(artwork.id);
+      if (!record) throw new Error('Artwork no longer exists');
+      prepared = await prepareArtwork(record);
+    } catch (error) {
+      console.error('Failed to open artwork:', error);
+      window.showToast('This picture couldn’t open. Your drawing is still here.', 2500);
+      return;
+    }
+    if (request !== galleryLoadRequest || !document.getElementById('galleryModal').classList.contains('visible')) return;
+    startFreshPaper('🖼️', 'Keep this picture and open your saved art?', () => {
+      showArtwork(prepared);
+      // If its layers couldn't be read, save edits as a new picture instead of
+      // overwriting data a later version might still recover
+      paper = makePaper(prepared.complete ? artwork.id : null, window.CanvasManager.getRevision());
+      closeModal('galleryModal');
+      window.AudioManager.play('save');
+      window.showToast(prepared.complete
+        ? '🖼️ Drawing loaded — keep creating!'
+        : '🖼️ Opened as one flat layer. Save keeps a new copy.', prepared.complete ? 1800 : 3000);
+    });
   }
 
   // Deleting a kid's artwork must never be a single accidental tap
   function onGalleryDeleteRequest(art, doDelete) {
     showConfirmDialog('🗑️', 'Delete this drawing forever?', async () => {
-      await doDelete();
+      try {
+        await doDelete();
+      } catch (error) {
+        console.error('Failed to delete:', error);
+        window.showToast('😢 Could not delete — try again?', 2200);
+        return;
+      }
+      if (paper.galleryId === art.id) {
+        // The paper outlives its record: from here on it is an unsaved picture
+        paper.galleryId = null;
+        paper.savedRevision = NEVER_SAVED;
+        autosavedRevision = NEVER_SAVED;
+        scheduleAutosave();
+      }
       window.AudioManager.play('erase');
       buzz(10);
       window.showToast && window.showToast('🗑️ Drawing deleted', 1600);
@@ -1810,6 +1976,7 @@
       const size = Math.min(cw, ch);
       window.CanvasManager.drawImage(prepared, (cw - size) / 2, (ch - size) / 2, size, size);
       window.CanvasManager.saveState();
+      paper = makePaper();
       updateUndoRedoState();
       closeModal('templateModal');
       setTool('fill');
@@ -2031,14 +2198,17 @@
   }
 
   // ─── Autosave (crash recovery) ───────────────────────────
-  // Snapshot the flattened canvas after 1.5 seconds of inactivity,
+  // Snapshot the layers (plus a flat picture) after 1.5 seconds of inactivity,
   // flushed when the tab hides. Restored (with consent) on next launch.
+  // Every snapshot is taken in the same task that opens its transaction, and
+  // IndexedDB runs overlapping writes in order, so storage always ends up with
+  // the newest state whichever of autosave, Save or New got there first.
   const AUTOSAVE_DELAY = 1500;
-  let autosaveRevision = 0;
   let autosaveTimer = null;
+  let autosavedRevision = NEVER_SAVED;     // what the recovery slot holds
+  let autosavingRevision = NEVER_SAVED;    // what is being written to it
 
   function scheduleAutosave() {
-    autosaveRevision += 1;
     clearTimeout(autosaveTimer);
     autosaveTimer = setTimeout(writeAutosave, AUTOSAVE_DELAY);
   }
@@ -2052,15 +2222,27 @@
 
   function writeAutosave() {
     if (state.isDrawing) { scheduleAutosave(); return; }
-    if (!window.CanvasManager.isDirty()) return;
-    const revision = autosaveRevision;
+    const cm = window.CanvasManager;
+    if (!cm.isDirty()) return;
+    const revision = cm.getRevision();
+    if (revision === autosavingRevision) return;   // its own callback reports
+    if (revision === autosavedRevision) {
+      if (document.getElementById('saveStatus')?.dataset.state === 'saving') setSaveStatus('Saved on this device', 'saved');
+      return;
+    }
+    const settle = (message, status) => {
+      if (autosavingRevision === revision) autosavingRevision = NEVER_SAVED;
+      if (revision === cm.getRevision()) setSaveStatus(message, status);
+    };
+    autosavingRevision = revision;
     try {
-      const fullImage = window.CanvasManager.exportDataURL();
-      window.Gallery.putAutosave({ fullImage, savedAt: new Date().toISOString() })
-        .then(() => { if (revision === autosaveRevision) setSaveStatus('Saved on this device', 'saved'); })
-        .catch(() => { if (revision === autosaveRevision) setSaveStatus('Couldn’t autosave · try Save', 'error'); });
+      const record = recoveryRecord(cm.snapshotProject(), cm.exportDataURL(), !hasUnsavedWork());
+      window.Gallery.putAutosave(record, !!gallerySave).then(() => {
+        autosavedRevision = revision;
+        settle('Saved on this device', 'saved');
+      }).catch(() => settle('Couldn’t autosave · try Save', 'error'));
     } catch (error) {
-      setSaveStatus('Couldn’t autosave · try Save', 'error');
+      settle('Couldn’t autosave · try Save', 'error');
     }
   }
 
@@ -2081,28 +2263,13 @@
     if (!window.Gallery.getAutosave) return;
     window.Gallery.getAutosave().then((snap) => {
       if (!snap || !snap.fullImage) return;
-      if (window.CanvasManager.isDirty()) return;
+      if (window.CanvasManager.isDirty() || state.isDrawing || isConfirmOpen()) return;
       const welcome = document.getElementById('welcomeOverlay');
       if (welcome && welcome.classList.contains('visible')) return;
       showConfirmDialog(
         '🎨',
         'Keep working on your last drawing?',
-        () => {
-          const img = new Image();
-          img.onload = () => {
-            window.CanvasManager.clearCanvas();
-            const cw = window.CanvasManager.getWidth();
-            const ch = window.CanvasManager.getHeight();
-            const scale = Math.min(cw / img.width, ch / img.height);
-            const w = img.width * scale, h = img.height * scale;
-            window.CanvasManager.drawImage(img, (cw - w) / 2, (ch - h) / 2, w, h);
-            window.CanvasManager.saveState();
-            updateUndoRedoState();
-            window.AudioManager.play('save');
-            window.showToast && window.showToast('🖌️ Back to your masterpiece!', 2000);
-          };
-          img.src = snap.fullImage;
-        },
+        () => restoreAutosave(snap),
         {
           okLabel: 'Keep drawing!',
           cancelLabel: 'Start fresh',
@@ -2110,6 +2277,35 @@
         }
       );
     }).catch(() => {});
+  }
+
+  async function restoreAutosave(snap) {
+    if (paperChangeInFlight) return;
+    paperChangeInFlight = true;   // no drawing while the picture is decoding
+    try {
+      const prepared = await prepareArtwork(snap);
+      // Reconnect to the gallery record, unless it has been deleted since
+      let galleryId = prepared.complete ? snap.galleryId ?? null : null;
+      let saved = false;
+      if (galleryId !== null) {
+        try {
+          if (await window.Gallery.getById(galleryId)) saved = snap.gallerySaved === true;
+          else galleryId = null;
+        } catch (error) { /* unknown: keep the ID, Gallery.save checks it again */ }
+      }
+      // Something reached the paper meanwhile (a photo): never draw over it
+      if (window.CanvasManager.isDirty()) throw new Error('The paper is no longer blank');
+      showArtwork(prepared);
+      paper = makePaper(galleryId, saved ? window.CanvasManager.getRevision() : NEVER_SAVED,
+        prepared.complete ? snap.paperId : null);
+      window.AudioManager.play('save');
+      window.showToast('🖌️ Back to your masterpiece!', 2000);
+    } catch (error) {
+      console.error('Failed to restore the last drawing:', error);
+      window.showToast('😕 Couldn’t open your last drawing', 2500);
+    } finally {
+      paperChangeInFlight = false;
+    }
   }
 
   // ─── Haptics ─────────────────────────────────────────────

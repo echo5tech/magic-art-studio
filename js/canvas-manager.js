@@ -37,7 +37,36 @@ window.CanvasManager = (function () {
   let nextLayerId = 1;
   let layersChangedCb = null;
 
+  // ── Editable projects ──────────────────────────────────────
+  // Bumped by every change a saved project would record (pixels AND layer
+  // metadata). Never reused or reset, so a saved revision identifies a picture.
+  let revision = 0;
+  let contentChangedCb = null;
+  const PROJECT_VERSION = 1;
+  const MAX_SIDE = 4000;                  // logical px, same cap as computeSize
+  const MAX_LAYER_PIXELS = 36 * 1e6;      // one 8K screen
+  const MAX_PROJECT_PIXELS = 100 * 1e6;   // all layers together
+  const PNG_PREFIX = 'data:image/png;base64,';
+
+  // ── Stickers ───────────────────────────────────────────────
+  // Movable objects drawn above all layers: { id, emoji, x, y, size, opacity }
+  // in logical px, bottom → top. Neither the list nor its objects are ever
+  // mutated, so undo entries can simply keep references to old lists.
+  const MAX_STICKERS = 200;
+  const MIN_STICKER_SIZE = 4;
+  const SHRINK_LIMIT = 24;                // "Smaller" stops while still easy to grab
+  const MAX_STICKER_SIZE = 400;
+  const MAX_EMOJI_LENGTH = 32;            // UTF-16 units; joined emoji are long
+  let stickers = [];
+  let heldSticker = null;                 // live preview under the finger, not yet part of the picture
+  let selectedStickerId = null;
+  let nextStickerId = 1;
+  let stickersChangedCb = null;
+  const stickerMetrics = new Map();       // emoji → ink box relative to size 1
+
   // ── History ────────────────────────────────────────────────
+  // Entries are layer pixel patches ({ layerId, rect, before, after }) or
+  // whole sticker lists ({ stickers: true, before, after }).
   const undoStack = [];
   const redoStack = [];
   const MAX_UNDO = 50;
@@ -168,6 +197,7 @@ window.CanvasManager = (function () {
 
     layers.forEach((layer) => {
       layer.canvas = makeLayerCanvas();
+      layer.encoded = null;
       layer.ctx = layer.canvas.getContext('2d', { willReadFrequently: true });
       setupLayerCtx(layer.ctx);
       if (layer.isBackground) {
@@ -198,8 +228,9 @@ window.CanvasManager = (function () {
   /** Standard drawing state for a layer context — tools draw in logical px.
       MUST be applied to every context tools can receive; a context without
       the dpr scale renders strokes at 1/dpr of the touch position. */
-  function setupLayerCtx(ctx) {
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  function setupLayerCtx(ctx, scale) {
+    scale = scale || dpr;
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.imageSmoothingEnabled = true;
@@ -222,16 +253,33 @@ window.CanvasManager = (function () {
       ctx,
       visible: true,
       opacity: 1,
-      isBackground: !!isBackground
+      isBackground: !!isBackground,
+      encoded: null   // PNG data URL of the current pixels, once exported
     };
+  }
+
+  /** The picture changed in a way a saved project must record. */
+  function markChanged() {
+    contentDirty = true;
+    revision += 1;
+    if (contentChangedCb) contentChangedCb();
+  }
+
+  function markPixelsChanged(layer) {
+    layer.encoded = null;
+    markChanged();
   }
 
   function addLayer(name) {
     if (layers.length >= MAX_LAYERS) return null;
-    const layer = createLayer(name || `Layer ${nextLayerId}`, false);
+    // A reopened project may already use the next number
+    let number = nextLayerId;
+    while (layers.some((l) => l.name === `Layer ${number}`)) number += 1;
+    const layer = createLayer(name || `Layer ${number}`, false);
     layers.push(layer);
     activeLayerId = layer.id;
     baselines.set(layer.id, layerSnapshot(layer));
+    markChanged();
     composite();
     notifyLayersChanged();
     return layer;
@@ -249,6 +297,7 @@ window.CanvasManager = (function () {
     if (activeLayerId === id) {
       activeLayerId = layers[Math.min(idx, layers.length - 1)].id;
     }
+    markChanged();
     composite();
     notifyLayersChanged();
     return true;
@@ -272,7 +321,9 @@ window.CanvasManager = (function () {
 
   function setActiveLayer(id) {
     if (getLayer(id)) {
+      const changed = activeLayerId !== id;
       activeLayerId = id;
+      if (changed) markChanged();
       notifyLayersChanged();
     }
   }
@@ -280,7 +331,9 @@ window.CanvasManager = (function () {
   function setLayerVisible(id, visible) {
     const layer = getLayer(id);
     if (!layer) return;
+    const changed = layer.visible !== !!visible;
     layer.visible = !!visible;
+    if (changed) markChanged();
     composite();
     notifyLayersChanged();
   }
@@ -288,7 +341,11 @@ window.CanvasManager = (function () {
   function setLayerOpacity(id, opacity) {
     const layer = getLayer(id);
     if (!layer) return;
-    layer.opacity = Math.max(0, Math.min(1, opacity));
+    const next = Math.max(0, Math.min(1, opacity));
+    const changed = layer.opacity !== next;
+    layer.opacity = next;
+    // No layers-changed notice: re-rendering would drop the slider mid-drag
+    if (changed) markChanged();
     composite();
   }
 
@@ -298,6 +355,7 @@ window.CanvasManager = (function () {
     const target = idx + dir;
     if (idx === -1 || target < 0 || target >= layers.length) return;
     [layers[idx], layers[target]] = [layers[target], layers[idx]];
+    markChanged();
     composite();
     notifyLayersChanged();
   }
@@ -329,6 +387,7 @@ window.CanvasManager = (function () {
     purgeHistoryForLayer(bottom.id);
     baselines.set(bottom.id, layerSnapshot(bottom));
 
+    markPixelsChanged(bottom);
     composite();
     notifyLayersChanged();
   }
@@ -338,7 +397,9 @@ window.CanvasManager = (function () {
     layers = [];
     baselines.clear();
     resetHistory();
+    replaceStickers([]);
     contentDirty = false;
+    revision += 1;
 
     // The canvas is now provably untouched — re-establish the ideal geometry
     // for the current viewport. Resizes that happened while artwork existed
@@ -369,6 +430,364 @@ window.CanvasManager = (function () {
   }
 
   // ═══════════════════════════════════════════════════════════
+  // Stickers
+  // ═══════════════════════════════════════════════════════════
+
+  function clamp(n, min, max) { return Math.max(min, Math.min(max, n)); }
+
+  /** Screen px per logical px, read live so it is right under any zoom or fit. */
+  function getViewScale() {
+    const rect = displayCanvas.getBoundingClientRect();
+    return (rect.width > 0 && canvasWidth > 0) ? rect.width / canvasWidth : 1;
+  }
+
+  /** cb runs when the sticker list or the selection may have changed. */
+  function onStickersChanged(cb) { stickersChangedCb = cb; }
+
+  function notifyStickersChanged() {
+    if (stickersChangedCb) stickersChangedCb();
+  }
+
+  /** Swap in a whole new picture's stickers. */
+  function replaceStickers(list) {
+    stickers = list;
+    heldSticker = null;
+    selectedStickerId = null;
+    notifyStickersChanged();
+  }
+
+  function withSticker(sticker) {
+    return stickers.some((s) => s.id === sticker.id)
+      ? stickers.map((s) => (s.id === sticker.id ? sticker : s))
+      : [...stickers, sticker];
+  }
+
+  function setStickerFont(ctx, size) {
+    ctx.font = `${size}px serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+  }
+
+  function drawStickers(ctx, list) {
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#000000';
+    for (const s of list) {
+      ctx.globalAlpha = s.opacity;
+      setStickerFont(ctx, s.size);
+      ctx.fillText(s.emoji, s.x, s.y);
+    }
+    ctx.restore();
+  }
+
+  /** Painted bounds; reach is the least distance covered on every side. */
+  function stickerBox(s, reach) {
+    let m = stickerMetrics.get(s.emoji);
+    if (!m) {
+      displayCtx.save();
+      setStickerFont(displayCtx, 100);
+      const t = displayCtx.measureText(s.emoji);
+      displayCtx.restore();
+      m = {
+        left: t.actualBoundingBoxLeft / 100, right: t.actualBoundingBoxRight / 100,
+        top: t.actualBoundingBoxAscent / 100, bottom: t.actualBoundingBoxDescent / 100
+      };
+      stickerMetrics.set(s.emoji, m);
+    }
+    return {
+      left: s.x - Math.max(m.left * s.size, reach), right: s.x + Math.max(m.right * s.size, reach),
+      top: s.y - Math.max(m.top * s.size, reach), bottom: s.y + Math.max(m.bottom * s.size, reach)
+    };
+  }
+
+  /** Topmost sticker at a point. Exact bounds win; reach helps with tiny ones. */
+  function stickerAt(x, y, reach) {
+    for (const slack of [0, reach || 0]) {
+      for (let i = stickers.length - 1; i >= 0; i--) {
+        const b = stickerBox(stickers[i], slack);
+        if (x >= b.left && x <= b.right && y >= b.top && y <= b.bottom) return stickers[i];
+      }
+    }
+    return null;
+  }
+
+  /** A sticker that is not in the picture yet. Null when the paper is full. */
+  function newSticker(emoji, x, y, size, opacity) {
+    if (stickers.length >= MAX_STICKERS) return null;
+    return { id: nextStickerId++, emoji, x, y, size, opacity };
+  }
+
+  /** Preview a new or changed sticker. Its centre always stays on the paper. */
+  function holdSticker(sticker) {
+    heldSticker = {
+      ...sticker,
+      x: clamp(sticker.x, 0, canvasWidth),
+      y: clamp(sticker.y, 0, canvasHeight),
+      size: clamp(sticker.size, MIN_STICKER_SIZE, MAX_STICKER_SIZE)
+    };
+  }
+
+  /** Let go of the preview: keep it (selected, one undo step) or drop it.
+      Returns true only if the picture changed. */
+  function releaseSticker(keep) {
+    const held = heldSticker;
+    heldSticker = null;
+    if (!held) return false;
+    let changed = false;
+    if (keep) {
+      const old = stickers.find((s) => s.id === held.id);
+      changed = !old || old.x !== held.x || old.y !== held.y || old.size !== held.size;
+      if (changed) {
+        const before = stickers;
+        stickers = withSticker(held);
+        markChanged();
+        pushHistory({ stickers: true, before, after: stickers });
+      }
+      selectedStickerId = held.id;
+    }
+    composite();
+    notifyStickersChanged();
+    return changed;
+  }
+
+  function getSelectedSticker() {
+    return stickers.find((s) => s.id === selectedStickerId) || null;
+  }
+
+  function deselectSticker() {
+    if (selectedStickerId === null) return;
+    selectedStickerId = null;
+    composite();
+    notifyStickersChanged();
+  }
+
+  function resizedSticker(factor) {
+    const s = getSelectedSticker();
+    if (!s) return null;
+    const size = factor > 1
+      ? Math.min(MAX_STICKER_SIZE, s.size * factor)
+      : Math.max(Math.min(s.size, SHRINK_LIMIT), s.size * factor);
+    return size === s.size ? null : { ...s, size };
+  }
+
+  function canResizeSticker(factor) { return !!resizedSticker(factor); }
+
+  function resizeSelectedSticker(factor) {
+    const next = resizedSticker(factor);
+    if (!next) return false;
+    holdSticker(next);
+    return releaseSticker(true);
+  }
+
+  /** Take the selected sticker out of the picture: one undo step. */
+  function removeSelectedSticker() {
+    const s = getSelectedSticker();
+    if (!s || heldSticker) return false;
+    const before = stickers;
+    stickers = stickers.filter((other) => other.id !== s.id);
+    selectedStickerId = null;
+    markChanged();
+    pushHistory({ stickers: true, before, after: stickers });
+    composite();
+    notifyStickersChanged();
+    return true;
+  }
+
+  /** Selection outline: display canvas only, never part of an export. */
+  function drawStickerSelection(ctx) {
+    const s = heldSticker || getSelectedSticker();
+    if (!s) return;
+    const px = 1 / getViewScale();   // one screen px, whatever the zoom
+    const b = stickerBox(s, 0);
+    const pad = 6 * px;
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = 3 * px;
+    ctx.strokeStyle = '#6A85BA';
+    ctx.setLineDash([8 * px, 6 * px]);
+    ctx.strokeRect(b.left - pad, b.top - pad, b.right - b.left + pad * 2, b.bottom - b.top + pad * 2);
+    ctx.restore();
+  }
+
+  /** Validate a project's optional sticker list; absent in older projects. */
+  function readStickers(stored, width, height) {
+    if (stored === undefined) return [];
+    const within = (n, min, max) => Number.isFinite(n) && n >= min && n <= max;
+    if (!Array.isArray(stored) || stored.length > MAX_STICKERS) throw new Error('Project stickers are invalid');
+    return stored.map((s) => {
+      if (!s || typeof s.emoji !== 'string' || !s.emoji.trim() || s.emoji.length > MAX_EMOJI_LENGTH ||
+          !within(s.x, 0, width) || !within(s.y, 0, height) ||
+          !within(s.size, MIN_STICKER_SIZE, MAX_STICKER_SIZE) || !within(s.opacity, 0, 1)) {
+        throw new Error('Project sticker is invalid');
+      }
+      return { id: nextStickerId++, emoji: s.emoji, x: s.x, y: s.y, size: s.size, opacity: s.opacity };
+    });
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  // Editable projects
+  // ═══════════════════════════════════════════════════════════
+
+  /** cb runs after any pixel or layer-metadata change (not after a reset). */
+  function onContentChanged(cb) {
+    contentChangedCb = cb;
+  }
+
+  function getRevision() { return revision; }
+
+  function assertProjectSize(width, height, count) {
+    if (!(width > 0 && height > 0) || width * height > MAX_LAYER_PIXELS ||
+        width * height * count > MAX_PROJECT_PIXELS) {
+      throw new Error('Picture is too large for an editable project');
+    }
+  }
+
+  /** PNG of one layer. Cached, so a save only re-encodes layers that changed. */
+  function encodeLayer(layer) {
+    if (layer.encoded && !strokeActive) return layer.encoded;
+    const image = layer.canvas.toDataURL('image/png');
+    if (!image.startsWith(PNG_PREFIX)) throw new Error('Layer could not be encoded');
+    if (!strokeActive) layer.encoded = image;
+    return image;
+  }
+
+  /** Storable copy of the whole layer stack. Synchronous, so it can never mix
+      two states of the picture. Throws rather than return a partial project. */
+  function snapshotProject() {
+    const { width: pixelWidth, height: pixelHeight } = layers[0].canvas;
+    assertProjectSize(pixelWidth, pixelHeight, layers.length);
+    return {
+      version: PROJECT_VERSION,
+      width: canvasWidth,
+      height: canvasHeight,
+      dpr,
+      pixelWidth,
+      pixelHeight,
+      activeLayer: layers.findIndex((l) => l.id === activeLayerId),
+      layers: layers.map((layer) => ({   // bottom → top
+        name: layer.name,
+        visible: layer.visible,
+        opacity: layer.opacity,
+        background: layer.isBackground,
+        image: encodeLayer(layer)
+      })),
+      // Optional field: left out when empty, like projects from before stickers
+      ...(stickers.length ? {
+        stickers: stickers.map(({ emoji, x, y, size, opacity }) => ({ emoji, x, y, size, opacity }))
+      } : {})
+    };
+  }
+
+  /** Load and fully decode an image; rejects instead of yielding a blank one. */
+  function decodeImage(src) {
+    return new Promise((resolve, reject) => {
+      if (typeof src !== 'string' || !src.startsWith('data:image/')) {
+        reject(new Error('Not a stored picture'));
+        return;
+      }
+      const img = new Image();
+      const timer = setTimeout(() => reject(new Error('Picture took too long to open')), 20000);
+      const fail = (error) => { clearTimeout(timer); reject(error); };
+      img.onerror = () => fail(new Error('Picture could not be decoded'));
+      img.onload = () => {
+        if (!img.naturalWidth || !img.naturalHeight) { fail(new Error('Picture is empty')); return; }
+        (img.decode ? img.decode() : Promise.resolve())
+          .then(() => { clearTimeout(timer); resolve(img); }, fail);
+      };
+      img.src = src;
+    });
+  }
+
+  /** Check a layer PNG's size from its header, before spending memory on it. */
+  function assertLayerPNG(image, width, height) {
+    if (typeof image !== 'string' || !image.startsWith(PNG_PREFIX) ||
+        image.length > width * height * 6 + 4096 ||
+        (image.length - PNG_PREFIX.length) % 4 !== 0) {
+      throw new Error('Layer picture is invalid');
+    }
+    const head = atob(image.slice(PNG_PREFIX.length, PNG_PREFIX.length + 32));
+    const uint32 = (at) => [0, 1, 2, 3].reduce((n, i) => n * 256 + head.charCodeAt(at + i), 0);
+    if (head.slice(0, 8) !== '\x89PNG\r\n\x1a\n' || uint32(16) !== width || uint32(20) !== height) {
+      throw new Error('Layer picture has the wrong size');
+    }
+    if (!atob(image.slice(-16)).includes('IEND')) throw new Error('Layer picture is incomplete');
+  }
+
+  /**
+   * Validate and decode a stored project WITHOUT touching the live picture.
+   * Rejects if anything is off; pass the result to commitProject().
+   */
+  async function prepareProject(project) {
+    if (!project || project.version !== PROJECT_VERSION) throw new Error('Unsupported project version');
+    const { width, height, dpr: scale, pixelWidth, pixelHeight, activeLayer, layers: stored } = project;
+    const validSide = (n) => Number.isInteger(n) && n > 0 && n <= MAX_SIDE;
+    if (!validSide(width) || !validSide(height) || !Number.isFinite(scale) || scale <= 0 ||
+        pixelWidth !== Math.floor(width * scale) || pixelHeight !== Math.floor(height * scale)) {
+      throw new Error('Project size is invalid');
+    }
+    if (!Array.isArray(stored) || stored.length < 1 || stored.length > MAX_LAYERS ||
+        !Number.isInteger(activeLayer) || activeLayer < 0 || activeLayer >= stored.length) {
+      throw new Error('Project layers are invalid');
+    }
+    assertProjectSize(pixelWidth, pixelHeight, stored.length);
+    for (const layer of stored) {
+      if (!layer || typeof layer.name !== 'string' || typeof layer.visible !== 'boolean' ||
+          !Number.isFinite(layer.opacity) || layer.opacity < 0 || layer.opacity > 1) {
+        throw new Error('Project layer settings are invalid');
+      }
+      assertLayerPNG(layer.image, pixelWidth, pixelHeight);
+    }
+    const preparedStickers = readStickers(project.stickers, width, height);
+
+    const prepared = [];
+    for (const layer of stored) {   // one at a time keeps peak memory down
+      const img = await decodeImage(layer.image);
+      if (img.naturalWidth !== pixelWidth || img.naturalHeight !== pixelHeight) {
+        throw new Error('Layer picture has the wrong size');
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = pixelWidth;
+      canvas.height = pixelHeight;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) throw new Error('Not enough memory for this project');
+      ctx.drawImage(img, 0, 0);
+      const baseline = ctx.getImageData(0, 0, pixelWidth, pixelHeight);
+      setupLayerCtx(ctx, scale);
+      prepared.push({
+        baseline,
+        layer: {
+          name: layer.name, canvas, ctx, visible: layer.visible, opacity: layer.opacity,
+          isBackground: layer.background === true, encoded: layer.image
+        }
+      });
+    }
+    return { width, height, dpr: scale, activeLayer, layers: prepared, stickers: preparedStickers };
+  }
+
+  /** Swap in a prepared project at its own geometry (the view is re-fitted). */
+  function commitProject(prepared) {
+    if (symStrokeActive) clearStrokeBuffer();
+    canvasWidth = prepared.width;
+    canvasHeight = prepared.height;
+    dpr = prepared.dpr;
+    resetHistory();
+    baselines.clear();
+    layers = prepared.layers.map(({ layer, baseline }) => {
+      const restored = { id: nextLayerId++, ...layer };
+      baselines.set(restored.id, baseline);
+      return restored;
+    });
+    activeLayerId = layers[prepared.activeLayer].id;
+    replaceStickers(prepared.stickers);
+    applyDisplaySize();
+    updateFitScale();
+    markChanged();
+    composite();
+    notifyLayersChanged();
+  }
+
+  // ═══════════════════════════════════════════════════════════
   // Compositing
   // ═══════════════════════════════════════════════════════════
 
@@ -388,6 +807,8 @@ window.CanvasManager = (function () {
         drawSymmetricImages(displayCtx, (canvasWidth * dpr) / 2, (canvasHeight * dpr) / 2);
       }
     }
+    drawStickers(displayCtx, heldSticker ? withSticker(heldSticker) : stickers);
+    drawStickerSelection(displayCtx);
     displayCtx.restore();
   }
 
@@ -465,6 +886,7 @@ window.CanvasManager = (function () {
   }
 
   function entryBytes(entry) {
+    if (entry.stickers) return 0;   // a few shared references, bounded by MAX_UNDO
     return entry.before.data.length + entry.after.data.length;
   }
 
@@ -535,23 +957,28 @@ window.CanvasManager = (function () {
 
     if (!baseline || baseline.width !== current.width || baseline.height !== current.height) {
       baselines.set(layer.id, current);
+      markPixelsChanged(layer);
       return;
     }
 
     const rect = diffRect(baseline, current, current.width, current.height);
     if (!rect) return; // nothing changed — no phantom undo step
 
-    contentDirty = true;
+    markPixelsChanged(layer);
     const entry = {
       layerId: layer.id,
       rect,
       before: extractPatch(baseline, rect),
       after: extractPatch(current, rect)
     };
+    baselines.set(layer.id, current);
+    pushHistory(entry);
+  }
 
+  /** Add one undo step (pixels or stickers), dropping redo and old overflow. */
+  function pushHistory(entry) {
     undoStack.push(entry);
     historyBytes += entryBytes(entry);
-    baselines.set(layer.id, current);
 
     redoStack.forEach((e) => { historyBytes -= entryBytes(e); });
     redoStack.length = 0;
@@ -565,6 +992,12 @@ window.CanvasManager = (function () {
   }
 
   function applyHistoryEntry(entry, patch) {
+    if (entry.stickers) {
+      stickers = patch;
+      markChanged();
+      notifyStickersChanged();
+      return true;
+    }
     const layer = getLayer(entry.layerId);
     if (!layer) return false;
     layer.ctx.save();
@@ -573,6 +1006,7 @@ window.CanvasManager = (function () {
     layer.ctx.restore();
     const baseline = baselines.get(entry.layerId);
     if (baseline) applyPatch(baseline, patch, entry.rect);
+    markPixelsChanged(layer);
     return true;
   }
 
@@ -727,6 +1161,7 @@ window.CanvasManager = (function () {
       fctx.drawImage(layer.canvas, 0, 0);
     }
     fctx.globalAlpha = 1;
+    drawStickers(fctx, stickers);
     return flat;
   }
 
@@ -760,7 +1195,7 @@ window.CanvasManager = (function () {
     } else {
       ctx.drawImage(img, x || 0, y || 0);
     }
-    contentDirty = true;
+    markPixelsChanged(getActiveLayer());
     composite();
   }
 
@@ -799,7 +1234,7 @@ window.CanvasManager = (function () {
     layer.ctx.setTransform(1, 0, 0, 1, 0, 0);
     layer.ctx.putImageData(imageData, 0, 0);
     layer.ctx.restore();
-    contentDirty = true;
+    markPixelsChanged(layer);
     composite();
   }
 
@@ -839,6 +1274,25 @@ window.CanvasManager = (function () {
     mergeAll,
     resetToSingleLayer,
     onLayersChanged,
+    // stickers
+    getViewScale,
+    onStickersChanged,
+    stickerAt,
+    newSticker,
+    holdSticker,
+    releaseSticker,
+    getSelectedSticker,
+    deselectSticker,
+    canResizeSticker,
+    resizeSelectedSticker,
+    removeSelectedSticker,
+    // editable projects
+    onContentChanged,
+    getRevision,
+    snapshotProject,
+    prepareProject,
+    commitProject,
+    decodeImage,
     // stroke lifecycle
     beginStroke,
     endStroke,
