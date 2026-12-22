@@ -346,3 +346,151 @@ button:focus-visible, input:focus-visible { scroll-margin: 8px; }
 
 /* A small visual hint that these familiar tools also have more brushes. */
 #family-draw::after, #family-magic::after { content: "··"; position: absolute; right: 6px; top: 1px; font-size: 13px; color: #8A947D; }
+
+/* ── Living dock icons ─────────────────────────────────────── */
+/* Inked parts of a dock symbol wear the current color */
+.ink-fill { fill: var(--brush-color, #9173C9); }
+/* Studio greys inactive [data-tool] buttons; dock Crayon and Shapes keep their ink */
+.mode-studio .tool-dock .dock-tool.tool-btn[data-tool] { filter: none; opacity: 1; }
+
+/* The chosen tool slides out of the tray (transform only) */
+.tool-dock .dock-tool { transition: transform 180ms var(--ease-spring); }
+.tool-dock .dock-tool:active { transform: scale(var(--press-icon)); transition-duration: 0ms; }
+/* app.js wiggles the family button as it becomes active, which would override the slide,
+   so the icon wiggles instead (its animationend bubbles up and still clears the class) */
+.tool-dock .dock-tool.wiggle { animation: none; }
+.tool-dock .dock-tool.wiggle .studio-icon { animation: toolWiggle var(--duration-slow) ease-in-out; }
+.mode-studio .tool-dock .dock-tool.wiggle .studio-icon { animation: studioPulse var(--duration-medium) var(--ease-out-soft); }
+@media (min-width: 768px) and (min-height: 501px), (max-height: 500px) and (min-width: 600px) {
+  .tool-dock .dock-tool.active { transform: translateX(5px); }
+  .tool-dock .dock-tool.active:active { transform: translateX(5px) scale(var(--press-icon)); }
+}
+@media (max-width: 767px) and (min-height: 501px) {
+  .tool-dock .dock-tool.active { transform: translateY(-4px); }
+  .tool-dock .dock-tool.active:active { transform: translateY(-4px) scale(var(--press-icon)); }
+}
+@media (max-height: 500px) and (min-width: 600px) {
+  /* The rail is a scroller: sit left so the slid tool is neither cut off nor scrollable sideways */
+  .tool-dock .toolbar__tools { align-items: flex-start; padding-left: 2px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tool-dock .dock-tool, .tool-dock .dock-tool.active,
+  .tool-dock .dock-tool:active, .tool-dock .dock-tool.active:active { transition: none; transform: none; }
+}
+
+/* ── Brush picker: icon, stroke preview, name ──────────────── */
+.tool-variant-popover { padding: 8px; }
+/* 6px keeps five of the JS-sized cells inside a 320px screen */
+.tool-variant-popover .tool-variant-group { gap: 6px; }
+.tool-variant-popover .tool-btn, .mode-kids .tool-variant-popover .tool-btn {
+  aspect-ratio: auto; height: auto; min-width: 0; padding: 6px 2px;
+  justify-content: center; gap: 3px;
+}
+.variant-svg { width: 28px; height: 28px; pointer-events: none; }
+.variant-label { max-width: 100%; text-align: center; overflow-wrap: anywhere; -webkit-hyphens: auto; hyphens: auto; }
+@media (max-width: 374px) {
+  /* Five or more to choose from: four wider columns, so names have room.
+     !important beats the inline columns openVariantPopover() sets. */
+  .tool-variant-group:has(> .tool-btn:not([hidden]) ~ .tool-btn:not([hidden]) ~ .tool-btn:not([hidden]) ~ .tool-btn:not([hidden]) ~ .tool-btn:not([hidden])) {
+    grid-template-columns: repeat(4, 64px) !important;
+  }
+}
+
+/* Each swatch is a tiny sample of the stroke; the hairline keeps white ink visible */
+.variant-swatch {
+  --ink: var(--brush-color, #9173C9);
+  --edge: #41473F66;
+  --h: 4px;
+  display: block; flex: none; width: 22px; height: var(--h);
+  margin-block: calc((10px - var(--h)) / 2);
+  border-radius: 4px; background: var(--ink); box-shadow: 0 0 0 .75px var(--edge);
+  pointer-events: none;
+}
+.swatch-paintbrush { --h: 5px; border-radius: 6px 3px 3px 6px; background: linear-gradient(#FFF6, #FFF0 60%), var(--ink); }
+.swatch-pencil { --h: 3px; border-radius: 1px; background: repeating-linear-gradient(100deg, var(--ink) 0 2px, #0000 2px 3px), repeating-linear-gradient(75deg, #0000 0 3px, var(--ink) 3px 4px); }
+.swatch-marker { --h: 6px; border-radius: 1px; }
+.swatch-highlighter { --h: 8px; width: 24px; border-radius: 1px; opacity: .5; box-shadow: 0 0 0 1px #41473F99; }
+.swatch-crayon { --h: 6px; border-radius: 2px 4px 3px 2px; background: radial-gradient(#FFFC 30%, #FFF0 45%) 0 0 / 3px 3px, radial-gradient(#FFF9 30%, #FFF0 45%) 2px 1px / 5px 4px, var(--ink); }
+.swatch-calligraphy { --h: 7px; border-radius: 100% 0; transform: rotate(-9deg); }
+.swatch-watercolor { --h: 6px; border-radius: 50% 40% 55% 45%; background: linear-gradient(90deg, var(--ink), #FFF9 55%, var(--ink)); opacity: .72; box-shadow: 0 0 0 .75px var(--edge), 0 0 4px 1px var(--ink); }
+.swatch-rainbow { --h: 5px; background: linear-gradient(90deg, #E98283, #EDAC6A, #E9C764, #81A58A, #7BA9D2, #9173C9); }
+.swatch-sparkle { --h: 7px; width: 24px; border-radius: 0; box-shadow: none; background: radial-gradient(circle, var(--ink) 0 2px, var(--edge) 2.2px 2.8px, #0000 3px) 0 50% / 8px 7px repeat-x; }
+.swatch-glow { --h: 4px; background: radial-gradient(closest-side, #FFF, var(--ink)); box-shadow: 0 0 0 .75px var(--edge), 0 0 4px 2px var(--ink), 0 0 6px 3px #41473F1F; }
+.swatch-kaleido { --h: 8px; width: 24px; border-radius: 2px; background: conic-gradient(from 45deg, var(--ink) 25%, #9CBCAA 0 50%, var(--ink) 0 75%, #EFC780 0) 0 0 / 8px 8px; }
+.swatch-spray { --h: 10px; width: 24px; box-shadow: none; border-radius: 0; filter: drop-shadow(0 0 .7px #41473F) drop-shadow(0 0 .5px #41473F);
+  background: radial-gradient(circle at 3px 6px, var(--ink) 1.4px, #0000 1.8px), radial-gradient(circle at 7px 2px, var(--ink) 1px, #0000 1.4px), radial-gradient(circle at 10px 7px, var(--ink) 1.6px, #0000 2px), radial-gradient(circle at 14px 3px, var(--ink) 1.6px, #0000 2px), radial-gradient(circle at 16px 8px, var(--ink) 1px, #0000 1.4px), radial-gradient(circle at 20px 5px, var(--ink) 1.3px, #0000 1.7px); }
+.swatch-fill { --h: 10px; width: 16px; border-radius: 4px; }
+.swatch-eyedropper { --h: 9px; width: 9px; border-radius: 50%; background: #0000; border: 2.5px solid var(--ink); box-sizing: border-box; box-shadow: 0 0 0 .75px var(--edge), inset 0 0 0 .75px var(--edge); }
+.swatch-shape { --h: 10px; width: 16px; border-radius: 3px; box-sizing: border-box; background: #0000; border: 2px solid var(--ink); box-shadow: 0 0 0 .75px var(--edge), inset 0 0 0 .75px var(--edge); }
+.swatch-text { --h: 4px; border-radius: 0; box-shadow: none; filter: drop-shadow(0 0 .7px #41473F) drop-shadow(0 0 .5px #41473F); background: linear-gradient(90deg, var(--ink) 0 6px, #0000 6px 8px, var(--ink) 8px 17px, #0000 17px 19px, var(--ink) 19px); }
+.swatch-stamp { --h: 8px; width: 24px; border-radius: 0; box-shadow: none; background: radial-gradient(circle 4px at 4px 4px, #EFA59A 90%, #0000), radial-gradient(circle 4px at 12px 4px, #E9C764 90%, #0000), radial-gradient(circle 4px at 20px 4px, #88B6A0 90%, #0000); }
+
+/* ── Sub-brushes (first in the panel) ──────────────────────── */
+#section-subbrushes { order: -2; }
+#section-subbrushes[hidden] { display: none; }
+/* While it is hidden, the section after it is really the first: no rule above it */
+#section-subbrushes:is([hidden], [style*="display: none"], [style*="display:none"]) + .panel-section { border-top: 0; }
+.subbrush-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.subbrush-btn { min-height: 48px; min-width: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 6px 4px; border-radius: 12px; border: 1px solid #E8E7DE; background: #F7F6F1; color: #5E6655; font: 700 9px var(--font-display); line-height: 1.2; cursor: pointer; }
+.subbrush-btn.active, .subbrush-btn[aria-pressed="true"] { background: #E9EFE3; border-color: #A0BC93; box-shadow: inset 0 0 0 1px #A0BC93; color: #496042; }
+.subbrush-btn svg { width: 28px; height: 28px; flex: none; pointer-events: none; }
+.subbrush-btn span { max-width: 100%; text-align: center; overflow-wrap: anywhere; -webkit-hyphens: auto; hyphens: auto; }
+
+/* ── Starter cards on the blank paper ──────────────────────────
+   One column per card. A .starter-speak-btn may be wrapped with its card
+   or follow it as a sibling; :where() keeps these defaults easy to override. */
+.starter-cards { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 104px); justify-content: center; align-items: stretch; justify-items: stretch; gap: 8px; width: 100%; margin-top: 12px; }
+.starter-cards:has(> .starter-speak-btn ~ .starter-speak-btn) { grid-template-rows: auto auto; row-gap: 4px; }
+.starter-cards > :where(:not(.starter-card, .starter-speak-btn)) { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
+.starter-cards > * > :where(.starter-card) { width: 100%; flex: 1 0 auto; }
+.starter-card { pointer-events: auto; box-sizing: border-box; min-width: 44px; min-height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 5px; border: 1px solid #E8E7DE; border-radius: 14px; background: #FEFDFB; box-shadow: 0 3px 10px #4147360D; color: #5E6655; font: 700 10px var(--font-display); line-height: 1.2; cursor: pointer; }
+.starter-card__preview { display: flex; align-items: center; justify-content: center; width: 100%; height: 56px; overflow: hidden; border-radius: 9px; background: #F7F6F1; font-size: 28px; line-height: 1; pointer-events: none; }
+.starter-card__preview > :where(svg, img, canvas) { width: 100%; height: 100%; object-fit: contain; }
+.starter-card__label { max-width: 100%; text-align: center; overflow-wrap: anywhere; -webkit-hyphens: auto; hyphens: auto; pointer-events: none; }
+.starter-speak-btn { pointer-events: auto; box-sizing: border-box; flex: none; align-self: center; justify-self: center; width: 44px; height: 44px; min-width: 44px; padding: 0; display: flex; align-items: center; justify-content: center; border: 1px solid #E8E2D2; border-radius: 50%; background: #F4F0E4; color: #786D51; font-size: 19px; cursor: pointer; }
+.starter-speak-btn > :where(svg) { width: 22px; height: 22px; pointer-events: none; }
+@media (hover: hover) {
+  .starter-card:hover { border-color: #C9D9C2; background: #F4F7F0; }
+  .starter-speak-btn:hover { background: #EDE6D3; }
+}
+/* Small or short screens: the cards take the doodle's place and are centred
+   on the paper. :not([hidden]) so the first stroke still hides everything. */
+@media (max-width: 767px), (max-height: 700px) {
+  .paper-invitation:has(.starter-cards) .invitation-doodle,
+  .paper-invitation:has(.starter-cards) p { display: none; }
+  .paper-invitation:not([hidden]):has(.starter-cards) { top: 12px; bottom: 12px; display: flex; flex-direction: column; justify-content: safe center; transform: translateX(-50%); }
+  .paper-invitation:has(.starter-cards) h1 { margin: 0; }
+  .starter-cards { margin-top: 8px; }
+  .starter-card__preview { height: 40px; }
+  /* Studio: stay above the zoom pill */
+  .mode-studio .paper-invitation:not([hidden]):has(.starter-cards) { bottom: 88px; }
+}
+@media (max-width: 767px), (max-height: 500px) {
+  .paper-invitation:has(.starter-cards) h1 { font-size: 17px; }
+}
+@media (max-height: 500px) and (min-width: 600px) {
+  /* Short landscape: speak buttons sit beside their cards, saving a row */
+  .starter-cards, .starter-cards:has(> .starter-speak-btn ~ .starter-speak-btn) { display: flex; justify-content: center; align-items: stretch; gap: 6px; }
+  .starter-cards > :where(:not(.starter-card, .starter-speak-btn)) { flex-direction: row; }
+  .starter-card, .starter-cards > * > :where(.starter-card) { width: 76px; flex: 0 1 76px; }
+  /* The paper is scaled to ~0.92 on the shortest of these, so 44px on screen needs 48 */
+  .starter-speak-btn { width: 48px; height: 48px; min-width: 48px; }
+}
+
+/* ── Phone header: six buttons, the brand gives way ────────── */
+@media (max-width: 767px), (max-height: 500px) {
+  .toolbar__brand { flex: 0 1 auto; overflow: hidden; }
+  .toolbar__brand > .studio-icon { flex: none; }
+  .brand-copy { min-width: 0; overflow: hidden; }
+  .history-actions, .toolbar__actions { flex-shrink: 0; }
+  /* Grows past 44px only when a wide fallback font needs it */
+  .toolbar .tool-btn.header-action { width: auto; min-width: 44px; min-height: 44px; padding-left: 1px; padding-right: 1px; flex-shrink: 0; }
+  .toolbar .tool-btn.save-action { width: 46px; min-width: 44px; }
+}
+@media (max-width: 480px) {
+  .brand-copy { display: none; }
+}
+@media (max-width: 355px) {
+  .toolbar__brand { display: none; }
+  .toolbar, .mode-kids .toolbar { padding: 0 4px; gap: 2px; }
+}
