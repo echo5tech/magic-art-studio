@@ -165,11 +165,11 @@
         <div class="panel-section" id="section-sparkle" style="display: none;">
           <div class="panel-section__title">Sparkle Style</div>
           <div class="shape-grid" role="group" aria-label="Sparkle styles">
-            <button class="shape-btn active" data-sparkle="stars" title="Stars" aria-label="Star sparkles">⭐</button>
-            <button class="shape-btn" data-sparkle="hearts" title="Hearts" aria-label="Heart sparkles">💖</button>
-            <button class="shape-btn" data-sparkle="bubbles" title="Bubbles" aria-label="Bubble sparkles">🫧</button>
-            <button class="shape-btn" data-sparkle="confetti" title="Confetti" aria-label="Confetti sparkles">🎊</button>
-            <button class="shape-btn" data-sparkle="stardust" title="Stardust" aria-label="Stardust sparkles">🌫️</button>
+            <button class="shape-btn active" data-sparkle="stars" title="Stars" aria-label="Star sparkles" aria-pressed="true">⭐</button>
+            <button class="shape-btn" data-sparkle="hearts" title="Hearts" aria-label="Heart sparkles" aria-pressed="false">💖</button>
+            <button class="shape-btn" data-sparkle="bubbles" title="Bubbles" aria-label="Bubble sparkles" aria-pressed="false">🫧</button>
+            <button class="shape-btn" data-sparkle="confetti" title="Confetti" aria-label="Confetti sparkles" aria-pressed="false">🎊</button>
+            <button class="shape-btn" data-sparkle="stardust" title="Stardust" aria-label="Stardust sparkles" aria-pressed="false">🌫️</button>
           </div>
         </div>
 
@@ -177,11 +177,11 @@
         <div class="panel-section" id="section-kaleido" style="display: none;">
           <div class="panel-section__title">Mirror Pattern</div>
           <div class="shape-grid" role="group" aria-label="Kaleidoscope patterns">
-            <button class="shape-btn" data-segments="2" title="Butterfly" aria-label="Butterfly — 2-way mirror">🦋</button>
-            <button class="shape-btn" data-segments="4" title="Clover" aria-label="Clover — 4-way mirror">🍀</button>
-            <button class="shape-btn active" data-segments="6" title="Snowflake" aria-label="Snowflake — 6-way mirror">❄️</button>
-            <button class="shape-btn" data-segments="8" title="Star" aria-label="Star — 8-way mirror">✳️</button>
-            <button class="shape-btn" data-segments="12" title="Mandala" aria-label="Mandala — 12-way mirror">🌸</button>
+            <button class="shape-btn" data-segments="2" title="Butterfly" aria-label="Butterfly — 2-way mirror" aria-pressed="false">🦋</button>
+            <button class="shape-btn" data-segments="4" title="Clover" aria-label="Clover — 4-way mirror" aria-pressed="false">🍀</button>
+            <button class="shape-btn active" data-segments="6" title="Snowflake" aria-label="Snowflake — 6-way mirror" aria-pressed="true">❄️</button>
+            <button class="shape-btn" data-segments="8" title="Star" aria-label="Star — 8-way mirror" aria-pressed="false">✳️</button>
+            <button class="shape-btn" data-segments="12" title="Mandala" aria-label="Mandala — 12-way mirror" aria-pressed="false">🌸</button>
           </div>
         </div>
 
@@ -189,23 +189,23 @@
         <div class="panel-section" id="section-symmetry" style="display: none;">
           <div class="panel-section__title">Magic Mirror</div>
           <div class="shape-grid shape-grid--labeled" role="group" aria-label="Symmetry mode">
-            <button class="shape-btn shape-btn--labeled active" data-symmetry="off" title="Off" aria-label="Mirror off">
+            <button class="shape-btn shape-btn--labeled active" data-symmetry="off" title="Off" aria-label="Mirror off" aria-pressed="true">
               <span class="opt-icon" aria-hidden="true">🚫</span>
               <span class="opt-label" aria-hidden="true">Off</span>
             </button>
-            <button class="shape-btn shape-btn--labeled" data-symmetry="vertical" title="Mirror left & right" aria-label="Mirror left and right">
+            <button class="shape-btn shape-btn--labeled" data-symmetry="vertical" title="Mirror left & right" aria-label="Mirror left and right" aria-pressed="false">
               <span class="opt-icon" aria-hidden="true">🦋</span>
               <span class="opt-label" aria-hidden="true">Sides</span>
             </button>
-            <button class="shape-btn shape-btn--labeled" data-symmetry="horizontal" title="Mirror top & bottom" aria-label="Mirror top and bottom">
+            <button class="shape-btn shape-btn--labeled" data-symmetry="horizontal" title="Mirror top & bottom" aria-label="Mirror top and bottom" aria-pressed="false">
               <span class="opt-icon" aria-hidden="true">⛰️</span>
               <span class="opt-label" aria-hidden="true">Up-down</span>
             </button>
-            <button class="shape-btn shape-btn--labeled" data-symmetry="quad" title="4-way mirror" aria-label="Four-way mirror">
+            <button class="shape-btn shape-btn--labeled" data-symmetry="quad" title="4-way mirror" aria-label="Four-way mirror" aria-pressed="false">
               <span class="opt-icon" aria-hidden="true">🍀</span>
               <span class="opt-label" aria-hidden="true">4-way</span>
             </button>
-            <button class="shape-btn shape-btn--labeled" data-symmetry="radial" title="Mandala" aria-label="Mandala — radial mirror">
+            <button class="shape-btn shape-btn--labeled" data-symmetry="radial" title="Mandala" aria-label="Mandala — radial mirror" aria-pressed="false">
               <span class="opt-icon" aria-hidden="true">🌸</span>
               <span class="opt-label" aria-hidden="true">Mandala</span>
             </button>
@@ -227,17 +227,17 @@
         <div class="panel-section" id="section-shapes" style="display: none;">
           <div class="panel-section__title">Shapes</div>
           <div class="shape-grid" id="shapeGrid" role="group" aria-label="Shapes">
-            <button class="shape-btn active" data-shape="circle" title="Circle" aria-label="Circle">⬤</button>
-            <button class="shape-btn" data-shape="square" title="Square" aria-label="Square">⬜</button>
-            <button class="shape-btn" data-shape="triangle" title="Triangle" aria-label="Triangle">△</button>
-            <button class="shape-btn" data-shape="star" title="Star" aria-label="Star">⭐</button>
-            <button class="shape-btn" data-shape="heart" title="Heart" aria-label="Heart">❤️</button>
-            <button class="shape-btn" data-shape="hexagon" title="Hexagon" aria-label="Hexagon">⬡</button>
-            <button class="shape-btn" data-shape="diamond" title="Diamond" aria-label="Diamond">◆</button>
-            <button class="shape-btn" data-shape="arrow" title="Arrow" aria-label="Arrow">➜</button>
-            <button class="shape-btn" data-shape="lightning" title="Lightning" aria-label="Lightning">⚡</button>
-            <button class="shape-btn" data-shape="crescent" title="Moon" aria-label="Crescent moon">🌙</button>
-            <button class="shape-btn" data-shape="bubble" title="Speech bubble" aria-label="Speech bubble">💬</button>
+            <button class="shape-btn active" data-shape="circle" title="Circle" aria-label="Circle" aria-pressed="true">⬤</button>
+            <button class="shape-btn" data-shape="square" title="Square" aria-label="Square" aria-pressed="false">⬜</button>
+            <button class="shape-btn" data-shape="triangle" title="Triangle" aria-label="Triangle" aria-pressed="false">△</button>
+            <button class="shape-btn" data-shape="star" title="Star" aria-label="Star" aria-pressed="false">⭐</button>
+            <button class="shape-btn" data-shape="heart" title="Heart" aria-label="Heart" aria-pressed="false">❤️</button>
+            <button class="shape-btn" data-shape="hexagon" title="Hexagon" aria-label="Hexagon" aria-pressed="false">⬡</button>
+            <button class="shape-btn" data-shape="diamond" title="Diamond" aria-label="Diamond" aria-pressed="false">◆</button>
+            <button class="shape-btn" data-shape="arrow" title="Arrow" aria-label="Arrow" aria-pressed="false">➜</button>
+            <button class="shape-btn" data-shape="lightning" title="Lightning" aria-label="Lightning" aria-pressed="false">⚡</button>
+            <button class="shape-btn" data-shape="crescent" title="Moon" aria-label="Crescent moon" aria-pressed="false">🌙</button>
+            <button class="shape-btn" data-shape="bubble" title="Speech bubble" aria-label="Speech bubble" aria-pressed="false">💬</button>
           </div>
           <label class="shape-filled-row">
             <span id="shapeFilledLabel">Filled shape</span>
@@ -255,8 +255,8 @@
             <!-- Layers injected by JS -->
           </div>
           <div class="layer-actions">
-            <button id="addLayerBtn">+ Add</button>
-            <button id="mergeLayersBtn">Merge All</button>
+            <button type="button" id="addLayerBtn" aria-label="Add layer">+ Add</button>
+            <button type="button" id="mergeLayersBtn" aria-label="Merge all layers">Merge All</button>
           </div>
         </div>
 
@@ -270,11 +270,11 @@
             <div class="panel-section" id="section-bg-pattern">
               <div class="panel-section__title">Canvas Background</div>
               <div class="bg-pattern-grid" role="group" aria-label="Canvas background pattern">
-                <button class="bg-pattern-btn active" data-pattern="plain" id="bg-plain" title="Plain white" aria-label="Plain white background">⬜</button>
-                <button class="bg-pattern-btn" data-pattern="dots" id="bg-dots" title="Dots" aria-label="Dots background">⠿</button>
-                <button class="bg-pattern-btn" data-pattern="grid" id="bg-grid" title="Grid" aria-label="Grid background">⊞</button>
-                <button class="bg-pattern-btn" data-pattern="lines" id="bg-lines" title="Lines" aria-label="Lines background">≡</button>
-                <button class="bg-pattern-btn" data-pattern="checkers" id="bg-checkers" title="Checkers" aria-label="Checkers background">▦</button>
+                <button class="bg-pattern-btn active" data-pattern="plain" id="bg-plain" title="Plain white" aria-label="Plain white background" aria-pressed="true">⬜</button>
+                <button class="bg-pattern-btn" data-pattern="dots" id="bg-dots" title="Dots" aria-label="Dots background" aria-pressed="false">⠿</button>
+                <button class="bg-pattern-btn" data-pattern="grid" id="bg-grid" title="Grid" aria-label="Grid background" aria-pressed="false">⊞</button>
+                <button class="bg-pattern-btn" data-pattern="lines" id="bg-lines" title="Lines" aria-label="Lines background" aria-pressed="false">≡</button>
+                <button class="bg-pattern-btn" data-pattern="checkers" id="bg-checkers" title="Checkers" aria-label="Checkers background" aria-pressed="false">▦</button>
               </div>
             </div>
 
@@ -345,9 +345,9 @@
     <div class="text-input-popup" id="textPopup" role="dialog" aria-label="Add text">
       <input type="text" id="textInput" placeholder="Type something fun!" maxlength="50" aria-label="Text to place">
       <div class="text-font-options" role="group" aria-label="Font">
-        <button class="text-font-btn active" data-font="Nunito" style="font-family: Nunito;" aria-label="Rounded font">Aa</button>
-        <button class="text-font-btn" data-font="cursive" style="font-family: cursive;" aria-label="Cursive font">Aa</button>
-        <button class="text-font-btn" data-font="monospace" style="font-family: monospace;" aria-label="Typewriter font">Aa</button>
+        <button class="text-font-btn active" data-font="Nunito" style="font-family: Nunito;" aria-label="Rounded font" aria-pressed="true">Aa</button>
+        <button class="text-font-btn" data-font="cursive" style="font-family: cursive;" aria-label="Cursive font" aria-pressed="false">Aa</button>
+        <button class="text-font-btn" data-font="monospace" style="font-family: monospace;" aria-label="Typewriter font" aria-pressed="false">Aa</button>
       </div>
       <button class="text-submit-btn" id="textSubmit">Place Text ✨</button>
     </div>
@@ -425,7 +425,7 @@
     </div>
 
     <!-- ===== Confirmation Dialog ===== -->
-    <div class="confirm-dialog" id="confirmDialog" role="alertdialog" aria-modal="true" aria-describedby="confirmMessage">
+    <div class="confirm-dialog" id="confirmDialog" role="alertdialog" aria-modal="true" aria-label="Confirm action" aria-describedby="confirmMessage">
       <div class="confirm-dialog__box">
         <div class="confirm-dialog__icon" id="confirmIcon" aria-hidden="true">🗑️</div>
         <div class="confirm-dialog__message" id="confirmMessage">Start a new drawing? Your current work will be lost!</div>

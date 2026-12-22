@@ -181,6 +181,22 @@
     return window.CanvasManager.getCtx();
   }
 
+  /** Mark the chosen button(s) of a group, for eyes and screen readers alike. */
+  function syncPressed(selector, isChosen) {
+    document.querySelectorAll(selector).forEach((btn) => {
+      const chosen = isChosen(btn);
+      btn.classList.toggle('active', chosen);
+      btn.setAttribute('aria-pressed', String(chosen));
+    });
+  }
+
+  /** The mirror can be set from the panel or the kids' switch: keep both true. */
+  function syncSymmetryUI() {
+    const mode = window.CanvasManager.getSymmetry().mode;
+    syncPressed('.shape-btn[data-symmetry]', (b) => b.dataset.symmetry === mode);
+    document.getElementById('mirrorToggle')?.setAttribute('aria-pressed', String(mode !== 'off'));
+  }
+
   // ─── Initialize ──────────────────────────────────────────
   function init() {
     canvasContainer = document.getElementById('canvasContainer');
@@ -352,7 +368,7 @@
     closeVariantPopover();
 
     updateModeButton();
-    document.getElementById('mirrorToggle')?.setAttribute('aria-pressed', String(window.CanvasManager.getSymmetry().mode !== 'off'));
+    syncSymmetryUI();
     // Tool widths changed — re-evaluate the scroller fade mask
     requestAnimationFrame(updateToolbarScrollAffordance);
   }
@@ -863,11 +879,7 @@
     if (sectionSymmetry) {
       const showSym = SYMMETRY_TOOLS.has(toolName);
       sectionSymmetry.style.display = showSym ? '' : 'none';
-      if (showSym) {
-        const mode = window.CanvasManager.getSymmetry().mode;
-        sectionSymmetry.querySelectorAll('.shape-btn[data-symmetry]').forEach((b) =>
-          b.classList.toggle('active', b.dataset.symmetry === mode));
-      }
+      if (showSym) syncSymmetryUI();
     }
 
     panelTitle.textContent = 'Make it yours';
@@ -1112,10 +1124,8 @@
       btn.style.backgroundColor = color;
       btn.title = color;
       btn.setAttribute('aria-label', `Recent color ${color}`);
-      btn.addEventListener('click', () => {
-        setColor(color);
-        document.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('active'));
-      });
+      // setColor marks the matching swatch, if the palette has this color
+      btn.addEventListener('click', () => setColor(color));
       row.appendChild(btn);
     });
     row.style.display = colorHistory.length ? '' : 'none';
@@ -1143,7 +1153,8 @@
 
     PALETTES[currentPalette].forEach(([color, name], i) => {
       const swatch = document.createElement('button');
-      swatch.className = 'color-swatch' + (color === state.color ? ' active' : '');
+      const chosen = color.toLowerCase() === state.color.toLowerCase();
+      swatch.className = 'color-swatch' + (chosen ? ' active' : '');
       // Light swatches get a dark selection ring/check via CSS
       if (colorLuminance(color) > 0.6) swatch.classList.add('light-swatch');
       swatch.style.backgroundColor = color;
@@ -1152,13 +1163,9 @@
       swatch.title = name;
       swatch.setAttribute('aria-label', name);
       swatch.id = `color-${i}`;
-      swatch.setAttribute('aria-pressed', String(color.toLowerCase() === state.color.toLowerCase()));
+      swatch.setAttribute('aria-pressed', String(chosen));
 
-      swatch.addEventListener('click', () => {
-        setColor(color);
-        grid.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('active'));
-        swatch.classList.add('active');
-      });
+      swatch.addEventListener('click', () => setColor(color));
 
       grid.appendChild(swatch);
     });
@@ -1192,11 +1199,7 @@
     const dot = document.getElementById('currentColorDot');
     if (dot) dot.style.background = color;
     document.documentElement.style.setProperty('--brush-color', color);
-    document.querySelectorAll('[data-color]').forEach((button) => {
-      const active = button.dataset.color.toLowerCase() === color.toLowerCase();
-      button.classList.toggle('active', active);
-      button.setAttribute('aria-pressed', String(active));
-    });
+    syncPressed('[data-color]', (b) => b.dataset.color.toLowerCase() === color.toLowerCase());
     if (!opts || opts.recordHistory !== false) {
       addToColorHistory(color);
     }
@@ -1214,7 +1217,6 @@
         setColor(color, { recordHistory: false });
       } else {
         setColor(color);
-        document.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('active'));
         window.showToast && window.showToast(`🎯 Picked ${color}`, 1500);
         // Hop back to the tool the artist was using
         const back = state.toolBeforeEyedropper;
@@ -1245,16 +1247,17 @@
       button.classList.toggle('active', active);
       button.setAttribute('aria-pressed', String(active));
     });
-    const size = Math.max(4, Math.min(state.size, 36));
-    dot.style.width = size + 'px';
-    dot.style.height = size + 'px';
+    // The dot is a fixed CSS box scaled by transform, so resizing never
+    // triggers layout. The preview tops out at 36 (the eraser goes to 100).
+    const scale = Math.max(4, Math.min(state.size, 36)) / 36;
+    dot.style.setProperty('--dot-scale', scale.toFixed(4));
     if (state.currentTool === 'eraser') {
       dot.style.background = '#FFFFFF';
-      dot.style.border = '2px solid rgba(0,0,0,0.3)';
-      dot.style.boxSizing = 'border-box';
+      // Ring is counter-scaled so it stays about 2px on screen
+      dot.style.boxShadow = `inset 0 0 0 ${(2 / scale).toFixed(2)}px rgba(0,0,0,0.3)`;
     } else {
       dot.style.background = state.color || 'var(--text-primary)';
-      dot.style.border = '';
+      dot.style.boxShadow = '';
     }
   }
 
@@ -1271,13 +1274,14 @@
     categoryNames.forEach((catName, i) => {
       const cat = categories[catName];
       const tab = document.createElement('button');
+      tab.type = 'button';
       tab.className = 'sticker-tab' + (i === 0 ? ' active' : '');
+      tab.setAttribute('aria-pressed', String(i === 0));
       tab.textContent = cat.label;
       tab.dataset.category = catName;
 
       tab.addEventListener('click', () => {
-        tabs.querySelectorAll('.sticker-tab').forEach(t => t.classList.remove('active'));
-        tab.classList.add('active');
+        syncPressed('.sticker-tab', (t) => t === tab);
         renderStickerCategory(catName);
       });
 
@@ -1298,18 +1302,19 @@
 
     cat.items.forEach((item, i) => {
       const btn = document.createElement('button');
+      btn.type = 'button';
       btn.className = 'sticker-item';
       btn.textContent = item.emoji;
       btn.title = item.name;
       btn.setAttribute('aria-label', `${item.name} sticker`);
+      btn.setAttribute('aria-pressed', 'false');
       btn.style.setProperty('--i', i); // entrance stagger
 
       btn.addEventListener('click', () => {
         const stamp = window.Tools?.Stamp;
         if (stamp) stamp.setSticker(item.emoji);
 
-        grid.querySelectorAll('.sticker-item').forEach(s => s.classList.remove('active'));
-        btn.classList.add('active');
+        syncPressed('.sticker-item', (s) => s === btn);
 
         if (state.currentTool !== 'stamp') setTool('stamp');
 
@@ -1366,8 +1371,7 @@
         if (shape) shape.setShape(btn.dataset.shape);
 
         // Scope to shape buttons — sparkle/kaleido pickers share the class
-        document.querySelectorAll('.shape-btn[data-shape]').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
+        syncPressed('.shape-btn[data-shape]', (b) => b === btn);
 
         window.AudioManager.play('click');
       });
@@ -1386,8 +1390,7 @@
         const sparkle = window.Tools?.SparkleBrush;
         if (sparkle) sparkle.setStyle(btn.dataset.sparkle);
 
-        document.querySelectorAll('.shape-btn[data-sparkle]').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
+        syncPressed('.shape-btn[data-sparkle]', (b) => b === btn);
 
         // Picking a style means they want to use it
         if (state.currentTool !== 'sparkle') setTool('sparkle');
@@ -1405,8 +1408,7 @@
         const kaleido = window.Tools?.KaleidoBrush;
         if (kaleido) kaleido.setSegments(parseInt(btn.dataset.segments, 10));
 
-        document.querySelectorAll('.shape-btn[data-segments]').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
+        syncPressed('.shape-btn[data-segments]', (b) => b === btn);
 
         if (state.currentTool !== 'kaleido') setTool('kaleido');
 
@@ -1454,8 +1456,7 @@
 
     document.querySelectorAll('.text-font-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
-        document.querySelectorAll('.text-font-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
+        syncPressed('.text-font-btn', (b) => b === btn);
 
         const text = window.Tools?.Text;
         if (text) text.setFont(btn.dataset.font);
@@ -1565,8 +1566,7 @@
       btn.addEventListener('click', () => {
         const mode = btn.dataset.symmetry;
         window.CanvasManager.setSymmetry(mode);
-        document.querySelectorAll('.shape-btn[data-symmetry]').forEach((b) => b.classList.remove('active'));
-        btn.classList.add('active');
+        syncSymmetryUI();
         window.AudioManager.play('click');
         // Make the (otherwise silent, persistent) mode change perceivable
         window.showToast && window.showToast(SYMMETRY_LABELS[mode] || '🪞 Mirror', 1600);
@@ -2413,8 +2413,7 @@
         PATTERNS.forEach(p => canvasArea.classList.remove('bg-' + p));
         if (pattern !== 'plain') canvasArea.classList.add('bg-' + pattern);
 
-        btns.forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
+        syncPressed('.bg-pattern-btn[data-pattern]', (b) => b === btn);
 
         window.AudioManager.play('click');
       });
@@ -2586,7 +2585,7 @@
     const pocket = document.getElementById('pocketPalette');
     PALETTES.bright.slice(0, 8).filter((entry) => entry[1] !== 'Teal').forEach(([color, name]) => {
       const button = document.createElement('button');
-      button.className = 'pocket-color';
+      button.className = 'pocket-color' + (color === state.color ? ' active' : '');
       button.dataset.color = color;
       button.style.setProperty('--color', color);
       button.setAttribute('aria-label', name + ' quick color');
@@ -2611,7 +2610,7 @@
     mirror.addEventListener('click', () => {
       const enabled = window.CanvasManager.getSymmetry().mode === 'off';
       window.CanvasManager.setSymmetry(enabled ? 'vertical' : 'off');
-      mirror.setAttribute('aria-pressed', String(enabled));
+      syncSymmetryUI();
       window.showToast(enabled ? '🦋 Draw one side. Watch both sides!' : '🖌️ Mirror off', 1800);
     });
     document.getElementById('section-symmetry').appendChild(mirror);

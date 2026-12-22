@@ -62,6 +62,7 @@ window.Layers = (function () {
       }
     }
     tctx.drawImage(layer.canvas, 0, 0, 40, 32);
+    thumb.setAttribute('aria-hidden', 'true');
     return thumb;
   }
 
@@ -70,6 +71,11 @@ window.Layers = (function () {
    */
   function render() {
     if (!listContainer) return;
+    // Rebuilding drops keyboard focus, so note which control had it
+    const focused = listContainer.contains(document.activeElement) ? document.activeElement : null;
+    const focusedLayer = focused?.closest('.layer-item')?.dataset.layerId;
+    const focusedControl = focused?.dataset.control;
+    const scrollTop = listContainer.scrollTop;
     listContainer.innerHTML = '';
 
     const layers = cm().getLayers();
@@ -79,12 +85,13 @@ window.Layers = (function () {
       const layer = layers[i];
       const item = document.createElement('div');
       item.className = 'layer-item' + (layer.id === activeId ? ' active' : '');
+      item.dataset.layerId = layer.id;
 
-      // Visibility toggle
-      const visBtn = document.createElement('button');
+      // Visibility toggle: the name stays put, aria-pressed says which way it is
+      const visBtn = makeButton('visibility', `Show ${layer.name}`);
       visBtn.className = 'layer-item__visibility';
       visBtn.textContent = layer.visible ? '👁️' : '🚫';
-      visBtn.setAttribute('aria-label', layer.visible ? `Hide ${layer.name}` : `Show ${layer.name}`);
+      visBtn.setAttribute('aria-pressed', String(layer.visible));
       visBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         cm().setLayerVisible(layer.id, !layer.visible);
@@ -98,9 +105,12 @@ window.Layers = (function () {
       const body = document.createElement('div');
       body.className = 'layer-item__body';
 
-      const name = document.createElement('span');
+      // A real button so the keyboard can pick a layer. It has no handler of its
+      // own: its click bubbles to the row's.
+      const name = makeButton('select', `Select ${layer.name}`);
       name.className = 'layer-item__name';
       name.textContent = layer.name;
+      name.setAttribute('aria-pressed', String(layer.id === activeId));
 
       const opacity = document.createElement('input');
       opacity.type = 'range';
@@ -109,6 +119,7 @@ window.Layers = (function () {
       opacity.max = '100';
       opacity.value = String(Math.round(layer.opacity * 100));
       opacity.setAttribute('aria-label', `${layer.name} opacity`);
+      opacity.dataset.control = 'opacity';
       opacity.addEventListener('input', () => {
         cm().setLayerOpacity(layer.id, parseInt(opacity.value, 10) / 100);
       });
@@ -122,9 +133,8 @@ window.Layers = (function () {
       const controls = document.createElement('div');
       controls.className = 'layer-item__controls';
 
-      const upBtn = document.createElement('button');
+      const upBtn = makeButton('up', `Move ${layer.name} up`);
       upBtn.textContent = '▲';
-      upBtn.setAttribute('aria-label', `Move ${layer.name} up`);
       upBtn.disabled = i === layers.length - 1;
       upBtn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -132,9 +142,8 @@ window.Layers = (function () {
         window.AudioManager.play('click');
       });
 
-      const downBtn = document.createElement('button');
+      const downBtn = makeButton('down', `Move ${layer.name} down`);
       downBtn.textContent = '▼';
-      downBtn.setAttribute('aria-label', `Move ${layer.name} down`);
       downBtn.disabled = i === 0;
       downBtn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -142,9 +151,8 @@ window.Layers = (function () {
         window.AudioManager.play('click');
       });
 
-      const delBtn = document.createElement('button');
+      const delBtn = makeButton('delete', `Delete ${layer.name}`);
       delBtn.textContent = '🗑';
-      delBtn.setAttribute('aria-label', `Delete ${layer.name}`);
       delBtn.disabled = layers.length <= 1;
       delBtn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -171,6 +179,30 @@ window.Layers = (function () {
 
       listContainer.appendChild(item);
     }
+
+    listContainer.scrollTop = scrollTop;
+    if (focused) restoreFocus(focusedLayer, focusedControl);
+  }
+
+  function makeButton(control, label) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.control = control;
+    button.setAttribute('aria-label', label);
+    return button;
+  }
+
+  /** Focus the equivalent control, or the layer's name if it can't take focus. */
+  function restoreFocus(layerId, control) {
+    const items = [...listContainer.querySelectorAll('.layer-item')];
+    // A deleted layer hands focus to the selected one
+    const item = items.find((el) => el.dataset.layerId === layerId)
+      || items.find((el) => el.classList.contains('active'));
+    if (!item) return;
+    const same = item.dataset.layerId === layerId && item.querySelector(`[data-control="${control}"]`);
+    // The opacity slider of an unselected row is hidden
+    const usable = same && !same.disabled && same.getClientRects().length;
+    (usable ? same : item.querySelector('[data-control="select"]'))?.focus();
   }
 
   /** Refresh thumbnails after strokes (call when panel is visible). */

@@ -34,7 +34,7 @@ body { background: var(--bg-primary); }
 .history-actions { display: flex; gap: 4px; padding-left: 24px; border-left: 1px solid #E5E7DD; }
 .toolbar__actions { gap: 10px; margin-left: auto; }
 .toolbar__actions-primary { display: contents; }
-.tool-btn.header-action { width: auto; height: 46px; padding: 0 12px; border-radius: 14px; display: inline-flex; flex-direction: row; gap: 8px; background: transparent; color: #626B5D; }
+.tool-btn.header-action { width: auto; min-width: 44px; height: 46px; padding: 0 12px; border-radius: 14px; display: inline-flex; flex-direction: row; gap: 8px; background: transparent; color: #626B5D; }
 .header-action .studio-icon { width: 23px; height: 23px; }
 .header-action .action-label { display: inline; font-family: var(--font-display); font-size: 12px; font-weight: 800; white-space: nowrap; }
 .history-actions .header-action { flex-direction: column; padding: 4px 10px; gap: 2px; width: 46px; height: 52px; }
@@ -81,15 +81,16 @@ body { background: var(--bg-primary); }
 .color-heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
 .color-heading .panel-section__title { margin: 0; }
 .current-color-btn, .mode-kids .current-color-btn { width: 24px; height: 24px; min-width: 24px; border: 3px solid white; box-shadow: 0 0 0 1px #DEDCD6; margin: 0; background: #9173C9; }
-.color-heading .current-color-btn::before { content: ''; position: absolute; inset: -10px; }
-.palette-tabs { display: flex; background: #F3F2EB; border-radius: 10px; padding: 3px; gap: 3px; margin: 0 0 14px; }
-.palette-tab { min-height: 38px; border: 0; padding: 4px 8px; flex: 1; font: 700 10px var(--font-display); color: #7B8171; background: transparent; border-radius: 8px; cursor: pointer; }
+/* Insets are measured from inside the 3px border: 18px + 2 × 14px = 46px tap area */
+.color-heading .current-color-btn::before { content: ''; position: absolute; inset: -14px; }
+.palette-tabs { display: flex; background: #F3F2EB; border-radius: 10px; padding: 3px; gap: 3px; margin: 0 0 10px; }
+.palette-tab { min-height: 44px; border: 0; padding: 4px 8px; flex: 1; font: 700 10px var(--font-display); color: #7B8171; background: transparent; border-radius: 8px; cursor: pointer; }
 .palette-tab.active { background: #FFF; color: #636D57; box-shadow: 0 1px 4px #575E4810; }
 .color-grid, .mode-kids .color-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; }
 .color-swatch, .mode-kids .color-swatch { width: 100%; height: auto; aspect-ratio: 1; min-height: 42px; border-radius: 50%; box-shadow: inset 0 0 0 1px #3D3A3509; border: 4px solid transparent; background-clip: padding-box; }
 .color-swatch.active, .mode-kids .color-swatch.active { outline: 2px solid currentColor; outline-offset: -1px; box-shadow: none; transform: none; }
 .color-swatch.active::after { font-size: 16px; }
-.color-more-btn, .mode-kids .color-more-btn { min-height: 42px; margin-top: 10px; font-size: 10px; font-weight: 700; border: 1px dashed #E4E3D9; background: transparent; border-radius: 10px; color: #878976; }
+.color-more-btn, .mode-kids .color-more-btn { min-height: 44px; margin-top: 8px; font-size: 10px; font-weight: 700; border: 1px dashed #E4E3D9; background: transparent; border-radius: 10px; color: #878976; }
 .color-more-btn > span { font-size: 16px; padding-right: 3px; }
 .color-history-row { display: none !important; }
 .size-choices { display: flex; gap: 6px; }
@@ -109,11 +110,14 @@ body { background: var(--bg-primary); }
 .mode-studio .mirror-toggle { display: none; }
 .mode-kids #section-symmetry .panel-section__title { display: none; }
 .mode-kids .panel-settings { display: none; }
-.panel-settings > summary { font-size: 11px; }
+.panel-settings > summary { font-size: 11px; min-height: 46px; }
+.layer-actions button { min-height: 44px; }
+/* Text links in the grown-ups sheet are tapped on their own line */
+.grownups-link { display: inline-flex; align-items: center; min-height: 44px; }
 .sticker-grid { grid-template-columns: repeat(4, 1fr); gap: 5px; }
 .sticker-item, .mode-kids .sticker-item { min-width: 0; min-height: 46px; font-size: 26px; }
 .sticker-tabs { gap: 3px; flex-wrap: wrap; }
-.sticker-tab, .mode-kids .sticker-tab { font-size: 11px; padding: 6px 8px; min-height: 40px; }
+.sticker-tab, .mode-kids .sticker-tab { font-size: 11px; padding: 6px 8px; min-height: 44px; }
 .shape-grid { grid-template-columns: repeat(3, minmax(0,1fr)); gap: 8px; }
 .shape-btn, .mode-kids .shape-btn { min-width: 0; min-height: 48px; }
 #section-stickers, #section-shapes, #section-sparkle, #section-kaleido, #section-layers { order: -1; }
@@ -136,6 +140,26 @@ body { background: var(--bg-primary); }
 .gallery-item__open { display: block; padding: 0; width: 100%; border: 0; cursor: pointer; background: white; }
 .gallery-item__open img { width: 100%; }
 button:focus-visible { outline: 3px solid #6A85BA; outline-offset: 3px; }
+/* The same ring where something else would hide it: a selected swatch draws its own
+   outline, and the switch's real input is transparent (so the track wears the ring). */
+.color-swatch.active:focus-visible, .mode-kids .color-swatch.active:focus-visible { outline: 3px solid #6A85BA; outline-offset: 2px; }
+.smoothing-toggle input:focus-visible + .smoothing-toggle__track { outline: 3px solid #6A85BA; outline-offset: 2px; }
+#colorPicker:focus-visible, .text-input-popup input[type="text"]:focus-visible, .grownups-link:focus-visible { outline: 3px solid #6A85BA; outline-offset: 2px; }
+.size-slider:focus-visible, .opacity-slider:focus-visible, .layer-item__opacity:focus-visible { outline: 3px solid #6A85BA; outline-offset: 0; border-radius: 8px; }
+.layer-item__name:focus-visible { outline-offset: 1px; border-radius: 4px; }
+/* Inward where a scrolling or clipping box would cut an outer ring off */
+.layer-item__visibility:focus-visible, .layer-item__controls button:focus-visible,
+.sticker-item:focus-visible, .sticker-tab:focus-visible,
+.gallery-item__open:focus-visible, .panel-settings__body button:focus-visible { outline-offset: -3px; }
+.gallery-item__delete:focus-visible { opacity: 1; outline-offset: 1px; } /* otherwise shown on hover only */
+/* A tall picture makes the open button taller than its card, so ring the card */
+.gallery-item:has(> .gallery-item__open:focus-visible) { outline: 3px solid #6A85BA; outline-offset: 3px; }
+@supports selector(:has(*)) { .gallery-item__open:focus-visible { outline-color: transparent; } }
+/* Scrolling to a focused control leaves room for its ring */
+button:focus-visible, input:focus-visible { scroll-margin: 8px; }
+@media (max-height: 500px) and (min-width: 600px) {
+  .tool-dock .dock-tool:focus-visible { outline-offset: -3px; }
+}
 @media (hover: hover) {
   .dock-tool:hover, .header-action:hover { background: #EEEEE5; }
   .idea-button:hover { background: #EDE6D3; }
@@ -159,7 +183,7 @@ button:focus-visible { outline: 3px solid #6A85BA; outline-offset: 3px; }
   .palette-tabs { margin-bottom: 9px; }
   .color-grid, .mode-kids .color-grid { gap: 5px; }
   .size-choice { height: 61px; }
-  .color-more-btn, .mode-kids .color-more-btn { min-height: 38px; margin-top: 7px; }
+  .color-more-btn, .mode-kids .color-more-btn { margin-top: 7px; }
 }
 @media (max-width: 1050px) and (min-width: 768px) {
   :root, .mode-kids, .mode-studio { --desk-left: 105px; --desk-right: 250px; --panel-width: 220px; }
@@ -187,13 +211,13 @@ button:focus-visible { outline: 3px solid #6A85BA; outline-offset: 3px; }
   .toolbar__brand .brand-caption { display: none !important; }
   .toolbar__brand .brand-spark { display: none !important; }
   .history-actions { padding-left: 4px; border: 0; gap: 0; margin-left: auto; }
-  .history-actions .header-action { width: 42px; padding: 4px; }
+  .history-actions .header-action { width: 44px; padding: 4px; }
   .toolbar__actions { margin-left: 0; gap: 2px; }
   .toolbar .header-action .action-label { display: block; font-size: 8px; line-height: 1; }
   .toolbar .header-action .studio-icon { width: 21px; height: 21px; }
-  .toolbar .tool-btn.header-action { flex-direction: column; gap: 3px; width: 42px; min-width: 42px; padding: 8px; }
+  .toolbar .tool-btn.header-action { flex-direction: column; gap: 3px; width: 44px; min-width: 44px; padding: 8px; }
   .toolbar .tool-btn.save-action { width: 46px; min-width: 46px; border-radius: 13px; }
-  #btn-more { width: 35px; min-width: 35px; }
+  #btn-more { width: 44px; min-width: 44px; }
   .tool-dock { top: auto; left: 0; right: 0; bottom: env(safe-area-inset-bottom,0px); width: 100%; height: 78px; padding: 5px 8px 8px; background: #FDFCF9; border-top: 1px solid #EBEAE2; }
   .dock-caption, .dock-flower { display: none; }
   .tool-dock .toolbar__tools { flex-direction: row; width: 100%; height: 65px; gap: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; background: none; justify-content: space-evenly; }
@@ -243,20 +267,39 @@ button:focus-visible { outline: 3px solid #6A85BA; outline-offset: 3px; }
   .desk-heading { top: 59px; }
   .canvas-area { top: 84px; bottom: 50px; }
   .desk-footer { right: 14px; left: auto; bottom: 4px; max-width: 41%; }
-  .pocket-palette { left: 88px; right: auto; bottom: 3px; height: 43px; width: 350px; }
-  .pocket-color { min-width: 36px; height: 40px; }
+  .pocket-palette { left: 84px; right: auto; bottom: 3px; height: 44px; width: 360px; gap: 0; }
+  .pocket-color { min-width: 44px; max-width: 45px; height: 44px; }
+  /* Keeps the color dot's tap area clear of the close button above it */
+  .side-panel__header { padding-bottom: 4px; }
   .side-panel { top: 63px; bottom: 8px; }
   .invitation-doodle { width: 100px; margin-bottom: 5px; }
   .paper-invitation h1 { font-size: 17px; }
 }
+/* Reduced motion. Durations are near-zero rather than `animation: none` so the
+   animationend/transitionend cleanups in JS (toasts, wiggle, welcome exit,
+   zoom) still run. Layout transforms are left alone, and the longer fades
+   styles.css keeps for toasts and overlays still win on specificity. */
 @media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
+  }
   .paper-invitation, .mirror-switch::before { transition: none; }
+  /* Press-and-hold is still a 2s gate: show a static tint while held */
+  #btn-grownups.holding { animation: none; }
+  #btn-grownups.holding::before { animation: none; opacity: 1; transform: none; }
 }
 @media print {
   .tool-dock, .desk-heading, .desk-footer, .pocket-palette { display: none !important; }
 }
 /* Keep secondary UI within the drawing desk rather than under the options card. */
-#fullscreenBtn { right: calc(var(--desk-right) + 20px); bottom: 96px; }
+/* Sits above the zoom pill, which it used to cover */
+#fullscreenBtn { right: calc(var(--desk-right) + 21px); bottom: 161px; width: 44px; height: 44px; }
+.zoom-btn { width: 44px; height: 44px; }
 .mode-kids #fullscreenBtn { display: none; }
 .template-item { font-family: var(--font-display); text-align: center; }
 .template-item:focus-visible { outline: 3px solid #6A85BA; outline-offset: 3px; }
@@ -267,9 +310,11 @@ button:focus-visible { outline: 3px solid #6A85BA; outline-offset: 3px; }
 .tool-dock .family-btn__label { display: block; }
 @media (max-width: 767px) and (min-height: 501px) {
   .pocket-palette { left: 6px; right: 6px; gap: 0; }
-  .pocket-color { min-width: 44px; height: 44px; }
+  /* A hair over 44px, so rounding never hands an edge tap to the next color */
+  .pocket-color { min-width: 44px; max-width: 45px; height: 45px; }
 }
 @media (max-width: 359px) {
+  .pocket-palette { left: 2px; right: 2px; }
   .pocket-palette .pocket-color[data-color="#EDAC6A"] { display: none; }
 }
 @media (max-height: 500px) and (min-width: 600px) {
