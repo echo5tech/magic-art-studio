@@ -55,10 +55,14 @@
   picker.addEventListener('click', interceptChooser);
   try {
     click('#colorMoreBtn');
-    assert(chooserRequests === 1, 'Mix a color requests the native picker on the first tap');
+    assert($('#paintMixerModal')?.classList.contains('visible') && chooserRequests === 0, 'Mix a color opens the paint puddle first');
+    click('#paintMixerNativeBtn');
+    assert(chooserRequests === 1, 'The paint puddle offers the native picker');
     assert(picker.value === '#7ba9d2', 'Custom picker starts with the current brush color');
     click('#colorMoreBtn');
-    assert(chooserRequests === 2 && $('#colorInputWrapper').classList.contains('visible'), 'Mix a color can reopen without hiding the picker');
+    assert($('#paintMixerModal').classList.contains('visible') && chooserRequests === 1, 'Mix a color can reopen the paint puddle');
+    click('#paintMixerNativeBtn');
+    assert(chooserRequests === 2, 'The reopened paint puddle can request the native picker again');
     click('#currentColorDot');
     assert(chooserRequests === 3, 'Current-color button opens the same native picker');
     assert(picture() === blank, 'Opening or cancelling the color picker leaves the drawing unchanged');
@@ -76,7 +80,9 @@
     click('[data-palette="soft"]');
     click('[data-palette="bright"]');
     click('#colorMoreBtn');
-    assert(chooserRequests === 4, 'Mix a color still opens after switching palettes');
+    assert($('#paintMixerModal').classList.contains('visible') && chooserRequests === 3, 'Mix a color still opens after switching palettes');
+    click('#paintMixerNativeBtn');
+    assert(chooserRequests === 4, 'The native picker still opens from the mixer after switching palettes');
   } finally { picker.removeEventListener('click', interceptChooser); }
   click('#colorGrid [data-color="#7BA9D2"]');
   draw([[.2,.25], [.3,.3], [.4,.25]]);

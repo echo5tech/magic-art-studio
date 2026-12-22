@@ -45,7 +45,7 @@ window.Layers = (function () {
     });
   }
 
-  function makeThumbnail(layer) {
+  function makeThumbnail(layer, paper = false) {
     const thumb = document.createElement('canvas');
     thumb.className = 'layer-item__thumb';
     thumb.width = 40;
@@ -53,17 +53,47 @@ window.Layers = (function () {
     const tctx = thumb.getContext('2d');
     // Warm checkerboard backdrop (matches the paper palette) so
     // transparency is visible
-    tctx.fillStyle = '#F3EDE4';
+    tctx.fillStyle = paper ? '#FFFDF6' : '#F3EDE4';
     tctx.fillRect(0, 0, 40, 32);
-    tctx.fillStyle = '#E6DFD4';
-    for (let y = 0; y < 32; y += 6) {
-      for (let x = (y / 6) % 2 === 0 ? 0 : 6; x < 40; x += 12) {
-        tctx.fillRect(x, y, 6, 6);
+    if (!paper) {
+      tctx.fillStyle = '#E6DFD4';
+      for (let y = 0; y < 32; y += 6) {
+        for (let x = (y / 6) % 2 === 0 ? 0 : 6; x < 40; x += 12) {
+          tctx.fillRect(x, y, 6, 6);
+        }
       }
     }
     tctx.drawImage(layer.canvas, 0, 0, 40, 32);
     thumb.setAttribute('aria-hidden', 'true');
     return thumb;
+  }
+
+  function makeOutlineCard(outline) {
+    const item = document.createElement('div');
+    item.className = 'layer-item layer-item--outline';
+    item.dataset.layerId = 'outline';
+
+    const visibility = makeButton('visibility', 'Show Coloring Lines');
+    visibility.className = 'layer-item__visibility';
+    visibility.textContent = outline.visible ? '👁️' : '🚫';
+    visibility.setAttribute('aria-pressed', String(outline.visible));
+    visibility.addEventListener('click', () => {
+      cm().setOutlineVisible(!outline.visible);
+      window.AudioManager.play('click');
+    });
+
+    const label = document.createElement('span');
+    label.className = 'layer-item__outline-label';
+    label.textContent = '🔒 ' + (outline.name || 'Coloring Lines');
+
+    const remove = makeButton('delete', 'Remove Coloring Lines');
+    remove.textContent = '🗑️';
+    remove.addEventListener('click', () => {
+      confirmFn('🗑️', 'Remove coloring lines? Your colors will stay!', () => cm().removeOutlineLayer());
+    });
+
+    item.append(visibility, makeThumbnail(outline, true), label, remove);
+    return item;
   }
 
   /**
@@ -82,6 +112,8 @@ window.Layers = (function () {
 
     const layers = cm().getLayers();
     const activeId = cm().getActiveLayerId();
+    const outline = cm().getOutlineLayer?.();
+    if (outline) listContainer.appendChild(makeOutlineCard(outline));
 
     for (let i = layers.length - 1; i >= 0; i--) {
       const layer = layers[i];

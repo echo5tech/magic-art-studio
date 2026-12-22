@@ -58,6 +58,7 @@
     ]
   };
   let currentPalette = 'bright';
+  let currentStickerCat = 'animals';
 
   // ─── Tool map ────────────────────────────────────────────
   const toolMap = {
@@ -205,6 +206,14 @@
     document.getElementById('mirrorToggle')?.setAttribute('aria-pressed', String(mode !== 'off'));
   }
 
+  function syncColoringControls() {
+    const section = document.getElementById('section-coloring');
+    if (!section) return;
+    section.style.display = window.CanvasManager.getOutlineLayer?.() ? '' : 'none';
+    const enabled = Boolean(window.CanvasManager.getMagicLines?.());
+    syncPressed('#magicLinesToggle', () => enabled);
+  }
+
   // ─── Initialize ──────────────────────────────────────────
   function init() {
     canvasContainer = document.getElementById('canvasContainer');
@@ -227,6 +236,7 @@
     window.Layers.init(document.getElementById('layerList'), showConfirmDialog);
     window.CanvasManager.onLayersChanged(() => {
       window.Layers.render();
+      syncColoringControls();
       updateUndoRedoState();
     });
     // Also covers changes that don't re-render the panel, like layer opacity
@@ -236,8 +246,10 @@
     });
 
     // Build UI
+    window.PaintMixer?.init?.();
     buildColorPicker();
     buildStickerPicker();
+    syncColoringControls();
     updateSizePreview();
 
     window.Templates.renderBrowser(
@@ -378,6 +390,7 @@
 
     updateModeButton();
     syncSymmetryUI();
+    syncColoringControls();
     // Tool widths changed — re-evaluate the scroller fade mask
     requestAnimationFrame(updateToolbarScrollAffordance);
   }
@@ -620,6 +633,10 @@
     }
 
     window.CanvasManager.beginStroke();
+    if (!['stamp', 'eyedropper', 'text', 'fill', 'shape'].includes(state.currentTool)
+        && window.CanvasManager.getOutlineLayer?.()?.visible && window.CanvasManager.getMagicLines?.()) {
+      window.CanvasManager.beginRegionClip?.(pos.x, pos.y);
+    }
 
     const ctx = activeCtx();
     if (ctx) ctx.globalAlpha = state.opacity;
@@ -1102,6 +1119,7 @@
     document.getElementById('btn-new')?.addEventListener('click', () => {
       startFreshPaper('📄', 'Keep this picture and start a new one?', () => {
         window.CanvasManager.clearCanvas();
+        syncColoringControls();
         paper = makePaper();
         window.Gallery.clearAutosave().catch(() => {});
         window.AudioManager.play('clear');
@@ -1174,6 +1192,11 @@
   function setupPanelEvents() {
     document.getElementById('panelClose')?.addEventListener('click', closePanel);
     panelOverlay?.addEventListener('click', closePanel);
+    document.getElementById('magicLinesToggle')?.addEventListener('click', () => {
+      window.CanvasManager.setMagicLines(!window.CanvasManager.getMagicLines?.());
+      syncColoringControls();
+      window.AudioManager.play('click');
+    });
 
     // Rotation crosses the rail/overlay boundary — reconcile the panel:
     // entering overlay mode (landscape phone) tucks it away so the canvas
@@ -1294,7 +1317,10 @@
     const moreBtn = document.getElementById('colorMoreBtn');
     const picker = document.getElementById('colorPicker');
 
-    if (moreBtn) moreBtn.onclick = openColorPicker;
+    if (moreBtn) moreBtn.onclick = () => {
+      if (window.PaintMixer?.open) window.PaintMixer.open(state.color, (hex) => setColor(hex));
+      else openColorPicker();
+    };
 
     if (picker) {
       picker.value = state.color;
@@ -1391,25 +1417,30 @@
     const categories = window.Stickers.getCategories();
     const categoryNames = window.Stickers.getCategoryNames();
 
-    tabs.innerHTML = '';
-    categoryNames.forEach((catName, i) => {
+    const categoryList = document.createElement('div');
+    categoryList.id = 'stickerCategories';
+    tabs.replaceChildren(categoryList);
+    categoryNames.forEach((catName) => {
       const cat = categories[catName];
       const tab = document.createElement('button');
       tab.type = 'button';
-      tab.className = 'sticker-tab' + (i === 0 ? ' active' : '');
-      tab.setAttribute('aria-pressed', String(i === 0));
+      const chosen = catName === currentStickerCat;
+      tab.className = 'sticker-tab' + (chosen ? ' active' : '');
+      tab.setAttribute('aria-pressed', String(chosen));
       tab.textContent = cat.label;
       tab.dataset.category = catName;
+      tab.dataset.cat = catName;
 
       tab.addEventListener('click', () => {
+        currentStickerCat = catName;
         syncPressed('.sticker-tab', (t) => t === tab);
-        renderStickerCategory(catName);
+        renderStickerCategory(currentStickerCat);
       });
 
-      tabs.appendChild(tab);
+      categoryList.appendChild(tab);
     });
 
-    renderStickerCategory(categoryNames[0]);
+    renderStickerCategory(currentStickerCat);
   }
 
   function renderStickerCategory(categoryName) {
@@ -1425,7 +1456,12 @@
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'sticker-item';
-      btn.textContent = item.emoji;
+      if (item.svgId && item.svg) {
+        btn.innerHTML = item.svg; // Inline artwork from the built-in Originals registry.
+        btn.querySelector('svg')?.setAttribute('aria-hidden', 'true');
+      } else {
+        btn.textContent = item.emoji;
+      }
       btn.title = item.name;
       btn.setAttribute('aria-label', `${item.name} sticker`);
       btn.setAttribute('aria-pressed', 'false');
@@ -1433,7 +1469,8 @@
 
       btn.addEventListener('click', () => {
         const stamp = window.Tools?.Stamp;
-        if (stamp) stamp.setSticker(item.emoji);
+        if (stamp?.setStickerItem) stamp.setStickerItem(item);
+        else if (stamp) stamp.setSticker(item.emoji);
 
         syncPressed('.sticker-item', (s) => s === btn);
 
@@ -1897,6 +1934,7 @@
       cm.drawImage(img, (cw - w) / 2, (ch - h) / 2, w, h);
       cm.saveState();
     }
+    syncColoringControls();
     updateUndoRedoState();
   }
 
@@ -2095,10 +2133,16 @@
     }
     startFreshPaper('🖍️', 'Keep this picture and start coloring?', () => {
       window.CanvasManager.clearCanvas();
-      const cw = window.CanvasManager.getWidth(), ch = window.CanvasManager.getHeight();
-      const size = Math.min(cw, ch);
-      window.CanvasManager.drawImage(prepared, (cw - size) / 2, (ch - size) / 2, size, size);
-      window.CanvasManager.saveState();
+      if (typeof window.CanvasManager.setOutlineLayer === 'function') {
+        window.CanvasManager.setOutlineLayer(prepared, { name: template.name, fit: 'contain' });
+        window.CanvasManager.setMagicLines(state.mode === 'kids');
+      } else {
+        const cw = window.CanvasManager.getWidth(), ch = window.CanvasManager.getHeight();
+        const size = Math.min(cw, ch);
+        window.CanvasManager.drawImage(prepared, (cw - size) / 2, (ch - size) / 2, size, size);
+        window.CanvasManager.saveState();
+      }
+      syncColoringControls();
       paper = makePaper();
       updateUndoRedoState();
       closeModal('templateModal');
