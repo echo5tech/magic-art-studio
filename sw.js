@@ -5,13 +5,13 @@
  * Strategy:
  *  - Navigations (HTML): network-first, so deploys reach users promptly;
  *    falls back to the cached shell when offline.
- *  - Same-origin assets (JS/CSS/icons): stale-while-revalidate, matched with
- *    ignoreSearch so the ?v= cache-busting query strings in index.html still
- *    hit the cache while updates refresh in the background.
+ *  - Same-origin assets: stale-while-revalidate, except that versioned
+ *    requests prefer the requested ?v= online. Both use the queryless
+ *    precache offline.
  *  - Google Fonts: cache-first runtime cache (font files are immutable).
  */
 
-const VERSION = 'v25';
+const VERSION = 'v26';
 const PRECACHE = `magic-art-studio-${VERSION}`;
 const FONT_CACHE = 'magic-art-fonts-v1';
 const MAX_FONT_ENTRIES = 30;
@@ -120,7 +120,7 @@ self.addEventListener('fetch', (event) => {
 
   // Navigations: network-first so new deploys are picked up
   if (request.mode === 'navigate') {
-    event.respondWith(networkFirst(request));
+    event.respondWith(networkFirst(event));
     return;
   }
 
@@ -143,12 +143,15 @@ async function fontCacheFirst(event, request) {
   // Cache only successful, readable responses — never an opaque/error
   // response, which would be pinned forever under cache-first
   if (response && response.ok) {
-    event.waitUntil(cache.put(request, response.clone()).then(() => trimFontCache(cache)));
+    event.waitUntil(
+      cache.put(request, response.clone()).then(() => trimFontCache(cache)).catch(() => {})
+    );
   }
   return response;
 }
 
-async function networkFirst(request) {
+async function networkFirst(event) {
+  const request = event.request;
   const cache = await caches.open(PRECACHE);
   // Firebase redirects /index.html to /. A redirected response cannot
   // satisfy an offline navigation, so use the direct root response throughout.
@@ -159,8 +162,9 @@ async function networkFirst(request) {
     : request;
   try {
     const response = await fetch(request);
-    if (response.status === 200 && !response.redirected) {
-      cache.put(key, response.clone());
+    if (response.status === 200 && !response.redirected &&
+        response.headers.get('content-type')?.startsWith('text/html')) {
+      event.waitUntil(cache.put(key, response.clone()).catch(() => {}));
     }
     return response;
   } catch (err) {
@@ -174,28 +178,27 @@ async function networkFirst(request) {
   }
 }
 
-function staleWhileRevalidate(event) {
+async function staleWhileRevalidate(event) {
   const request = event.request;
-  return caches.open(PRECACHE).then(async (cache) => {
-    // ignoreSearch: requests like js/app.js?v=9 must hit the cached js/app.js
-    const cached = await cache.match(request, { ignoreSearch: true });
+  const cache = await caches.open(PRECACHE);
+  const cached = await cache.match(request, { ignoreSearch: true });
+  const key = new URL(request.url);
+  const versioned = key.searchParams.has('v');
+  key.search = '';
 
-    const refresh = fetch(request)
-      .then((response) => {
-        if (response && response.status === 200 && response.type === 'basic') {
-          // Store without the query string so future ?v= bumps still match
-          const key = new URL(request.url);
-          key.search = '';
-          cache.put(key.href, response.clone());
-        }
-        return response;
-      })
-      .catch(() => null);
-
-    if (cached) {
-      event.waitUntil(refresh);
-      return cached;
+  const refresh = fetch(request);
+  // Track the whole refresh, including the write, even on a cache hit.
+  event.waitUntil(refresh.then((response) => {
+    // Only networkFirst may replace the precached HTML documents.
+    const root = new URL(self.registration.scope).pathname;
+    if (key.pathname === root || key.pathname === root + 'privacy.html') return;
+    if (response.status === 200 && response.type === 'basic' && !response.redirected) {
+      return cache.put(key.href, response.clone());
     }
-    return refresh.then((response) => response || Response.error());
-  });
+  }).catch(() => {}));
+
+  // A new HTML shell may request a newer script or stylesheet than the
+  // current worker precached. Only fall back to that copy when offline.
+  if (cached && !versioned) return cached;
+  return refresh.catch(() => cached || Response.error());
 }

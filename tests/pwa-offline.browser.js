@@ -20,11 +20,11 @@
   assert(registration.active, 'Service worker is ready');
   const channel = new MessageChannel();
   const reply = new Promise(resolve => { channel.port1.onmessage = event => resolve(event.data); });
-  const cacheName = 'magic-art-studio-v25';
+  const cacheName = 'magic-art-studio-v26';
   try {
     registration.active.postMessage({ type: 'GET_VERSION' }, [channel.port2]);
     const info = await withTimeout(reply, 'GET_VERSION');
-    assert(info.version === 'v25' && info.cache === cacheName, 'Worker reports v25 and its precache');
+    assert(info.version === 'v26' && info.cache === cacheName, 'Worker reports v26 and its precache');
   } finally { channel.port1.close(); }
 
   // Check before fetching the icons so runtime caching cannot hide a missing precache entry.
@@ -35,7 +35,7 @@
     ['icons/icon-maskable-192.png', 192, 'maskable'],
     ['icons/icon-maskable-512.png', 512, 'maskable'],
   ];
-  assert(await caches.has(cacheName), 'v25 precache exists');
+  assert(await caches.has(cacheName), 'v26 precache exists');
   const cache = await caches.open(cacheName);
   const cached = new Set((await cache.keys()).map(request => request.url));
   const shell = new Set(['./', './privacy.html', './manifest.json', './js/pwa.js', ...expectedIcons.map(([src]) => src)]);
@@ -102,9 +102,9 @@
   assert(status.offlineReady && status.online === navigator.onLine && typeof status.standalone === 'boolean',
     'PWA reports offline readiness, connectivity and display mode');
   const modal = document.querySelector('#grownupsModal');
-  const wasOpen = modal.classList.contains('visible');
-  if (!wasOpen) document.querySelector('#btn-grownups').click();
+  const close = modal.querySelector('#grownupsClose');
   try {
+    if (!modal.classList.contains('visible')) document.querySelector('#btn-grownups').click();
     const section = modal.querySelector('.modal__body.grownups section.grownups-section#grownupsPwaSection');
     assert(section && document.querySelectorAll('#grownupsPwaSection').length === 1, 'One PWA section appears in Grown-ups');
     const badge = section.querySelector('[role="status"][aria-live="polite"]');
@@ -115,13 +115,42 @@
     assert(badge.offsetHeight > 0 && getComputedStyle(badge).visibility === 'visible' &&
       section.scrollWidth <= section.clientWidth, 'Status renders without horizontal overflow');
     const button = section.querySelector('button');
-    const visible = !!button?.offsetHeight;
-    assert(visible === pwa.canInstall(), 'Install action matches browser support');
-    if (visible) {
-      assert(button.type === 'button' && button.textContent.includes('Install app') && button.offsetHeight >= 44,
-        'Install button is labelled and at least 44px high');
-    }
-  } finally { if (!wasOpen) document.querySelector('#grownupsClose').click(); }
+    assert(!!button?.offsetHeight === pwa.canInstall(), 'Install action matches browser support');
+    let prompted = 0;
+    const offerInstall = outcome => {
+      const event = Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
+        prompt: async () => { prompted++; },
+        userChoice: Promise.resolve({ outcome }),
+      });
+      window.dispatchEvent(event);
+      assert(event.defaultPrevented && pwa.canInstall() === true, 'Browser prompt is deferred for installation');
+      assert(button.type === 'button' && button.textContent.includes('Install app') &&
+        button.offsetHeight >= 44 && getComputedStyle(button).visibility === 'visible',
+        'Install button is visible, labelled and at least 44px high');
+    };
+
+    offerInstall('dismissed');
+    button.focus();
+    assert(document.activeElement === button, 'Install button receives keyboard focus');
+    const restored = new Promise(resolve => close.addEventListener('focus', resolve, { once: true }));
+    button.click();
+    await withTimeout(restored, 'Grown-ups close button focus');
+    assert(prompted === 1 && !pwa.canInstall() && !button.offsetHeight && document.activeElement === close,
+      'Clicking Install consumes the prompt, hides the button and returns focus to Close');
+
+    // A click discards the handler return value. Check both outcomes with fresh one-shot events.
+    offerInstall('dismissed');
+    assert(await pwa.promptInstall() === false && prompted === 2 && !pwa.canInstall(), 'Dismissal returns false');
+    offerInstall('accepted');
+    assert(await pwa.promptInstall() === true && prompted === 3 && !pwa.canInstall(), 'Acceptance returns true');
+    assert(await pwa.promptInstall() === false && prompted === 3, 'A consumed prompt cannot be reused');
+
+    // Installation through browser UI must also invalidate a pending prompt.
+    offerInstall('accepted');
+    window.dispatchEvent(new Event('appinstalled'));
+    assert(pwa.canInstall() === false && !button.offsetHeight && await pwa.promptInstall() === false && prompted === 3,
+      'appinstalled clears the pending prompt and hides Install');
+  } finally { close.click(); }
 
   const cm = window.CanvasManager;
   const textPopup = document.getElementById('textPopup');
