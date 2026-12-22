@@ -9,11 +9,12 @@
  *    (respecting visibility + opacity) onto the display canvas. During a
  *    stroke this runs on a requestAnimationFrame loop so interval-based
  *    tools (spray) stay live; otherwise composites happen on demand.
- *  - Undo/redo is delta-based and layer-aware: each entry stores the changed
- *    region (dirty rect) of one layer as before/after pixel patches, diffed
- *    against a per-layer baseline snapshot. Memory scales with stroke size,
- *    capped by a byte budget. Layer structure ops (add/delete/merge) are not
- *    undoable; deleting a layer purges its history entries.
+ *  - Undo/redo is delta-based and layer-aware: each entry stores only what
+ *    changed in each 64×64 tile of one layer, as before/after pixel patches
+ *    diffed against a per-layer baseline snapshot. Memory follows the ink, not
+ *    its bounding box, so diagonal and mirrored strokes stay cheap. Capped by a
+ *    byte budget. Layer structure ops (add/delete/merge) are not undoable;
+ *    deleting a layer purges its history entries.
  */
 window.CanvasManager = (function () {
   'use strict';
@@ -65,14 +66,23 @@ window.CanvasManager = (function () {
   const stickerMetrics = new Map();       // emoji → ink box relative to size 1
 
   // ── History ────────────────────────────────────────────────
-  // Entries are layer pixel patches ({ layerId, rect, before, after }) or
-  // whole sticker lists ({ stickers: true, before, after }).
+  // Entries are layer pixel patches ({ layerId, tiles, bytes }) or whole
+  // sticker lists ({ stickers: true, before, after, bytes: 0 }). Each tile is
+  // { tx, ty, tw, th, before, after }: the changed part of one grid tile, in
+  // device px, with one Uint32 per pixel.
   const undoStack = [];
   const redoStack = [];
   const MAX_UNDO = 50;
-  const MAX_HISTORY_BYTES = 48 * 1024 * 1024;
+  const TILE_SIZE = 64;
+  const DIRTY_MARGIN = 2;      // device px, covers anti-aliased edges
   let historyBytes = 0;
-  const baselines = new Map(); // layerId → full ImageData mirror
+  const baselines = new Map(); // layerId → full ImageData mirror, updated in place
+  let tileScratch = null;      // reusable TILE_SIZE² ImageData (16 KB)
+  // Where the active layer may differ from its baseline, as hinted by
+  // markDirtyRect. Without a hint, or when a hint can't be trusted to cover all
+  // unsaved ink (dirtyAnywhere), the whole layer is scanned.
+  let dirtyHint = null;        // { left, top, right, bottom } in device px
+  let dirtyAnywhere = false;
 
   // ── Compositing ────────────────────────────────────────────
   let rafId = null;
@@ -192,7 +202,7 @@ window.CanvasManager = (function () {
     }
 
     // The canvas is untouched — rebuild every layer blank at the ideal size.
-    if (symStrokeActive) clearStrokeBuffer();
+    releaseStrokeBuffer();
     applyDisplaySize();
 
     layers.forEach((layer) => {
@@ -278,6 +288,7 @@ window.CanvasManager = (function () {
     const layer = createLayer(name || `Layer ${number}`, false);
     layers.push(layer);
     activeLayerId = layer.id;
+    resetDirty();
     baselines.set(layer.id, layerSnapshot(layer));
     markChanged();
     composite();
@@ -296,6 +307,7 @@ window.CanvasManager = (function () {
 
     if (activeLayerId === id) {
       activeLayerId = layers[Math.min(idx, layers.length - 1)].id;
+      dirtyAnywhere = true;
     }
     markChanged();
     composite();
@@ -323,7 +335,10 @@ window.CanvasManager = (function () {
     if (getLayer(id)) {
       const changed = activeLayerId !== id;
       activeLayerId = id;
-      if (changed) markChanged();
+      if (changed) {
+        dirtyAnywhere = true;   // this layer may hold unsaved ink from earlier
+        markChanged();
+      }
       notifyLayersChanged();
     }
   }
@@ -385,6 +400,7 @@ window.CanvasManager = (function () {
     // Bottom layer's pixels changed wholesale — history against the old
     // baseline is no longer meaningful
     purgeHistoryForLayer(bottom.id);
+    resetDirty();
     baselines.set(bottom.id, layerSnapshot(bottom));
 
     markPixelsChanged(bottom);
@@ -397,6 +413,7 @@ window.CanvasManager = (function () {
     layers = [];
     baselines.clear();
     resetHistory();
+    releaseStrokeBuffer();
     replaceStickers([]);
     contentDirty = false;
     revision += 1;
@@ -541,7 +558,7 @@ window.CanvasManager = (function () {
         const before = stickers;
         stickers = withSticker(held);
         markChanged();
-        pushHistory({ stickers: true, before, after: stickers });
+        pushHistory({ stickers: true, before, after: stickers, bytes: 0 });
       }
       selectedStickerId = held.id;
     }
@@ -587,7 +604,7 @@ window.CanvasManager = (function () {
     stickers = stickers.filter((other) => other.id !== s.id);
     selectedStickerId = null;
     markChanged();
-    pushHistory({ stickers: true, before, after: stickers });
+    pushHistory({ stickers: true, before, after: stickers, bytes: 0 });
     composite();
     notifyStickersChanged();
     return true;
@@ -767,7 +784,7 @@ window.CanvasManager = (function () {
 
   /** Swap in a prepared project at its own geometry (the view is re-fitted). */
   function commitProject(prepared) {
-    if (symStrokeActive) clearStrokeBuffer();
+    releaseStrokeBuffer();
     canvasWidth = prepared.width;
     canvasHeight = prepared.height;
     dpr = prepared.dpr;
@@ -879,71 +896,130 @@ window.CanvasManager = (function () {
     return layer.ctx.getImageData(0, 0, layer.canvas.width, layer.canvas.height);
   }
 
+  /** The layer's baseline, or null when it is missing or the wrong size. */
+  function baselineFor(layer) {
+    const baseline = baselines.get(layer.id);
+    return baseline && baseline.width === layer.canvas.width && baseline.height === layer.canvas.height
+      ? baseline : null;
+  }
+
   function resetHistory() {
     undoStack.length = 0;
     redoStack.length = 0;
     historyBytes = 0;
+    resetDirty();
   }
 
-  function entryBytes(entry) {
-    if (entry.stickers) return 0;   // a few shared references, bounded by MAX_UNDO
-    return entry.before.data.length + entry.after.data.length;
+  /** Undo memory allowed on this device. Browsers without navigator.deviceMemory
+      (all of WebKit, so every iPad) get the default. */
+  function maxHistoryBytes() {
+    const memory = navigator.deviceMemory;   // GB
+    if (memory > 0 && memory <= 2) return 24 * 1024 * 1024;
+    if (memory > 0 && memory <= 4) return 32 * 1024 * 1024;
+    return 48 * 1024 * 1024;
   }
 
   function purgeHistoryForLayer(layerId) {
     for (const stack of [undoStack, redoStack]) {
       for (let i = stack.length - 1; i >= 0; i--) {
         if (stack[i].layerId === layerId) {
-          historyBytes -= entryBytes(stack[i]);
+          historyBytes -= stack[i].bytes;
           stack.splice(i, 1);
         }
       }
     }
   }
 
-  function diffRect(a, b, width, height) {
-    const pa = new Uint32Array(a.data.buffer);
-    const pb = new Uint32Array(b.data.buffer);
-    let minX = width, minY = -1, maxX = -1, maxY = -1;
-
-    for (let y = 0; y < height; y++) {
-      const row = y * width;
-      let x = 0;
-      while (x < width && pa[row + x] === pb[row + x]) x++;
-      if (x === width) continue;
-
-      let xEnd = width - 1;
-      while (xEnd > x && pa[row + xEnd] === pb[row + xEnd]) xEnd--;
-
-      if (x < minX) minX = x;
-      if (xEnd > maxX) maxX = xEnd;
-      if (minY === -1) minY = y;
-      maxY = y;
-    }
-
-    if (maxY === -1) return null;
-    return { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
+  function resetDirty() {
+    dirtyHint = null;
+    dirtyAnywhere = false;
   }
 
-  function extractPatch(imageData, rect) {
-    const width = imageData.width;
-    const patch = new ImageData(rect.w, rect.h);
-    const src = new Uint32Array(imageData.data.buffer);
-    const dst = new Uint32Array(patch.data.buffer);
-    for (let y = 0; y < rect.h; y++) {
-      const start = (rect.y + y) * width + rect.x;
-      dst.set(src.subarray(start, start + rect.w), y * rect.w);
+  /**
+   * Optional hint: the active layer was painted inside this rect (logical px).
+   * Rects add up until the next saveState(), which then only scans their union.
+   * A caller that hints must cover EVERYTHING it paints before that saveState;
+   * callers that never hint get a full scan.
+   */
+  function markDirtyRect(x, y, w, h) {
+    if (![x, y, w, h].every(Number.isFinite)) {
+      dirtyAnywhere = true;   // unusable hint: scan everything rather than miss ink
+      return;
     }
-    return patch;
+    const left = Math.floor(Math.min(x, x + w) * dpr) - DIRTY_MARGIN;
+    const top = Math.floor(Math.min(y, y + h) * dpr) - DIRTY_MARGIN;
+    const right = Math.ceil(Math.max(x, x + w) * dpr) + DIRTY_MARGIN;
+    const bottom = Math.ceil(Math.max(y, y + h) * dpr) + DIRTY_MARGIN;
+    dirtyHint = dirtyHint ? {
+      left: Math.min(dirtyHint.left, left), top: Math.min(dirtyHint.top, top),
+      right: Math.max(dirtyHint.right, right), bottom: Math.max(dirtyHint.bottom, bottom)
+    } : { left, top, right, bottom };
   }
 
-  function applyPatch(imageData, patch, rect) {
-    const width = imageData.width;
-    const src = new Uint32Array(patch.data.buffer);
-    const dst = new Uint32Array(imageData.data.buffer);
-    for (let y = 0; y < rect.h; y++) {
-      const start = (rect.y + y) * width + rect.x;
-      dst.set(src.subarray(y * rect.w, (y + 1) * rect.w), start);
+  /** Tile-aligned part of a layer that may have changed: the hint, else all of it. */
+  function dirtyRegion(width, height) {
+    if (dirtyHint && !dirtyAnywhere) {
+      const left = Math.floor(Math.max(0, dirtyHint.left) / TILE_SIZE) * TILE_SIZE;
+      const top = Math.floor(Math.max(0, dirtyHint.top) / TILE_SIZE) * TILE_SIZE;
+      const right = Math.min(width, Math.ceil(dirtyHint.right / TILE_SIZE) * TILE_SIZE);
+      const bottom = Math.min(height, Math.ceil(dirtyHint.bottom / TILE_SIZE) * TILE_SIZE);
+      if (right > left && bottom > top) return { left, top, right, bottom };
+    }
+    return { left: 0, top: 0, right: width, bottom: height };
+  }
+
+  /** Every place the layer differs from its baseline, tile by tile. Each patch is
+      trimmed to the changed pixels, so thin lines don't store whole tiles.
+      Changes neither the layer nor the baseline. */
+  function changedTiles(layer, baseline) {
+    const { left, top, right, bottom } = dirtyRegion(baseline.width, baseline.height);
+    const oldStride = baseline.width;
+    const old = new Uint32Array(baseline.data.buffer);
+    const nowStride = right - left;
+    const now = new Uint32Array(layer.ctx.getImageData(left, top, nowStride, bottom - top).data.buffer);
+    const tiles = [];
+
+    const changedPart = (x0, y0, x1, y1) => {
+      let minX = x1, maxX = -1, minY = -1, maxY = -1;
+      for (let y = y0; y < y1; y++) {
+        const i = y * oldStride;
+        const j = (y - top) * nowStride - left;
+        let x = x0;
+        while (x < x1 && old[i + x] === now[j + x]) x++;
+        if (x === x1) continue;
+        let end = x1 - 1;
+        while (old[i + end] === now[j + end]) end--;
+        if (x < minX) minX = x;
+        if (end > maxX) maxX = end;
+        if (minY === -1) minY = y;
+        maxY = y;
+      }
+      if (maxY === -1) return null;
+
+      const tw = maxX - minX + 1, th = maxY - minY + 1;
+      const before = new Uint32Array(tw * th), after = new Uint32Array(tw * th);
+      for (let row = 0; row < th; row++) {
+        const i = (minY + row) * oldStride + minX;
+        const j = (minY + row - top) * nowStride + minX - left;
+        before.set(old.subarray(i, i + tw), row * tw);
+        after.set(now.subarray(j, j + tw), row * tw);
+      }
+      return { tx: minX, ty: minY, tw, th, before, after };
+    };
+
+    for (let y = top; y < bottom; y += TILE_SIZE) {
+      for (let x = left; x < right; x += TILE_SIZE) {
+        const tile = changedPart(x, y, Math.min(x + TILE_SIZE, right), Math.min(y + TILE_SIZE, bottom));
+        if (tile) tiles.push(tile);
+      }
+    }
+    return tiles;
+  }
+
+  /** Copy a tile's patch into a pixel array, with the tile's corner at (x, y). */
+  function writeTile(pixels, stride, x, y, { tw, th }, patch) {
+    for (let row = 0; row < th; row++) {
+      pixels.set(patch.subarray(row * tw, (row + 1) * tw), (y + row) * stride + x);
     }
   }
 
@@ -952,60 +1028,70 @@ window.CanvasManager = (function () {
     const layer = getActiveLayer();
     if (!layer) return;
 
-    const current = layerSnapshot(layer);
-    const baseline = baselines.get(layer.id);
-
-    if (!baseline || baseline.width !== current.width || baseline.height !== current.height) {
-      baselines.set(layer.id, current);
+    const baseline = baselineFor(layer);
+    if (!baseline) {
+      baselines.set(layer.id, layerSnapshot(layer));
+      resetDirty();
       markPixelsChanged(layer);
       return;
     }
 
-    const rect = diffRect(baseline, current, current.width, current.height);
-    if (!rect) return; // nothing changed — no phantom undo step
+    const tiles = changedTiles(layer, baseline);
+    resetDirty();
+    if (!tiles.length) return; // nothing changed — no phantom undo step
 
+    const pixels = new Uint32Array(baseline.data.buffer);
+    let bytes = 0;
+    for (const tile of tiles) {
+      writeTile(pixels, baseline.width, tile.tx, tile.ty, tile, tile.after);
+      bytes += tile.before.byteLength + tile.after.byteLength;
+    }
     markPixelsChanged(layer);
-    const entry = {
-      layerId: layer.id,
-      rect,
-      before: extractPatch(baseline, rect),
-      after: extractPatch(current, rect)
-    };
-    baselines.set(layer.id, current);
-    pushHistory(entry);
+    pushHistory({ layerId: layer.id, tiles, bytes });
   }
 
   /** Add one undo step (pixels or stickers), dropping redo and old overflow. */
   function pushHistory(entry) {
     undoStack.push(entry);
-    historyBytes += entryBytes(entry);
+    historyBytes += entry.bytes;
 
-    redoStack.forEach((e) => { historyBytes -= entryBytes(e); });
+    redoStack.forEach((e) => { historyBytes -= e.bytes; });
     redoStack.length = 0;
 
+    const budget = maxHistoryBytes();
     while (
       undoStack.length > MAX_UNDO ||
-      (historyBytes > MAX_HISTORY_BYTES && undoStack.length > 1)
+      (historyBytes > budget && undoStack.length > 1)
     ) {
-      historyBytes -= entryBytes(undoStack.shift());
+      historyBytes -= undoStack.shift().bytes;
     }
   }
 
-  function applyHistoryEntry(entry, patch) {
+  /** Put an entry's "after" (redo) or "before" (undo) state back in place. */
+  function applyHistoryEntry(entry, useAfter) {
     if (entry.stickers) {
-      stickers = patch;
+      stickers = useAfter ? entry.after : entry.before;
       markChanged();
       notifyStickersChanged();
       return true;
     }
     const layer = getLayer(entry.layerId);
     if (!layer) return false;
+    const baseline = baselineFor(layer);
+    const pixels = baseline && new Uint32Array(baseline.data.buffer);
+    if (!tileScratch) tileScratch = new ImageData(TILE_SIZE, TILE_SIZE);
+    const scratch = new Uint32Array(tileScratch.data.buffer);
+
     layer.ctx.save();
     layer.ctx.setTransform(1, 0, 0, 1, 0, 0);
-    layer.ctx.putImageData(patch, entry.rect.x, entry.rect.y);
+    for (const tile of entry.tiles) {
+      const patch = useAfter ? tile.after : tile.before;
+      writeTile(scratch, TILE_SIZE, 0, 0, tile, patch);
+      layer.ctx.putImageData(tileScratch, tile.tx, tile.ty, 0, 0, tile.tw, tile.th);
+      if (pixels) writeTile(pixels, baseline.width, tile.tx, tile.ty, tile, patch);
+    }
     layer.ctx.restore();
-    const baseline = baselines.get(entry.layerId);
-    if (baseline) applyPatch(baseline, patch, entry.rect);
+    if (!baseline) baselines.set(layer.id, layerSnapshot(layer));
     markPixelsChanged(layer);
     return true;
   }
@@ -1013,13 +1099,13 @@ window.CanvasManager = (function () {
   function undo() {
     while (undoStack.length > 0) {
       const entry = undoStack.pop();
-      if (applyHistoryEntry(entry, entry.before)) {
+      if (applyHistoryEntry(entry, false)) {
         redoStack.push(entry);
         composite();
         return true;
       }
       // layer vanished (shouldn't happen — purged on delete) — drop & continue
-      historyBytes -= entryBytes(entry);
+      historyBytes -= entry.bytes;
     }
     return false;
   }
@@ -1027,12 +1113,12 @@ window.CanvasManager = (function () {
   function redo() {
     while (redoStack.length > 0) {
       const entry = redoStack.pop();
-      if (applyHistoryEntry(entry, entry.after)) {
+      if (applyHistoryEntry(entry, true)) {
         undoStack.push(entry);
         composite();
         return true;
       }
-      historyBytes -= entryBytes(entry);
+      historyBytes -= entry.bytes;
     }
     return false;
   }
@@ -1045,17 +1131,34 @@ window.CanvasManager = (function () {
     return redoStack.length > 0;
   }
 
+  /** Undo memory figures, for tests and diagnostics. */
+  function getHistoryStats() {
+    const last = undoStack[undoStack.length - 1];
+    return {
+      undoCount: undoStack.length,
+      redoCount: redoStack.length,
+      historyBytes,
+      maxHistoryBytes: maxHistoryBytes(),
+      tileSize: TILE_SIZE,
+      lastEntryTiles: last && last.tiles ? last.tiles.length : 0,
+      lastEntryBytes: last ? last.bytes : 0,
+      fullFrameBytes: Math.floor(canvasWidth * dpr) * Math.floor(canvasHeight * dpr) * 4
+    };
+  }
+
   /** Discard in-progress drawing on the active layer (pinch/cancel rescue). */
   function abortStroke() {
     if (symStrokeActive) clearStrokeBuffer();   // discard the in-progress mirror
+    resetDirty();
     const layer = getActiveLayer();
     if (!layer) return;
-    const baseline = baselines.get(layer.id);
+    const baseline = baselineFor(layer);
     if (!baseline) return;
     layer.ctx.save();
     layer.ctx.setTransform(1, 0, 0, 1, 0, 0);
     layer.ctx.putImageData(baseline, 0, 0);
     layer.ctx.restore();
+    layer.encoded = null;
     composite();
   }
 
@@ -1066,12 +1169,15 @@ window.CanvasManager = (function () {
   function setSymmetry(mode, segments) {
     symmetry.mode = mode || 'off';
     if (segments) symmetry.segments = segments;
+    if (symmetry.mode === 'off' && !symStrokeActive) releaseStrokeBuffer();
   }
   function getSymmetry() { return { mode: symmetry.mode, segments: symmetry.segments }; }
   function symmetryEnabled() { return symmetry.mode !== 'off'; }
 
   function ensureStrokeBuffer() {
-    const dw = canvasWidth * dpr, dh = canvasHeight * dpr;
+    // Whole px, like canvas.width: a fractional size would never match below
+    // and allocate a new buffer for every stroke.
+    const dw = Math.floor(canvasWidth * dpr), dh = Math.floor(canvasHeight * dpr);
     if (!strokeBuffer || strokeBuffer.width !== dw || strokeBuffer.height !== dh) {
       strokeBuffer = document.createElement('canvas');
       strokeBuffer.width = dw;
@@ -1093,6 +1199,18 @@ window.CanvasManager = (function () {
       strokeBufferCtx.restore();
     }
     symStrokeActive = false;
+    if (symmetry.mode === 'off') releaseStrokeBuffer();   // switched off mid-stroke
+  }
+
+  /** Drop the mirror buffer (one full-size canvas) and any stroke still in it.
+      Zeroing the size frees its pixels now; iPad Safari is slow to collect them. */
+  function releaseStrokeBuffer() {
+    symStrokeActive = false;
+    if (!strokeBuffer) return;
+    strokeBuffer.width = 0;
+    strokeBuffer.height = 0;
+    strokeBuffer = null;
+    strokeBufferCtx = null;
   }
 
   /** Start routing tool drawing into the symmetry buffer for this stroke. */
@@ -1135,6 +1253,8 @@ window.CanvasManager = (function () {
       lctx.globalCompositeOperation = 'source-over';
       drawSymmetricImages(lctx, (canvasWidth * dpr) / 2, (canvasHeight * dpr) / 2);
       lctx.restore();
+      layer.encoded = null;
+      dirtyAnywhere = true;   // hints only describe the unmirrored original
     }
     clearStrokeBuffer();
   }
@@ -1195,6 +1315,7 @@ window.CanvasManager = (function () {
     } else {
       ctx.drawImage(img, x || 0, y || 0);
     }
+    dirtyAnywhere = true;
     markPixelsChanged(getActiveLayer());
     composite();
   }
@@ -1234,6 +1355,7 @@ window.CanvasManager = (function () {
     layer.ctx.setTransform(1, 0, 0, 1, 0, 0);
     layer.ctx.putImageData(imageData, 0, 0);
     layer.ctx.restore();
+    dirtyAnywhere = true;
     markPixelsChanged(layer);
     composite();
   }
@@ -1304,11 +1426,13 @@ window.CanvasManager = (function () {
     symmetryEnabled,
     beginSymmetricStroke,
     // history
+    markDirtyRect,
     saveState,
     undo,
     redo,
     canUndo,
     canRedo,
+    getHistoryStats,
     isDirty,
     // canvas ops
     clearCanvas,
