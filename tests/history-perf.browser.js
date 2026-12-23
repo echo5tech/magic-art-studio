@@ -47,11 +47,14 @@
   const pointer = (type, [x, y], pointerId = 71) => {
     const canvas = cm.getCanvas();
     const r = canvas.getBoundingClientRect();
-    canvas.dispatchEvent(new PointerEvent(type, {
+    const event = new PointerEvent(type, {
       bubbles: true, cancelable: true, pointerId, pointerType: 'touch',
       pressure: .7, button: 0, buttons: type === 'pointerup' ? 0 : 1,
       clientX: r.left + r.width * x, clientY: r.top + r.height * y
-    }));
+    });
+    // Cancelling only drops young strokes, and reading pixels here takes a while
+    Object.defineProperty(event, 'timeStamp', { value: 1000 });
+    canvas.dispatchEvent(event);
   };
   const drag = (from, to, whileHeld) => {
     pointer('pointerdown', from);

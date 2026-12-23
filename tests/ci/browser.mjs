@@ -95,6 +95,38 @@ try {
     });
   }
 
+  // Folding needs real viewport changes and real touches, and recovery needs reloads.
+  for (const mode of ['kids', 'studio']) {
+    job('desk-safety ' + mode, async () => {
+      const { context, page, errors } = await session(466, 678, mode, false);
+      const cdp = await context.newCDPSession(page);
+      await page.exposeFunction('testViewport', (width, height) => page.setViewportSize({ width, height }));
+      await page.exposeFunction('testTouch', (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints }));
+      // A child who draws before the app has finished looking for the last drawing
+      await page.addInitScript(() => addEventListener('DOMContentLoaded', () => {
+        if (sessionStorage.getItem('magicart-test:draw-early') !== 'yes') return;
+        const canvas = document.getElementById('mainCanvas');
+        const { left, top } = canvas.getBoundingClientRect();
+        for (const type of ['pointerdown', 'pointermove', 'pointerup']) {
+          canvas.dispatchEvent(new PointerEvent(type, {
+            bubbles: true, pointerId: 5, pointerType: 'touch', pressure: .7,
+            clientX: left + (type === 'pointerdown' ? 40 : 160), clientY: top + 60
+          }));
+        }
+        window.testDrewEarly = window.CanvasManager.isDirty();
+      }));
+      let result = await run(page, 'desk-safety');
+      for (let phase = 0; result.next === 'reload'; phase++) {
+        assert(phase < 6, 'desk-safety keeps asking for reloads');
+        await page.reload();
+        await page.waitForSelector('#mainCanvas');
+        result = await run(page, 'desk-safety');
+      }
+      assert.deepEqual(errors, []);
+      await context.close();
+    });
+  }
+
   // PWA & offline checks: run both online and after an offline SW reload.
   for (const offline of [false, true]) {
     job('pwa-offline' + (offline ? ' offline' : ''), async () => {

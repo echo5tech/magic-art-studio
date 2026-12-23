@@ -122,6 +122,12 @@ window.CanvasManager = (function () {
   let strokeBuffer = null, strokeBufferCtx = null;
   let symStrokeActive = false;
 
+  // ── View fit ───────────────────────────────────────────────
+  const MAX_FIT = 2;           // enlarging further only shows the pixels
+  let fitScale = 1;            // the scale last handed to Zoom
+  let refitFrame = null;
+  let beforeRefitCb = null;
+
   // ═══════════════════════════════════════════════════════════
   // Init / resize
   // ═══════════════════════════════════════════════════════════
@@ -152,14 +158,25 @@ window.CanvasManager = (function () {
     composite();
     isInitialized = true;
 
+    // The view follows every size change at once, or an unfolding screen shows
+    // the picture jumping. Rebuilding blank paper waits for the size to settle.
     const debouncedResize = debounce(resize, 200);
-    window.addEventListener('resize', debouncedResize);
+    window.addEventListener('resize', () => {
+      if (refitFrame === null) {
+        refitFrame = requestAnimationFrame(() => { refitFrame = null; refitView(); });
+      }
+      debouncedResize();
+    });
     // The container also changes size WITHOUT a window resize: mode switch
     // (toolbar height), bottom bar appearing, panel rail width changes.
     // ResizeObserver fires after layout settles, which also covers rotations
-    // where the final window resize lands before dimensions stabilize.
+    // where the final window resize lands before dimensions stabilize. It runs
+    // at most once a frame, before that frame is painted.
     if (typeof ResizeObserver !== 'undefined') {
-      new ResizeObserver(debouncedResize).observe(container);
+      new ResizeObserver(() => {
+        refitView();
+        debouncedResize();
+      }).observe(container);
     }
     // Handles are sized in screen px and depend on the mode, so zooming (inline
     // style, then the easing class) or switching modes must repaint them.
@@ -187,6 +204,15 @@ window.CanvasManager = (function () {
     canvasHeight = Math.max(220, Math.min(Math.floor(canvasContainer.clientHeight - padding * 2), 4000));
   }
 
+  /** The view scale that fits the paper to its space, or 0 if there is none. */
+  function measureFit() {
+    const padding = fitPadding();
+    const availW = canvasContainer.clientWidth - padding * 2;
+    const availH = canvasContainer.clientHeight - padding * 2;
+    if (availW <= 0 || availH <= 0 || !canvasWidth || !canvasHeight) return 0;
+    return Math.min(availW / canvasWidth, availH / canvasHeight, MAX_FIT);
+  }
+
   /**
    * Scale the VIEW so the canvas fits the available space (letterboxing
    * instead of rebuilding). screenToCanvas derives zoom from the live rect,
@@ -194,12 +220,25 @@ window.CanvasManager = (function () {
    */
   function updateFitScale() {
     if (!window.Zoom || !window.Zoom.setBaseScale) return;
-    const padding = fitPadding();
-    const availW = canvasContainer.clientWidth - padding * 2;
-    const availH = canvasContainer.clientHeight - padding * 2;
-    if (availW <= 0 || availH <= 0 || !canvasWidth || !canvasHeight) return;
-    const fit = Math.min(availW / canvasWidth, availH / canvasHeight, 1);
+    const fit = measureFit();
+    if (!fit) return;
+    fitScale = fit;
     window.Zoom.setBaseScale(fit);
+  }
+
+  /** The space changed around the same picture: fit it again. */
+  function refitView() {
+    const fit = measureFit();
+    if (!fit || Math.abs(fit - fitScale) < 1e-4) return;
+    if (beforeRefitCb) beforeRefitCb();
+    updateFitScale();
+  }
+
+  /** Register cb to run before the view scale changes around a picture, so a
+      stroke can end where the paper still is. Swapping in another picture sets
+      its scale without this: by then the old one is gone. */
+  function onBeforeRefit(cb) {
+    beforeRefitCb = cb;
   }
 
   function applyDisplaySize() {
@@ -218,7 +257,7 @@ window.CanvasManager = (function () {
     // content, and — worse — recreate layer contexts without their dpr
     // scale, landing every subsequent stroke at 1/dpr of the touch point.
     if (contentDirty || strokeActive || canUndo() || canRedo()) {
-      updateFitScale();
+      refitView();
       return;
     }
 
@@ -1915,6 +1954,7 @@ window.CanvasManager = (function () {
   return {
     init,
     resize,
+    onBeforeRefit,
     // canvas/coords
     getCanvas,
     getCtx,
