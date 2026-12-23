@@ -25,7 +25,7 @@ Magic Art Studio is designed for young children (including ages 3–6 / Apple's 
 
 1. **Zero network footprint by default.** Until a grown-up explicitly opts in and supplies a valid Firebase configuration, `js/cloud.js` makes **no network requests** and does **not** import any external Firebase SDK scripts.
 2. **Parental gate ≠ verifiable parental consent.**
-   - The Grown-ups' Corner press-and-hold gate is a **parental gate** (UI friction intended to keep young children out of adult settings and links).
+   - The Grown-ups' Corner multiplication question is a **parental gate** (UI friction intended to keep young children out of adult settings and links).
    - Under **COPPA (16 CFR Part 312)**, **Apple App Store Review Guidelines 5.1.4**, and **Google Play Families policies**, a parental gate alone is **not** verifiable parental consent (VPC) for collecting personal information or persistent identifiers from children.
    - Uploading user-generated artwork tied to a persistent UID (even an anonymous one) and/or linking a parent account requires reviewing applicable legal consent, notice, retention, and deletion requirements before shipping cloud backup enabled in a public children's store release.
 3. **Update policies & disclosures before shipping cloud backup publicly.**
