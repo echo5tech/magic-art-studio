@@ -83,6 +83,9 @@ try {
   assert.doesNotMatch(plist, /NSCameraUsageDescription|NSPhotoLibraryUsageDescription/, 'The app asks for neither the camera nor the library');
   assert.match(plist, /<key>UISupportedInterfaceOrientations<\/key>\s*<array>\s*<string>UIInterfaceOrientationPortrait<\/string>\s*<\/array>/, 'The iPhone stays in portrait');
   const project = read('ios/App/App.xcodeproj/project.pbxproj');
+  const objects = project.match(/^\t\t[0-9A-F]{24}(?= .*= \{)/gm);
+  assert.deepEqual(objects.filter((id, i) => objects.indexOf(id) !== i), [], 'Two objects in the Xcode project share an ID');
+  assert.match(read('ios/App/CapApp-SPM/Package.swift'), /^\/\/ swift-tools-version: 6\.0\n[\s\S]*\.iOS\(\.v18\)/, 'iOS 18 needs Swift tools 6.0');
   assert.deepEqual([...new Set(project.match(/IPHONEOS_DEPLOYMENT_TARGET = [\d.]+/g))], ['IPHONEOS_DEPLOYMENT_TARGET = 18.2']);
   const icon = readFileSync('../../native/ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png');
   assert.deepEqual([icon.readUInt32BE(16), icon.readUInt32BE(20), icon[25]], [1024, 1024, 2], 'The icon is 1024 px RGB with no alpha');
