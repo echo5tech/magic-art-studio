@@ -40,6 +40,7 @@ const ASSETS = [
   './js/audio.js',
   './js/canvas-manager.js',
   './js/cloud.js',
+  './js/art-files.js',
   './js/gallery.js',
   './js/layers.js',
   './js/stickers.js',
