@@ -69,6 +69,26 @@ try {
   buildWeb({ root, out: join(scratch, 'text') });
   console.log('native web folder:', shipped.length, 'files, refusals passed');
 
+  // ─── Promises of the Xcode project that Linux can check ────
+  const read = (file) => readFileSync('../../native/' + file, 'utf8');
+  const config = JSON.parse(read('capacitor.config.json'));
+  // Art is stored under this address and bundle ID: changing one loses it all
+  assert.equal(config.appId, 'net.saturnhq.artstudio');
+  assert.deepEqual(config.server, { hostname: 'localhost', iosScheme: 'capacitor' });
+  const { dependencies, devDependencies } = JSON.parse(read('package.json'));
+  for (const [name, version] of Object.entries({ ...dependencies, ...devDependencies })) {
+    assert.match(version, /^\d+\.\d+\.\d+$/, name + ' must be pinned exactly');
+  }
+  const plist = read('ios/App/App/Info.plist');
+  assert.doesNotMatch(plist, /NSCameraUsageDescription|NSPhotoLibraryUsageDescription/, 'The app asks for neither the camera nor the library');
+  assert.match(plist, /<key>UISupportedInterfaceOrientations<\/key>\s*<array>\s*<string>UIInterfaceOrientationPortrait<\/string>\s*<\/array>/, 'The iPhone stays in portrait');
+  const project = read('ios/App/App.xcodeproj/project.pbxproj');
+  assert.deepEqual([...new Set(project.match(/IPHONEOS_DEPLOYMENT_TARGET = [\d.]+/g))], ['IPHONEOS_DEPLOYMENT_TARGET = 18.2']);
+  const icon = readFileSync('../../native/ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png');
+  assert.deepEqual([icon.readUInt32BE(16), icon.readUInt32BE(20), icon[25]], [1024, 1024, 2], 'The icon is 1024 px RGB with no alpha');
+  // Every bridge call to our own plugin has a Swift method: an unknown one never answers
+  assert.match(read('ios/App/App/PhotoPickerPlugin.swift'), /jsName = "PhotoPicker"[\s\S]*name: "pick"[\s\S]*@objc func pick\(/);
+
   // ─── The app runs from it ──────────────────────────────────
   const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.woff2': 'font/woff2' };
   server = createServer((req, res) => {
