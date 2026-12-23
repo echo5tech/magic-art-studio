@@ -189,15 +189,21 @@ try {
     !flags.includes(j.alone ? '--untimed' : '--timed'));
   assert(selected.length, 'No suite matches ' + filters.join(', '));
   const failures = [];
+  const times = [];
   const attempt = async ({ label, run }) => {
+    const started = Date.now();
     try { await run(); } catch (error) { failures.push(label); console.error('FAILED', label, error); }
+    times.push([Math.round((Date.now() - started) / 100) / 10, label]);
   };
-  const queue = selected.filter(j => !j.alone);
-  const workers = Math.min(6, availableParallelism());
+  // The longest suites start first, so that none is left running by itself
+  const long = j => /^(?:art-files|desk-safety|parent-gate trusted)/.test(j.label);
+  const queue = selected.filter(j => !j.alone).sort((a, b) => long(b) - long(a));
+  const workers = Math.max(2, Math.min(10, Math.floor(availableParallelism() / 2)));
   await Promise.all(Array.from({ length: workers }, async () => {
     while (queue.length) await attempt(queue.shift());
   }));
   for (const j of selected.filter(j => j.alone)) await attempt(j);
+  console.log('Slowest:', times.sort((a, b) => b[0] - a[0]).slice(0, 4).map(([s, label]) => `${label} ${s} s`).join(', '));
   assert.deepEqual(failures, [], 'Failed suites');
   console.log(selected.length, 'of', jobs.length, 'browser jobs passed');
 } finally {
