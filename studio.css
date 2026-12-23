@@ -73,7 +73,9 @@ body { background: var(--bg-primary); }
 .canvas-area { position: absolute; top: calc(var(--header-h) + 61px); bottom: calc(81px + var(--push-bottom)); left: calc(var(--desk-left) + var(--push-left)); right: calc(var(--desk-right) + var(--push-right)); margin: 0; border-radius: 13px; background: transparent; overflow: hidden; }
 .canvas-container { inset: 0; }
 .drawing-canvas { border-radius: 9px; box-shadow: 0 0 0 1px #E6E7DF, 0 5px 12px #3D443308; }
-.paper-invitation { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-54%); text-align: center; width: 90%; pointer-events: none; z-index: 1; transition: opacity .2s; }
+/* Centred without a transform: under one, WebKit reports the cards inside to
+   VoiceOver hundreds of points too large. */
+.paper-invitation { position: absolute; top: 0; bottom: 28px; left: 5%; width: 90%; height: fit-content; margin-block: auto; text-align: center; pointer-events: none; z-index: 1; transition: opacity .2s; }
 .paper-invitation[hidden] { display: none; }
 .invitation-doodle { width: 192px; max-height: 150px; margin: 0 auto 18px; }
 .paper-invitation h1 { font-family: var(--font-display); color: #888E7C; font-size: clamp(17px, 1.6vw, 24px); font-weight: 700; letter-spacing: -.5px; margin: 0 0 8px; }
@@ -502,7 +504,7 @@ button:focus-visible, input:focus-visible { scroll-margin: 8px; }
 @media (max-width: 767px), (max-height: 700px) {
   .paper-invitation:has(.starter-cards) .invitation-doodle,
   .paper-invitation:has(.starter-cards) p { display: none; }
-  .paper-invitation:not([hidden]):has(.starter-cards) { top: 12px; bottom: 12px; display: flex; flex-direction: column; justify-content: safe center; transform: translateX(-50%); }
+  .paper-invitation:not([hidden]):has(.starter-cards) { top: 12px; bottom: 12px; height: auto; margin-block: 0; display: flex; flex-direction: column; justify-content: safe center; }
   .paper-invitation:has(.starter-cards) h1 { margin: 0; }
   .starter-cards { margin-top: 8px; }
   .starter-card__preview { height: 40px; }
@@ -574,7 +576,7 @@ button:focus-visible, input:focus-visible { scroll-margin: 8px; }
   }
   /* The rail is too narrow for five in a row */
   #section-symmetry .shape-grid--labeled { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .panel-collapse-btn svg, .scrub-btn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+  .panel-collapse-btn svg, .scrub-btn svg { overflow: visible; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
   .panel-collapse-btn[aria-expanded="false"] svg { transform: rotate(180deg); }
   .mode-studio:not(.panel-collapsed) .desk-heading { padding-right: 54px; }
 

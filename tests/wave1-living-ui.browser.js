@@ -53,6 +53,9 @@
     assert(cards.length > 0 && cards.every(card => tapTarget(card) && card.tabIndex >= 0 &&
       (card.getAttribute('aria-label') || card.getAttribute('aria-labelledby') || card.textContent.trim())),
       'Starter cards are named, focusable and visible with at least 44 × 44 px targets');
+    // WebKit gives VoiceOver a wrong box for cards under a transform, and only
+    // the iPad simulator test would notice
+    assert(getComputedStyle($('#paperInvitation')).transform === 'none', 'The starter cards are not under a transform');
 
     if (innerWidth < 768) {
       for (const id of ['btn-templates', 'btn-gallery']) {

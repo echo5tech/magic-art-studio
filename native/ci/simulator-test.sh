@@ -25,12 +25,14 @@ echo "$device: $udid"
 # Boots it if needed. A first start can take several minutes.
 xcrun simctl bootstatus "$udid" -b
 
+# Without the system-wide report Xcode makes after a failure: it takes minutes on
+# these runners, and the next test then fails to launch the app.
 status=0
 xcodebuild test-without-building \
   -project "$(dirname "$0")/../ios/App/App.xcodeproj" -scheme App \
   -destination "platform=iOS Simulator,id=$udid" \
   -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$results" \
-  -parallel-testing-enabled NO || status=$?
+  -parallel-testing-enabled NO -collect-test-diagnostics never || status=$?
 
 # Pictures of a failure matter most, so they are saved either way
 if xcrun xcresulttool export attachments --path "$results" --output-path "$pictures"; then
