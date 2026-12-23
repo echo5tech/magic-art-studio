@@ -1,6 +1,7 @@
 import { chromium } from 'playwright';
 import { createServer } from 'node:http';
 import { readFileSync, readdirSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { extname } from 'node:path';
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
@@ -47,20 +48,27 @@ try {
     return result;
   }
 
+  // Every job opens its own context, so jobs never share storage. They run
+  // concurrently; `alone` jobs measure time and run after the others finish.
+  const jobs = [];
+  const job = (label, run, alone = false) => jobs.push({ label, run, alone });
+
   for (const [width, height] of [[1366, 900], [390, 844]]) {
-    const { context, page, errors } = await session(width, height, 'kids', true);
-    const response = await page.reload();
-    assert(response.fromServiceWorker(), 'Offline page must be served by service worker');
-    await page.waitForFunction(() => !!window.CanvasManager?.getCanvas());
-    assert.equal(await page.evaluate(() => navigator.onLine), false);
-    await run(page, 'art-desk');
-    await page.goto(origin + '/privacy');
-    assert((await page.locator('h1').innerText()).includes('Privacy Policy'));
-    await page.goto(origin + '/index.html');
-    await page.waitForFunction(() => !!window.CanvasManager?.getCanvas());
-    assert.deepEqual(errors, []);
-    console.log(width, 'offline canvas initialized');
-    await context.close();
+    job('art-desk offline ' + width, async () => {
+      const { context, page, errors } = await session(width, height, 'kids', true);
+      const response = await page.reload();
+      assert(response.fromServiceWorker(), 'Offline page must be served by service worker');
+      await page.waitForFunction(() => !!window.CanvasManager?.getCanvas());
+      assert.equal(await page.evaluate(() => navigator.onLine), false);
+      await run(page, 'art-desk');
+      await page.goto(origin + '/privacy');
+      assert((await page.locator('h1').innerText()).includes('Privacy Policy'));
+      await page.goto(origin + '/index.html');
+      await page.waitForFunction(() => !!window.CanvasManager?.getCanvas());
+      assert.deepEqual(errors, []);
+      console.log(width, 'offline canvas initialized');
+      await context.close();
+    });
   }
 
   // Each suite needs fresh IndexedDB. Both recovery phases share one tab.
@@ -70,32 +78,36 @@ try {
     ['editable-recovery', 'studio', false],
     ['editable-recovery', 'studio', true],
   ]) {
-    const { context, page, errors } = await session(1366, 900, mode, offline);
-    const result = await run(page, name);
-    if (name === 'editable-recovery') {
-      assert.equal(result.phase, 1);
-      const response = await page.reload();
-      if (offline) assert(response.fromServiceWorker());
-      await page.waitForSelector('#mainCanvas');
-      const restored = await run(page, name);
-      assert.equal(restored.phase, 2);
-      assert.equal(restored.online, !offline);
-    }
-    assert.deepEqual(errors, []);
-    await context.close();
+    job(name + (offline ? ' offline' : ''), async () => {
+      const { context, page, errors } = await session(1366, 900, mode, offline);
+      const result = await run(page, name);
+      if (name === 'editable-recovery') {
+        assert.equal(result.phase, 1);
+        const response = await page.reload();
+        if (offline) assert(response.fromServiceWorker());
+        await page.waitForSelector('#mainCanvas');
+        const restored = await run(page, name);
+        assert.equal(restored.phase, 2);
+        assert.equal(restored.online, !offline);
+      }
+      assert.deepEqual(errors, []);
+      await context.close();
+    });
   }
 
   // PWA & offline checks: run both online and after an offline SW reload.
   for (const offline of [false, true]) {
-    const { context, page, errors } = await session(1366, 900, 'kids', offline);
-    if (offline) {
-      const response = await page.reload();
-      assert(response.fromServiceWorker(), 'PWA offline reload must be served by service worker');
-      await page.waitForFunction(() => !!window.CanvasManager?.getCanvas());
-    }
-    await run(page, 'pwa-offline');
-    assert.deepEqual(errors, []);
-    await context.close();
+    job('pwa-offline' + (offline ? ' offline' : ''), async () => {
+      const { context, page, errors } = await session(1366, 900, 'kids', offline);
+      if (offline) {
+        const response = await page.reload();
+        assert(response.fromServiceWorker(), 'PWA offline reload must be served by service worker');
+        await page.waitForFunction(() => !!window.CanvasManager?.getCanvas());
+      }
+      await run(page, 'pwa-offline');
+      assert.deepEqual(errors, []);
+      await context.close();
+    });
   }
 
   // New Roadmap suites: each runs in a fresh context with zero errors.
@@ -113,11 +125,30 @@ try {
     [1366, 900, 'wave3-artbook-studio', 'studio'],
     [390, 844, 'wave3-artbook-studio', 'kids'],
   ]) {
-    const { context, page, errors } = await session(width, height, mode, false);
-    await run(page, name);
-    assert.deepEqual(errors, []);
-    await context.close();
+    job(name + ' ' + width + ' ' + mode, async () => {
+      const { context, page, errors } = await session(width, height, mode, false);
+      await run(page, name);
+      assert.deepEqual(errors, []);
+      await context.close();
+    }, name === 'history-perf');
   }
+
+  // Optional name filters while developing: node browser.mjs editable ui-a11y
+  const filters = process.argv.slice(2);
+  const selected = jobs.filter(j => !filters.length || filters.some(f => j.label.includes(f)));
+  assert(selected.length, 'No suite matches ' + filters.join(', '));
+  const failures = [];
+  const attempt = async ({ label, run }) => {
+    try { await run(); } catch (error) { failures.push(label); console.error('FAILED', label, error); }
+  };
+  const queue = selected.filter(j => !j.alone);
+  const workers = Math.min(6, availableParallelism());
+  await Promise.all(Array.from({ length: workers }, async () => {
+    while (queue.length) await attempt(queue.shift());
+  }));
+  for (const j of selected.filter(j => j.alone)) await attempt(j);
+  assert.deepEqual(failures, [], 'Failed suites');
+  console.log(selected.length, 'of', jobs.length, 'browser jobs passed');
 } finally {
   await browser?.close();
   server.close();
