@@ -3510,11 +3510,7 @@ summary:focus-visible,
    ============================================================ */
 .parent-gate {
   z-index: 10002;
-  padding:
-    max(var(--space-lg), env(safe-area-inset-top, 0px))
-    max(var(--space-lg), env(safe-area-inset-right, 0px))
-    max(var(--space-lg), env(safe-area-inset-bottom, 0px))
-    max(var(--space-lg), env(safe-area-inset-left, 0px));
+  padding: var(--overlay-pad);
 }
 
 .parent-gate__box,

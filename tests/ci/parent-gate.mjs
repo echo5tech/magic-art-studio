@@ -157,14 +157,22 @@ export async function parentGateChecks(browser, origin) {
 
   { // Inside the iPhone and iPad app
     const { page, pass, menu, calls, done } = await open(375, 667, 'studio', () => {
+      // What the iOS shell puts in the page; js/native.js runs on top of it
       window.native = { shared: [], photo: null, fail: null };
-      window.NativeBridge = {
-        isNative: true,
-        async sharePNG(blob, title) {
-          window.native.shared.push([blob.type, blob.size > 0, title]);
-          if (window.native.fail) throw Object.assign(new Error('native'), { name: window.native.fail });
+      const plugins = {
+        'Filesystem.writeFile': ({ path, data }) => { window.native.written = data; return { uri: 'file:///' + path }; },
+        'Share.share': ({ title, files }) => {
+          window.native.shared.push([files.length, window.native.written.slice(0, 11), title]);
+          if (window.native.fail) throw new Error(window.native.fail);
         },
-        async pickPhoto() { return window.native.photo; },
+        'PhotoPicker.pick': () => window.native.photo || { cancelled: true },
+      };
+      window.Capacitor = {
+        isNativePlatform: () => true,
+        async nativePromise(plugin, method, options) {
+          if (plugin === 'Filesystem' && /read|delete|rename/.test(method)) throw Object.assign(new Error('missing'), { code: 'OS-PLUG-FILE-0008' });
+          return plugins[plugin + '.' + method]?.(options) || {};
+        },
       };
     });
     await page.tap('#btn-more');
@@ -178,10 +186,10 @@ export async function parentGateChecks(browser, origin) {
     await (await menu('#btn-share')).tap();
     await pass();
     await page.waitForFunction(() => window.native.shared.length === 1);
-    assert.deepEqual((await page.evaluate(() => window.native.shared))[0].slice(0, 2), ['image/png', true]);
+    assert.deepEqual((await page.evaluate(() => window.native.shared))[0].slice(0, 2), [1, 'iVBORw0KGgo']);  // a PNG
     let downloads = 0;
     page.on('download', () => downloads++);
-    for (const [fail, message] of [['AbortError', false], ['Error', true]]) {
+    for (const [fail, message] of [['Share canceled', false], ['Error sharing item', true]]) {
       await page.evaluate(name => { window.native.fail = name; document.getElementById('toastContainer').innerHTML = ''; }, fail);
       await (await menu('#btn-share')).tap();
       await pass();
@@ -194,11 +202,11 @@ export async function parentGateChecks(browser, origin) {
     await pass();
     await page.waitForTimeout(200);
     check(!await undoable(), 'Closing the photo picker changes nothing');
-    await page.evaluate(async () => {
+    await page.evaluate(() => {
       const canvas = document.createElement('canvas');
       canvas.width = canvas.height = 40;
       canvas.getContext('2d').fillRect(0, 0, 40, 40);
-      window.native.photo = await new Promise(resolve => canvas.toBlob(resolve));
+      window.native.photo = { data: canvas.toDataURL().split(',')[1], mimeType: 'image/png' };
     });
     await (await menu('#btn-photo')).tap();
     await pass();

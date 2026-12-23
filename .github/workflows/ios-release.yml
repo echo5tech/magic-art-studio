@@ -76,6 +76,8 @@ jobs:
           echo "::add-mask::$team"
           [ "$(read_profile Entitlements:application-identifier)" = "$team.$BUNDLE_ID" ] ||
             { echo "::error::The profile is not for $BUNDLE_ID"; exit 1; }
+          [ "$(read_profile Entitlements:com.apple.developer.declared-age-range)" = true ] ||
+            { echo '::error::The App ID lacks the Declared Age Range capability, or the profile is older than it'; exit 1; }
           if read_profile ProvisionedDevices > /dev/null || [ "$(read_profile Entitlements:get-task-allow)" != false ]; then
             echo '::error::The profile is not an App Store profile'; exit 1
           fi

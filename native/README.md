@@ -69,6 +69,11 @@ is killed between the two moves, `<name>` is missing until the next save, and
 reading it gives the whole `.bak`, which is the previous version.
 Writing itself is not atomic, so write to a temporary name and rename.
 
+**Age range.** Some places require apps to ask iOS for the user's age range.
+`checkAgeRange()` in `js/native.js` does so at launch, only where iOS says it is
+required, and drops the answer. It uses `@capawesome/capacitor-age-signals`,
+which has no network code and stores nothing.
+
 **Logs.** `loggingBehavior` is `none`, because Capacitor would otherwise print
 every saved drawing to the device log. Set it to `debug` locally to look into a
 plugin problem.
@@ -111,7 +116,7 @@ enough. Do this in a folder outside the repository.
    Leave it out if your OpenSSL is older than version 3.
 4. **App ID.** On [Identifiers](https://developer.apple.com/account/resources/identifiers/list)
    choose +, App IDs, App. Bundle ID: **Explicit**, `net.saturnhq.artstudio`.
-   Leave every capability off.
+   Turn on **Declared Age Range** and leave every other capability off.
 5. **Profile.** On [Profiles](https://developer.apple.com/account/resources/profiles/list)
    choose +, then **App Store Connect** under Distribution. Pick the App ID and the
    certificate from step 2. Download the `.mobileprovision` file.
@@ -164,6 +169,8 @@ The simulator cannot show these:
 - Photo never offers the camera. Closing the picker returns to the drawing.
 - Share, then Save Image, asks once with the app's own text. Closing the sheet
   shows no error.
+- With a sandbox Apple Account set to a place that requires an age check, the app
+  still opens straight to the paper.
 - The clock is readable in the light and in the dark Studio theme.
 - A stroke from the very edge draws. Leaving the app takes a second swipe.
 - The keyboard does not cover the text tool.

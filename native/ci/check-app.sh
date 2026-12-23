@@ -18,6 +18,15 @@ grep -Eq '"iosScheme"[[:space:]]*:[[:space:]]*"capacitor"' "$app/capacitor.confi
 grep -Eq '"hostname"[[:space:]]*:[[:space:]]*"localhost"' "$app/capacitor.config.json" || fail 'The web address changed'
 if grep -q '"url"' "$app/capacitor.config.json"; then fail 'The app must not load a remote page'; fi
 
+# Declared Age Range arrived in iOS 26: linked any other way than weakly, the
+# app would not even start on iOS 18
+for binary in "$app/$(value CFBundleExecutable)" "$app"/*.dylib; do
+  [ -f "$binary" ] || continue
+  if otool -l "$binary" | grep -B2 'DeclaredAgeRange.framework' | grep -q 'cmd LC_LOAD_DYLIB'; then
+    fail "$(basename "$binary") cannot start before iOS 26"
+  fi
+done
+
 # Building resolves Swift packages again; a moved tag must not go unnoticed
 resolved=ios/App/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
 cd "$(dirname "$0")/.."

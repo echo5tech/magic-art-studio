@@ -134,7 +134,102 @@ try {
     return { context, page, problems };
   }
 
+  /** The shell with files that outlive the page and its web storage. */
+  function device() {
+    const files = new Map();
+    const calls = [];
+    const missing = { code: 'OS-PLUG-FILE-0008', message: 'does not exist' };
+    const methods = {
+      writeFile: ({ path, data }) => { files.set(path, data); return { value: { uri: 'file:///' + path } }; },
+      readFile: ({ path }) => files.has(path) ? { value: { data: files.get(path) } } : { error: missing },
+      deleteFile: ({ path }) => files.delete(path) ? { value: {} } : { error: missing },
+      rename({ from, to }) {
+        if (!files.has(from)) return { error: missing };
+        files.set(to, files.get(from));
+        files.delete(from);
+        return { value: {} };
+      },
+      readdir({ path }) {
+        const names = new Set([...files.keys()].filter(f => f.startsWith(path + '/')).map(f => f.slice(path.length + 1).split('/')[0]));
+        return names.size ? { value: { files: [...names].map(name => ({ name })) } } : { error: missing };
+      },
+    };
+    const answer = (plugin, method, options) => {
+      calls.push([plugin + '.' + method, options]);
+      return plugin === 'Filesystem' ? methods[method](options) : { value: {} };
+    };
+    const shell = () => {
+      window.Capacitor = {
+        isNativePlatform: () => true,
+        async nativePromise(plugin, method, options) {
+          const { value, error } = await window.nativeAnswer(plugin, method, options);
+          if (error) throw Object.assign(new Error(error.message), { code: error.code });
+          return value;
+        },
+      };
+    };
+    return { files, calls, answer, shell };
+  }
+
   await Promise.all([
+    // The reason for the files: iOS may empty web storage at any time
+    (async () => {
+      const { files, calls, answer, shell } = device();
+      const context = await browser.newContext({ viewport: { width: 1032, height: 1376 }, hasTouch: true });
+      const page = await context.newPage();
+      const problems = [];
+      page.on('pageerror', error => problems.push(error.message));
+      await page.exposeFunction('nativeAnswer', answer);
+      await page.addInitScript(shell);
+      const start = async () => {
+        await page.goto(origin + '/?mode=studio');
+        await page.waitForFunction(() => !!window.CanvasManager?.getCanvas());
+      };
+      const picture = () => page.evaluate(() => window.CanvasManager.exportDataURL());
+      const line = async (y) => {
+        const box = await page.locator('#mainCanvas').boundingBox();
+        await page.mouse.move(box.x + box.width * .2, box.y + box.height * y);
+        await page.mouse.down();
+        await page.mouse.move(box.x + box.width * .8, box.y + box.height * (y + .1), { steps: 8 });
+        await page.mouse.up();
+      };
+      const settled = async (folder) => {
+        for (const end = Date.now() + 15000; Date.now() < end; await page.waitForTimeout(100)) {
+          const index = JSON.parse(files.get('art/index.json') || '{}');
+          if (Object.keys(index[folder] || {}).length) return;
+        }
+        assert.fail('Nothing was written under ' + folder);
+      };
+
+      await start();
+      const blank = await picture();
+      await page.evaluate(() => document.querySelector('.starter-card--draw')?.click());
+      await line(.3);
+      await page.evaluate(() => document.getElementById('btn-save').click());
+      await settled('art');
+      await line(.6);
+      await page.waitForFunction(() => document.getElementById('saveStatus').textContent === 'Saved on this device', null, { timeout: 15000 });
+      await settled('desk');
+      await page.evaluate(() => document.getElementById('studioThemeToggle').click());
+      const drawn = await picture();
+      assert.notEqual(drawn, blank);
+      assert(calls.some(([name]) => name.startsWith('Haptics.')), 'A button in the app can be felt');
+      assert.equal(calls.filter(([name]) => name === 'SystemBars.setStyle').at(-1)[1].style, 'DARK', 'The dark theme gets a readable status bar');
+      assert(calls.some(([name]) => name === 'AgeSignals.getRegulatoryRequirements'), 'The app checks whether an age range is required');
+      assert(!calls.some(([name]) => name === 'AgeSignals.requestAgeRange'), 'It does not ask where it is not');
+
+      await page.goto('about:blank');
+      const cdp = await context.newCDPSession(page);
+      await cdp.send('Storage.clearDataForOrigin', { origin, storageTypes: 'all' });
+      await start();
+      await page.waitForFunction(() => window.CanvasManager.isDirty(), null, { timeout: 15000 })
+        .catch(() => assert.fail('The drawing did not come back from the files'));
+      assert(await picture() === drawn, 'The drawing on the desk comes back unchanged');
+      assert.equal((await page.evaluate(() => window.Gallery.getAll())).length, 1, 'My art comes back');
+      assert.deepEqual(problems, []);
+      await context.close();
+      console.log('art survives emptied web storage');
+    })(),
     (async () => {
       const { context, page, problems } = await open({ width: 390, height: 844 }, 'kids', true);
       const state = await page.evaluate(async () => ({

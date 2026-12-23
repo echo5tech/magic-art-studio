@@ -154,12 +154,28 @@ window.NativeBridge = (function () {
     return new Blob([bytes], { type: photo.mimeType });
   }
 
+  // ─── Age range ───────────────────────────────────────────
+  /**
+   * Some places require apps to ask iOS for the age range of whoever uses them.
+   * Everything here suits every age, so the answer changes nothing and is
+   * dropped: it is not even returned. Elsewhere iOS would put a question in
+   * front of a child, so it is asked only where iOS says it must be.
+   */
+  async function checkAgeRange() {
+    if (!isNative) return;
+    try {
+      const { ageAssuranceRequired } = await call('AgeSignals', 'getRegulatoryRequirements');
+      if (ageAssuranceRequired) await call('AgeSignals', 'requestAgeRange', { ageGates: [13, 16, 18] });
+    } catch { /* before iOS 26.2 there is nothing to ask */ }
+  }
+
   return {
     isNative,
     call,
     fs: isNative ? createFs() : null,
     sharePNG,
     pickPhoto,
+    checkAgeRange,
     haptic(kind) {
       if (kind === 'success') callQuietly('Haptics', 'notification', { type: 'SUCCESS' });
       else callQuietly('Haptics', 'impact', { style: 'LIGHT' });

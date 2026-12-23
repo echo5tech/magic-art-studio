@@ -20,11 +20,12 @@
   const web = window.NativeBridge;
   assert(web && web.isNative === false, 'A browser is not native');
   assert(web.fs === null, 'A browser has no native file system');
-  same(Object.keys(web).sort(), ['call', 'fs', 'haptic', 'isNative', 'pickPhoto', 'setDarkChrome', 'sharePNG'], 'The bridge has exactly the agreed shape');
+  same(Object.keys(web).sort(), ['call', 'checkAgeRange', 'fs', 'haptic', 'isNative', 'pickPhoto', 'setDarkChrome', 'sharePNG'], 'The bridge has exactly the agreed shape');
   assert(await rejection(web.call('Haptics', 'impact', {})), 'call rejects in a browser');
   assert(await rejection(web.sharePNG(new Blob(['x']), 'Art')), 'sharePNG rejects in a browser');
   assert(await rejection(web.pickPhoto()), 'pickPhoto rejects in a browser');
   assert(web.haptic('light') === undefined && web.haptic('success') === undefined, 'haptic does nothing in a browser');
+  assert(await web.checkAgeRange() === undefined, 'The age range check does nothing in a browser');
   assert(web.setDarkChrome(true) === undefined, 'setDarkChrome does nothing in a browser');
   const firstLocalScript = document.querySelector('script[src]');
   assert(new URL(firstLocalScript.src).pathname === '/js/native.js', 'native.js loads before every other script');
@@ -38,6 +39,7 @@
       files, folders, calls: [], crashBefore: null, fault: null,
       shareResult: async () => ({ activityType: 'x' }),
       photoResult: async () => ({ cancelled: true }),
+      ageResult: async () => ({ ageAssuranceRequired: false, regulatoryFeatures: [] }),
     };
     const parentOf = (path) => path.slice(0, path.lastIndexOf('/'));
     const missing = () => fail('OS-PLUG-FILE-0008', 'does not exist');
@@ -86,6 +88,10 @@
       PhotoPicker: { pick: (options) => device.photoResult(options) },
       Haptics: { impact: () => {}, notification: () => {} },
       SystemBars: { setStyle: () => {} },
+      AgeSignals: {
+        getRegulatoryRequirements: () => device.ageResult(),
+        requestAgeRange: () => ({ status: 'SHARED', ageRange: { lowerBound: 13, upperBound: 15 } }),
+      },
     };
     plugins.Filesystem.rmdir = plugins.Filesystem.deleteFile;
     device.capacitor = {
@@ -227,6 +233,18 @@
     same([...new Uint8Array(await photo.arrayBuffer())], [137, 80, 78, 71, 0, 255], 'A chosen photo keeps its bytes');
     device.photoResult = async () => { throw new Error('unreadable'); };
     assert(await rejection(bridge.pickPhoto()), 'A photo that cannot be read rejects');
+
+    // ─── Age range ────────────────────────────────────────
+    const asked = () => device.calls.filter(([name]) => name === 'AgeSignals.requestAgeRange');
+    await bridge.checkAgeRange();
+    same(asked().length, 0, 'Where no law requires it, nobody is asked for an age range');
+    device.ageResult = async () => ({ ageAssuranceRequired: true, regulatoryFeatures: [] });
+    const callsBefore = device.calls.length;
+    assert(await bridge.checkAgeRange() === undefined, 'The age range is not even returned');
+    same(asked().map(([, options]) => options), [{ ageGates: [13, 16, 18] }], 'Where a law requires it, iOS is asked once');
+    same(device.calls.length - callsBefore, 2, 'Nothing is done with the age range: no file, no other call');
+    device.ageResult = async () => { throw fail('UNAVAILABLE', 'This method is not available on this device.'); };
+    assert(await rejection(bridge.checkAgeRange()) === null, 'An iOS without the check is fine');
 
     // ─── Haptics and status bar ───────────────────────────
     bridge.haptic('light');

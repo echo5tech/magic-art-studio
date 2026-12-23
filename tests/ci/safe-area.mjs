@@ -132,6 +132,7 @@ const SURFACES = [
   ['templates', click('btn-templates'), '#templateModal', click('templateClose')],
   ['gallery', click('btn-gallery'), '#galleryModal', click('galleryClose')],
   ['grownups', show('grownupsModal'), '#grownupsModal', hide('grownupsModal')],
+  ['gate', page => page.evaluate(() => { window.ParentGate.request(); }), '#parentGate, .parent-gate', click('parentGateCancel')],
   ['confirm', show('confirmDialog'), '#confirmDialog', hide('confirmDialog')],
   ['welcome', show('welcomeOverlay'), '#welcomeOverlay', hide('welcomeOverlay')],
   ['mixer', page => page.evaluate(() => window.PaintMixer.open('#9173C9', () => {})), '#paintMixerModal',

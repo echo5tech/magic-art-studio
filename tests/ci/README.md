@@ -16,4 +16,8 @@ Playwright serves that directory on loopback and simulates Firebase clean URL re
 
 `safe-area.mjs` emulates device insets (status bar, side camera column, home indicator) at iPhone, iPhone Duo and iPad sizes and checks that controls and paper stay clear of them. Without insets the paper must keep its recorded sizes. `SHOTS=<folder> node safe-area.mjs` also saves a picture of every screen.
 
+`native-web.mjs` builds the iOS app's web folder, checks what may go in, and runs the app from it under its Content-Security-Policy. It also empties the web storage and checks that the art comes back from the app's files.
+
+`npm run check` runs these parts side by side on a computer with 8 or more cores, and one after another otherwise. Each part also runs by itself after `node build.mjs`. `node browser.mjs <name>` runs only the suites whose name contains it.
+
 GitHub runs **Build and test** on pull requests targeting master, pushes to master and manual runs. Successful jobs retain the tested site for seven days. The artifact name includes the tested SHA (the merge commit for a pull request). No Firebase credentials or deployment steps are used. A green check gives reviewers test evidence only. Production requires separate approval.

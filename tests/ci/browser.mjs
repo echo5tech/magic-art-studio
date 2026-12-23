@@ -182,8 +182,11 @@ try {
   });
 
   // Optional name filters while developing: node browser.mjs editable ui-a11y
-  const filters = process.argv.slice(2);
-  const selected = jobs.filter(j => !filters.length || filters.some(f => j.label.includes(f)));
+  // --timed and --untimed pick the suites that do and don't measure time
+  const flags = process.argv.slice(2).filter(a => a.startsWith('--'));
+  const filters = process.argv.slice(2).filter(a => !a.startsWith('--'));
+  const selected = jobs.filter(j => (!filters.length || filters.some(f => j.label.includes(f))) &&
+    !flags.includes(j.alone ? '--untimed' : '--timed'));
   assert(selected.length, 'No suite matches ' + filters.join(', '));
   const failures = [];
   const attempt = async ({ label, run }) => {

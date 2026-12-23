@@ -227,6 +227,10 @@
     const cm = window.CanvasManager.init(canvasContainer);
     mainCanvas = cm.canvas;
 
+    // The app keeps every picture as a file too: iOS may empty web storage
+    const native = window.NativeBridge;
+    if (native?.fs) window.Gallery.setFiles(window.ArtFiles.create(native.fs));
+    native?.checkAgeRange();
     deskRecovery = window.Gallery.init().then(() => {
       window.Gallery.setDeskBridge?.({ saveDesk, loadDesk });
       window.Gallery.onBooksChanged?.(syncActiveBookUI);
@@ -426,6 +430,7 @@
     const slate = state.mode === 'studio' && studioTheme === 'slate';
     document.body.classList.toggle('theme-slate', slate);
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', slate ? '#1E2024' : '#F8F7F3');
+    window.NativeBridge?.setDarkChrome(slate);
     const section = document.getElementById('section-studio-theme');
     if (section) section.hidden = state.mode === 'kids';
     syncPressed('#studioThemeToggle', () => studioTheme === 'slate');
@@ -2973,14 +2978,18 @@
   }
 
   // ─── Haptics ─────────────────────────────────────────────
-  // Subtle vibration on discrete actions (Android; iOS no-ops). Never
+  // Subtle vibration on discrete actions (Android and the iOS app). Never
   // per-stroke-move, and silenced with reduced motion.
   function buzz(pattern) {
     if (prefersReducedMotion.matches) return;
-    if (!('vibrate' in navigator)) return;
     // Browsers block vibration before the first user gesture (init-time
     // setTool would just log a console warning) — skip until then
     if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
+    if (window.NativeBridge?.isNative) {
+      window.NativeBridge.haptic(Array.isArray(pattern) ? 'success' : 'light');
+      return;
+    }
+    if (!('vibrate' in navigator)) return;
     try { navigator.vibrate(pattern); } catch (err) { /* ignore */ }
   }
 

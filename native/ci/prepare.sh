@@ -24,7 +24,7 @@ if grep -qiE '\[error\]|✖|ENOENT|no such file' "${RUNNER_TEMP:-/tmp}/sync.log"
   echo '::error::Capacitor sync reported an error'
   exit 1
 fi
-for plugin in CapacitorFilesystem CapacitorHaptics CapacitorShare; do
+for plugin in CapacitorFilesystem CapacitorHaptics CapacitorShare CapawesomeCapacitorAgeSignals; do
   grep -q "$plugin" ios/App/CapApp-SPM/Package.swift || { echo "::error::$plugin is not linked"; exit 1; }
 done
 test -f ios/App/App/public/index.html
