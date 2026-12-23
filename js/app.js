@@ -914,6 +914,11 @@
     return allowed;
   }
 
+  /** A device edge to keep clear, in px. CSS owns the values (see --safe-top). */
+  function safeInset(side) {
+    return parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-' + side)) || 0;
+  }
+
   /** Open the variant popover anchored under a family button. */
   function openVariantPopover(familyId, anchorBtn) {
     const pop = document.getElementById('toolVariantPopover');
@@ -925,15 +930,17 @@
     // columns + width are set explicitly rather than via auto-fit). Shrink
     // the cell to the available width so it never overflows tiny phones.
     const margin = 8;
+    const minLeft = margin + safeInset('left');
+    const maxRight = window.innerWidth - margin - safeInset('right');
     const gap = 8;   // var(--space-sm)
     const pad = 16;  // popover padding (8 each side)
     const cols = Math.min(count, 5);
     const ideal = 66;
-    const avail = (window.innerWidth - margin * 2) - pad - gap * (cols - 1);
+    const avail = (maxRight - minLeft) - pad - gap * (cols - 1);
     const cell = Math.max(40, Math.min(ideal, Math.floor(avail / cols)));
     const group = pop.querySelector(`.tool-variant-group[data-family="${familyId}"]`);
     if (group) group.style.gridTemplateColumns = `repeat(${cols}, ${cell}px)`;
-    pop.style.maxWidth = (window.innerWidth - margin * 2) + 'px';
+    pop.style.maxWidth = (maxRight - minLeft) + 'px';
 
     pop.classList.add('visible');
     anchorBtn.setAttribute('aria-expanded', 'true');
@@ -944,10 +951,10 @@
     const pw = pop.offsetWidth;
     const horizontalDock = window.matchMedia('(max-width: 767px) and (min-height: 501px)').matches;
     let left = horizontalDock ? r.left + r.width / 2 - pw / 2 : r.right + 12;
-    left = Math.max(margin, Math.min(left, window.innerWidth - pw - margin));
-    const top = horizontalDock ? r.top - pop.offsetHeight - 12 : Math.min(r.top, window.innerHeight - pop.offsetHeight - margin);
+    left = Math.max(minLeft, Math.min(left, maxRight - pw));
+    const top = horizontalDock ? r.top - pop.offsetHeight - 12 : Math.min(r.top, window.innerHeight - safeInset('bottom') - pop.offsetHeight - margin);
     pop.style.left = Math.round(left) + 'px';
-    pop.style.top = Math.max(margin, Math.round(top)) + 'px';
+    pop.style.top = Math.max(margin + safeInset('top'), Math.round(top)) + 'px';
 
     // Move focus into the popover for keyboard/AT users (preventScroll:
     // the popover is position:fixed, so a plain focus could scroll the page)
@@ -1754,12 +1761,12 @@
     let popupX = rect.left + (x * zoom) + 10;
     let popupY = rect.top + (y * zoom) - 10;
 
-    popupX = Math.min(popupX, window.innerWidth - 260);
+    popupX = Math.min(popupX, window.innerWidth - safeInset('right') - 260);
     // Keep the popup above the software keyboard: visualViewport reports
     // the actually-visible height once the keyboard is up
     const visibleH = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
-    popupY = Math.min(popupY, visibleH - 200);
-    popupY = Math.max(popupY, 10);
+    popupY = Math.min(popupY, visibleH - safeInset('bottom') - 200);
+    popupY = Math.max(popupY, safeInset('top') + 10);
 
     popup.style.left = popupX + 'px';
     popup.style.top = popupY + 'px';
