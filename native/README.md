@@ -1,0 +1,173 @@
+# iOS app
+
+A Capacitor 9 shell around the web app in the repository root. The app contains
+all its files, loads nothing from the internet, and has no accounts, analytics
+or updates outside the App Store.
+
+| File | Job |
+|---|---|
+| `build-web.mjs` | Copies what `index.html` loads into `www/`, without the cloud, PWA and remote font parts, adds a Content-Security-Policy, and stops on any other host |
+| `capacitor.config.json` | App ID, web address, colours |
+| `ios/App/App/` | The app: SwiftUI shell, photo picker, privacy manifest, icon |
+| `ios/App/AppUITests/` | Draws with real touches, kills the app, checks that the drawing is back |
+| `render-icon.mjs` | Renders `assets/icon.svg` into the 1024 px app icon |
+| `ci/` | Scripts shared by the two workflows |
+| `../js/native.js` | The only code in the web app that talks to the shell |
+
+## Never change after the first release
+
+- **Bundle ID** `net.saturnhq.artstudio`. Apple treats another one as another app.
+- **Web address** `capacitor://localhost`, which is `iosScheme` and `hostname` in
+  `capacitor.config.json`. Every saved drawing belongs to it. With another
+  address the app opens empty.
+
+CI fails if either one changes.
+
+## Everyday use
+
+Needs Node 24 or later. No Mac is needed for this part.
+
+```sh
+cd native
+npm ci --ignore-scripts
+npm run sync                # builds www/ and copies it into the Xcode project
+npm run icon                # after editing assets/icon.svg; needs npm ci in tests/ci
+```
+
+Set `CAP_TELEMETRY_DISABLED=1` to stop the Capacitor command from reporting its
+use. The app itself never reports anything.
+
+On a Mac, open `ios/App/App.xcodeproj` with Xcode 27.1 or later after
+`npm run sync`. The UI tests need Xcode 27.3. Do not let Xcode convert the
+project to another format: `cap sync` would then fail without saying so.
+
+To raise the version, change both `MARKETING_VERSION = 1.0.0;` lines of the app
+in `ios/App/App.xcodeproj/project.pbxproj`. The release workflow sets the build
+number.
+
+Packages are pinned to exact versions, and the one remote Swift package to an
+exact revision in `Package.resolved`. After an upgrade, check the names and
+options that `js/native.js` uses against the new Swift sources: a method that
+does not exist never answers instead of failing.
+
+## Design notes
+
+**Photos.** `PhotoPickerPlugin.swift` opens Apple's own picker, which needs no
+permission and shows only the library. Neither ready-made option was good enough:
+
+- `@capacitor/camera` asks for access to the whole photo library before it opens
+  the gallery. It also contains camera code, for which App Store checks can
+  demand a camera purpose text.
+- The web file input always adds "Take Photo" on a device with a camera, and an
+  app can only replace that menu from iOS 18.4. This app starts at 18.2.
+
+**Saved art.** Art files are in `Library/art`, which iOS keeps and includes in
+device backups. The Filesystem plugin replaces a file by deleting the old one
+first, so a kill at that moment would lose both. `js/native.js` renames the old
+file to `<name>.bak`, moves the new one in, then deletes the `.bak`. If the app
+is killed between the two moves, `<name>` is missing until the next save, and
+reading it gives the whole `.bak`, which is the previous version.
+Writing itself is not atomic, so write to a temporary name and rename.
+
+**Logs.** `loggingBehavior` is `none`, because Capacitor would otherwise print
+every saved drawing to the device log. Set it to `debug` locally to look into a
+plugin problem.
+
+## Continuous integration
+
+`.github/workflows/ios.yml` runs on every pull request without secrets. It
+builds for the simulator with Xcode 27.3, runs the UI tests on an iPhone, a
+13-inch iPad and an iPhone Duo, and stores the pictures as the artifact
+`ios-screenshots-<commit>`. The Duo is folded and unfolded with `XCUIHinge`.
+
+## First release: steps at Apple
+
+You need a paid Apple Developer Program membership. A computer with OpenSSL is
+enough. Do this in a folder outside the repository.
+
+1. **Certificate request.**
+
+   ```sh
+   umask 077
+   openssl genrsa -out distribution.key 2048
+   openssl req -new -key distribution.key -out distribution.csr -subj "/CN=Magic Art Studio distribution"
+   ```
+
+2. **Certificate.** On [Certificates](https://developer.apple.com/account/resources/certificates/list)
+   choose +, then **Apple Distribution**, and upload `distribution.csr`. Download
+   `distribution.cer`.
+3. **Certificate file.** Run the first two lines. The issuer shows a code such as
+   `OU=G3`. Download the matching "Worldwide Developer Relations" certificate from
+   [Apple PKI](https://www.apple.com/certificateauthority/) and use its name below.
+
+   ```sh
+   openssl x509 -inform der -in distribution.cer -out distribution.pem
+   openssl x509 -in distribution.pem -noout -issuer
+   openssl x509 -inform der -in AppleWWDRCAG3.cer -out wwdr.pem
+   openssl pkcs12 -export -legacy -inkey distribution.key -in distribution.pem -certfile wwdr.pem -out distribution.p12
+   ```
+
+   Choose a long password. `-legacy` matters: macOS cannot read the newer format.
+   Leave it out if your OpenSSL is older than version 3.
+4. **App ID.** On [Identifiers](https://developer.apple.com/account/resources/identifiers/list)
+   choose +, App IDs, App. Bundle ID: **Explicit**, `net.saturnhq.artstudio`.
+   Leave every capability off.
+5. **Profile.** On [Profiles](https://developer.apple.com/account/resources/profiles/list)
+   choose +, then **App Store Connect** under Distribution. Pick the App ID and the
+   certificate from step 2. Download the `.mobileprovision` file.
+6. **App record.** In [App Store Connect](https://appstoreconnect.apple.com/apps)
+   choose +, New App: platform iOS, the bundle ID above, and any SKU. Afterwards
+   copy the number called **Apple ID** from App Information.
+7. **API key.** In App Store Connect open Users and Access, Integrations,
+   App Store Connect API, Team Keys. Create a key with the role **App Manager**.
+   Copy the Key ID and the Issuer ID, and download the `.p8` file. Apple offers
+   the download only once.
+8. **GitHub environment.** In the repository settings, under Environments, create
+   `app-store`. Limit deployment to the branch `master`, and add yourself as a
+   required reviewer, so that nothing is signed without your click. Then add these
+   to the environment, not to the repository:
+
+   | Secret | Value |
+   |---|---|
+   | `IOS_CERTIFICATE_P12_BASE64` | `base64 -w0 distribution.p12` |
+   | `IOS_CERTIFICATE_PASSWORD` | The password from step 3 |
+   | `IOS_PROFILE_BASE64` | `base64 -w0` of the `.mobileprovision` file |
+   | `APP_STORE_CONNECT_KEY_ID` | Key ID from step 7 |
+   | `APP_STORE_CONNECT_ISSUER_ID` | Issuer ID from step 7 |
+   | `APP_STORE_CONNECT_PRIVATE_KEY` | The whole text of the `.p8` file |
+
+   | Variable | Value |
+   |---|---|
+   | `APP_STORE_APP_ID` | The number from step 6 |
+
+9. **Store the files.** Keep the `.key`, `.p12` and `.p8` in a password manager and
+   delete the folder. They must never be committed, and this repository is public.
+10. **Availability.** In App Store Connect, under Pricing and Availability, turn off
+    Mac and Apple Vision Pro. The app is made and tested for touch.
+
+## Every release
+
+1. Raise the version if the last one is already in the App Store.
+2. In GitHub choose Actions, **iOS release**, Run workflow, on `master`. Approve it.
+3. After processing, the build appears under TestFlight in App Store Connect. Try
+   the list below on real devices, then choose the build for the App Store version.
+
+The workflow uploads and nothing more. Submitting for review stays a decision
+made by hand in App Store Connect. The certificate and the profile last one year:
+repeat steps 1 to 3, 5 and 8 with new ones. Apps already in the store are not
+affected.
+
+## Try on real devices
+
+The simulator cannot show these:
+
+- Photo never offers the camera. Closing the picker returns to the drawing.
+- Share, then Save Image, asks once with the app's own text. Closing the sheet
+  shows no error.
+- The clock is readable in the light and in the dark Studio theme.
+- A stroke from the very edge draws. Leaving the app takes a second swipe.
+- The keyboard does not cover the text tool.
+- With AirPlay or a cable, the TV mirrors the drawing and shows no second copy
+  of the app.
+- Folding and unfolding a Duo in the middle of a drawing keeps the drawing.
+- After an update over the previous version, all drawings are still there.
