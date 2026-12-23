@@ -2,7 +2,7 @@
   "name": "magic-art-studio-ci",
   "private": true,
   "scripts": {
-    "check": "node build.mjs && node native-web.mjs && node browser.mjs && node sw-upgrade.mjs"
+    "check": "node build.mjs && node native-web.mjs && node browser.mjs && node safe-area.mjs && node sw-upgrade.mjs"
   },
   "dependencies": {
     "playwright": "1.66.1"

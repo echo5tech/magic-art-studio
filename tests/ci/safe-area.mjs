@@ -1,0 +1,319 @@
+// Run after build.mjs. Emulates the device insets (status bar, camera column,
+// home indicator) that Chromium reports as zero, and checks that every control
+// stays clear of them. Set SHOTS=<folder> to keep a picture of each screen.
+import { chromium } from 'playwright';
+import { createServer } from 'node:http';
+import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
+import { extname } from 'node:path';
+import { once } from 'node:events';
+import assert from 'node:assert/strict';
+
+const shots = process.env.SHOTS;
+if (shots) mkdirSync(shots, { recursive: true });
+process.chdir(import.meta.dirname);
+const types = { '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.html': 'text/html', '.png': 'image/png', '.woff2': 'font/woff2' };
+const assets = new Set(readdirSync('site', { recursive: true }).filter(f => types[extname(f)]));
+
+// name, width, height, [top, right, bottom, left]
+const CASES = [
+  ['iphone', 402, 874, [62, 0, 34, 0]],
+  ['duo-outer', 466, 678, [0, 84, 34, 0]],
+  ['duo-inner-land', 951, 669, [0, 84, 34, 0]],
+  ['duo-inner-land-mirrored', 951, 669, [0, 0, 34, 84]],
+  ['duo-inner-port', 669, 951, [82, 0, 34, 0]],
+  ['ipad', 1032, 1376, [32, 0, 20, 0]],
+  // The app beside the other one: controls sit on the outer side of each
+  ['duo-half-right', 475, 669, [0, 84, 34, 0]],
+  ['duo-half-left', 475, 669, [0, 0, 34, 84]],
+  ['duo-half-tall', 334, 951, [82, 0, 34, 0]],
+  // The website also runs sideways on phones, and the app on any iPad
+  ['iphone-land', 874, 402, [0, 62, 21, 62]],
+  ['ipad-land', 1376, 1032, [32, 0, 20, 0]],
+];
+// Paper size without insets, measured before safe areas were added
+const BASELINE = [
+  [375, 667, 335, 347], [667, 375, 545, 217], [402, 874, 362, 554], [874, 402, 760, 244],
+  [440, 956, 400, 636], [956, 440, 842, 282], [466, 678, 426, 358], [678, 466, 564, 308],
+  [669, 951, 605, 607], [951, 669, 572, 415], [334, 951, 294, 631], [475, 669, 435, 349],
+  [744, 1133, 680, 789], [1133, 744, 677, 466], [1032, 1376, 629, 1098], [1376, 1032, 920, 754],
+  [507, 1376, 467, 1056], [320, 1376, 280, 1056],
+];
+
+/** Runs in the page: problems with the visible controls inside `scope`. */
+function inspect({ scope, insets, minTarget }) {
+  const [top, right, bottom, left] = insets;
+  const problems = [];
+  const label = e => (e.id ? '#' + e.id : '.' + String(e.className).split(' ')[0] + '[' + (e.getAttribute('aria-label') || e.textContent.trim()).replace(/\s+/g, ' ').slice(0, 20) + ']');
+  const controls = [...document.querySelectorAll(scope)]
+    .flatMap(root => [...root.querySelectorAll('button, a[href], input, summary')])
+    .filter(e => {
+      const r = e.getBoundingClientRect(), s = getComputedStyle(e);
+      return r.width && r.height && s.pointerEvents !== 'none' &&
+        e.checkVisibility({ visibilityProperty: true }) && !e.closest('.modal-overlay:not(.visible)');
+    });
+  if (!controls.length) problems.push('no visible controls in ' + scope);
+  const seen = [];
+  for (const e of controls) {
+    const r = e.getBoundingClientRect();
+    // What scrolling and clipping ancestors leave visible
+    const v = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    let scrolls = false;
+    for (let p = e.parentElement; p; p = p.parentElement) {
+      const s = getComputedStyle(p);
+      if (s.overflowX !== 'visible' || s.overflowY !== 'visible') {
+        const q = p.getBoundingClientRect();
+        if (/auto|scroll/.test(s.overflowY) && p.scrollHeight > p.clientHeight + 1 && !p.matches('.toolbar__tools')) scrolls = true;
+        v.left = Math.max(v.left, q.left); v.top = Math.max(v.top, q.top);
+        v.right = Math.min(v.right, q.right); v.bottom = Math.min(v.bottom, q.bottom);
+      }
+      if (s.position === 'fixed') break;
+    }
+    const cut = Math.max(v.left - r.left, v.top - r.top, r.right - v.right, r.bottom - v.bottom,
+      -r.left, r.right - innerWidth, scrolls ? 0 : Math.max(-r.top, r.bottom - innerHeight));
+    if (cut > 1 && !scrolls) problems.push(label(e) + ' is clipped by ' + cut.toFixed(1) + 'px');
+    if (v.right - v.left < 1 || v.bottom - v.top < 1) continue; // scrolled away
+    const into = Math.max(top - v.top, left - v.left, v.right - (innerWidth - right), v.bottom - (innerHeight - bottom));
+    if (into > 0.5) problems.push(label(e) + ' is ' + into.toFixed(1) + 'px inside an inset');
+    if (minTarget) {
+      // Small visuals widen their tap area with an absolute pseudo-element
+      const grow = Math.max(0, ...['::before', '::after'].map(p => {
+        const s = getComputedStyle(e, p);
+        return s.content !== 'none' && s.position === 'absolute' ? -parseFloat(s.top) || 0 : 0;
+      }));
+      const size = Math.min(e.offsetWidth, e.offsetHeight) + 2 * grow;
+      if (size < 43.5) problems.push(label(e) + ' is only ' + size + 'px');
+    }
+    seen.push([e, v, scrolls]);
+  }
+  // What scrolls may pass under a pinned row of buttons
+  seen.forEach(([a, p, scrollsA], i) => seen.slice(i + 1).forEach(([b, q, scrollsB]) => {
+    if (a.contains(b) || b.contains(a) || (scrollsA && scrollsB && (a.closest('.paint-mixer__footer') || b.closest('.paint-mixer__footer')))) return;
+    const w = Math.min(p.right, q.right) - Math.max(p.left, q.left), h = Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top);
+    if (w > 1 && h > 1) problems.push(label(a) + ' overlaps ' + label(b));
+  }));
+  const root = document.documentElement;
+  if (root.scrollWidth > innerWidth || root.scrollHeight > innerHeight) problems.push('page overflows');
+  return problems;
+}
+
+/** Runs in the page: where the paper is. */
+function paper() {
+  const r = document.getElementById('mainCanvas').getBoundingClientRect();
+  return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+}
+
+/** Runs in the page: all of the element can be seen and tapped. */
+function inView(selector) {
+  const e = document.querySelector(selector), r = e.getBoundingClientRect();
+  return r.bottom <= innerHeight && [r.top + 2, r.bottom - 2].every(y => e.contains(document.elementFromPoint(r.left + r.width / 2, y)));
+}
+
+const DESK = '.toolbar, .tool-dock, .desk-footer, .pocket-palette, .zoom-controls, .panel-collapse-btn, .studio-scrub-rail, .side-panel, .canvas-area';
+// Everything that opens over the desk
+const click = id => page => page.evaluate(id => document.getElementById(id).click(), id);
+const show = id => page => page.evaluate(id => document.getElementById(id).classList.add('visible'), id);
+const hide = id => page => page.evaluate(id => document.getElementById(id).classList.remove('visible'), id);
+/** The brush picker of the first or last tool that has one in this mode. */
+const brushes = from => page => page.evaluate(from => {
+  const families = [...document.querySelectorAll('.tool-dock .dock-tool')];
+  if (from === 'last') families.reverse();
+  for (const family of families) {
+    for (let tap = 0; tap < 2; tap++) {
+      family.click();
+      if (document.getElementById('panelClose').offsetParent && document.getElementById('sidePanel').classList.contains('open')) document.getElementById('panelClose').click();
+      if (document.querySelector('#toolVariantPopover.visible')) return;
+    }
+  }
+}, from);
+// name, open it, where its controls are, close it, { only on, must be in view }
+const SURFACES = [
+  ['more', click('btn-more'), '#actionPopover', click('btn-more')],
+  ['templates', click('btn-templates'), '#templateModal', click('templateClose')],
+  ['gallery', click('btn-gallery'), '#galleryModal', click('galleryClose')],
+  ['grownups', show('grownupsModal'), '#grownupsModal', hide('grownupsModal')],
+  ['confirm', show('confirmDialog'), '#confirmDialog', hide('confirmDialog')],
+  ['welcome', show('welcomeOverlay'), '#welcomeOverlay', hide('welcomeOverlay')],
+  ['mixer', page => page.evaluate(() => window.PaintMixer.open('#9173C9', () => {})), '#paintMixerModal',
+    click('paintMixerClose'), { onScreen: '#paintMixerApplyBtn' }],
+  ['sticker', page => page.evaluate(() => {
+    document.querySelector('.desk-footer').classList.add('has-sticker');
+    document.getElementById('stickerSize').hidden = false;
+  }), DESK, page => page.evaluate(() => {
+    document.querySelector('.desk-footer').classList.remove('has-sticker');
+    document.getElementById('stickerSize').hidden = true;
+  })],
+  ['panel', page => page.evaluate(() => document.querySelector('.pocket-more').click()), '#sidePanel', click('panelClose'), { when: 'overlay' }],
+  ['collapsed', click('panelCollapseBtn'), DESK, click('scrubExpandBtn'), { when: 'studio-docked' }],
+  ['brushes-first', brushes('first'), '#toolVariantPopover', hide('toolVariantPopover')],
+  ['brushes-last', brushes('last'), '#toolVariantPopover', hide('toolVariantPopover')],
+  // As far into the corner as the paper goes
+  ['text', async page => {
+    await page.evaluate(() => document.getElementById('tool-text').click());
+    await settle(page);
+    const p = await page.evaluate(paper);
+    await page.mouse.click(p.right - 4, p.bottom - 4);
+  }, '#textPopup', hide('textPopup'), { when: 'studio' }],
+];
+
+const server = createServer((req, res) => {
+  const name = new URL(req.url, 'http://localhost').pathname.slice(1) || 'index.html';
+  if (!assets.has(name)) return res.writeHead(404).end();
+  res.writeHead(200, { 'Content-Type': types[extname(name)] }).end(readFileSync('site/' + name));
+});
+server.listen(0, '127.0.0.1');
+await once(server, 'listening');
+const origin = 'http://127.0.0.1:' + server.address().port;
+const browser = await chromium.launch();
+
+const setInsets = (cdp, [top, right, bottom, left]) =>
+  cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top, right, bottom, left } });
+
+async function open(width, height, insets, mode) {
+  const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true, serviceWorkers: 'block', reducedMotion: 'reduce' });
+  await context.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort());
+  const page = await context.newPage();
+  const cdp = await context.newCDPSession(page);
+  await setInsets(cdp, insets);
+  await page.goto(origin + '/?mode=' + mode);
+  await page.waitForFunction(() => !!window.CanvasManager?.getCanvas());
+  await settle(page, true);
+  return { context, page, cdp };
+}
+/** Wait for the paper to refit (200 ms after its box changes, only when asked)
+    and for everything that is sliding or fading to arrive. */
+const settle = (page, refit = false) => page.evaluate(async refit => {
+  const frames = async () => { for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame); };
+  await frames();
+  if (refit) await new Promise(done => setTimeout(done, 220));
+  await Promise.allSettled(document.getAnimations()
+    .filter(a => a.effect.getComputedTiming().endTime !== Infinity).map(a => a.finished));
+  await frames();
+}, refit);
+
+const failures = [];
+const report = (label, problems) => problems.forEach(problem => failures.push(label + ': ' + problem));
+
+function paperProblems(p, width, height, [top, right, bottom, left]) {
+  const problems = [];
+  if (p.left < left || p.top < top || p.right > width - right || p.bottom > height - bottom) problems.push('paper reaches into an inset');
+  const share = p.width * p.height / (width * height);
+  if (share < 0.25) problems.push('paper is only ' + (share * 100).toFixed(1) + '% of the screen');
+  return problems;
+}
+
+const jobs = [];
+for (const mode of ['kids', 'studio']) {
+  for (const [width, height, paperWidth, paperHeight] of BASELINE) {
+    jobs.push(async () => {
+      const label = `${width}x${height} ${mode} without insets`;
+      const { context, page } = await open(width, height, [0, 0, 0, 0], mode);
+      const p = await page.evaluate(paper);
+      if (Math.abs(p.width - paperWidth) > 2 || Math.abs(p.height - paperHeight) > 2) {
+        report(label, [`paper is ${p.width}x${p.height}, was ${paperWidth}x${paperHeight}`]);
+      }
+      report(label, await page.evaluate(inspect, { scope: DESK, insets: [0, 0, 0, 0], minTarget: mode === 'kids' }));
+      if (shots) await page.screenshot({ path: `${shots}/zero-${width}x${height}-${mode}.png` });
+      await context.close();
+    });
+  }
+  for (const [name, width, height, insets] of CASES) {
+    const overlay = width < 768 || height <= 500;
+    jobs.push(async () => {
+      const label = `${name} ${width}x${height} ${mode}`;
+      const minTarget = mode === 'kids';
+      const { context, page } = await open(width, height, insets, mode);
+      const shot = async suffix => {
+        if (!shots) return;
+        await page.waitForTimeout(400); // freshly shown icons paint a little late
+        await page.screenshot({ path: `${shots}/${name}-${mode}${suffix}.png` });
+      };
+      report(label, paperProblems(await page.evaluate(paper), width, height, insets));
+      report(label, await page.evaluate(inspect, { scope: DESK, insets, minTarget }));
+      await shot('');
+      for (const [surface, show, scope, close, { when, onScreen } = {}] of SURFACES) {
+        if (when === 'overlay' && !overlay) continue;
+        if (when?.startsWith('studio') && mode !== 'studio') continue;
+        if (when === 'studio-docked' && overlay) continue;
+        await show(page);
+        await settle(page, surface === 'collapsed');
+        report(label + ' ' + surface, await page.evaluate(inspect, { scope, insets, minTarget }));
+        if (onScreen && !await page.evaluate(inView, onScreen)) report(label + ' ' + surface, [onScreen + ' is not in view']);
+        await shot('-' + surface);
+        await close(page);
+        await settle(page);
+      }
+      await context.close();
+    });
+  }
+}
+
+// Short screens have no insets to blame: the picker scrolls to its last button
+// and the mixer keeps its confirm button in view.
+for (const [width, height] of [[667, 375], [874, 402], [956, 440], [568, 320]]) {
+  jobs.push(async () => {
+    const label = `${width}x${height} short`;
+    const { context, page } = await open(width, height, [0, 0, 0, 0], 'kids');
+    await show('welcomeOverlay')(page);
+    await settle(page);
+    const picker = await page.evaluate(() => {
+      const overlay = document.getElementById('welcomeOverlay');
+      const at = () => overlay.querySelector('.welcome-card').getBoundingClientRect();
+      overlay.scrollTop = 0;
+      const top = at().top;
+      overlay.scrollTop = overlay.scrollHeight;
+      return { top, bottom: at().bottom };
+    });
+    if (picker.top < 0 || picker.bottom > height) report(label, ['the picker cannot be scrolled into view ' + JSON.stringify(picker)]);
+    await page.evaluate(() => { document.getElementById('welcomeOverlay').classList.remove('visible'); window.PaintMixer.open('#9173C9', () => {}); });
+    await settle(page);
+    if (!await page.evaluate(inView, '#paintMixerApplyBtn')) report(label, ['the mixer confirm button is hidden']);
+    if (shots) await page.screenshot({ path: `${shots}/short-${width}x${height}-mixer.png` });
+    await context.close();
+  });
+}
+
+// Insets can arrive after the page has loaded, and change on a fold
+jobs.push(async () => {
+  const { context, page, cdp } = await open(951, 669, [0, 0, 0, 0], 'kids');
+  const before = await page.evaluate(paper);
+  for (const insets of [[0, 84, 34, 0], [0, 0, 34, 84]]) {
+    await setInsets(cdp, insets);
+    await settle(page, true);
+    const p = await page.evaluate(paper);
+    report('late insets', paperProblems(p, 951, 669, insets));
+    if (p.width >= before.width) report('late insets', ['the paper did not refit']);
+  }
+  await context.close();
+});
+
+// Long presses and drags must not lift pictures, buttons or links off the page
+jobs.push(async () => {
+  const { context, page } = await open(402, 874, [0, 0, 0, 0], 'kids');
+  const draggable = await page.evaluate(() => {
+    document.body.append(document.createElement('img'));
+    return ['img', 'button', 'a'].filter(tag => getComputedStyle(document.querySelector(tag)).webkitUserDrag !== 'none');
+  });
+  report('touch', draggable.map(tag => tag + ' can be dragged'));
+  // Chromium does not know this Safari property, so read the rule itself
+  const rule = readFileSync('site/styles.css', 'utf8').match(/([^{}]*)\{[^{}]*-webkit-touch-callout:\s*none/);
+  for (const tag of ['img', 'button', 'a']) {
+    if (!rule || !new RegExp('(^|[\\s,])' + tag + '\\s*(,|$)').test(rule[1].trim())) report('touch', [tag + ' opens the long-press menu']);
+  }
+  await context.close();
+});
+
+try {
+  const total = jobs.length;
+  await Promise.all(Array.from({ length: Math.min(8, availableParallelism()) }, async () => {
+    while (jobs.length) {
+      try { await jobs.shift()(); } catch (error) { failures.push(String(error.stack || error)); }
+    }
+  }));
+  for (const failure of failures) console.error(failure);
+  assert.equal(failures.length, 0, 'Safe area problems');
+  console.log(total, 'safe area layouts passed');
+} finally {
+  await browser.close();
+  server.close();
+}
