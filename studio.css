@@ -318,9 +318,6 @@ button:focus-visible, input:focus-visible { scroll-margin: 8px; }
     scroll-behavior: auto !important;
   }
   .paper-invitation, .mirror-switch::before { transition: none; }
-  /* Press-and-hold is still a 2s gate: show a static tint while held */
-  #btn-grownups.holding { animation: none; }
-  #btn-grownups.holding::before { animation: none; opacity: 1; transform: none; }
 }
 @media print {
   .tool-dock, .desk-heading, .desk-footer, .pocket-palette { display: none !important; }

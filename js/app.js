@@ -502,55 +502,68 @@
   }
 
   // ─── Grown-ups Corner ────────────────────────────────────
-  // Parent-facing info screen (modes explainer + privacy + contact).
-  // The toolbar entry is press-and-hold gated so little fingers can't
-  // wander into it; the welcome-card entry opens directly (first-run,
-  // an adult is setting up). Keyboard/AT activation also opens directly —
-  // the gate targets little fingers, not screen-reader users.
+  // Parent-facing info screen (modes explainer + privacy + contact). Every way
+  // in goes through the grown-ups check, including keyboard and assistive use.
   function setupGrownups() {
-    const HOLD_MS = 2000;
+    // The iPhone and iPad app prints and shares through its own sheets
+    document.body.classList.toggle('native-app', !!window.NativeBridge?.isNative);
+
     const modal = document.getElementById('grownupsModal');
     if (!modal) return;
 
-    function open() {
+    const info = modal.querySelector('.modal__body.grownups');
+    const policy = document.getElementById('grownupsPolicy');
+    const policyText = document.getElementById('grownupsPolicyText');
+    const policyLink = document.getElementById('grownupsPolicyOpen');
+    const policyBack = document.getElementById('grownupsPolicyBack');
+
+    async function open() {
+      if (!await window.ParentGate.request('open the grown-ups corner')) return;
+      showPolicy(false);
       openModal('grownupsModal');
-      window.AudioManager.play('click');
     }
 
     document.getElementById('welcomeGrownups')?.addEventListener('click', open);
+    document.getElementById('btn-grownups')?.addEventListener('click', open);
 
-    const btn = document.getElementById('btn-grownups');
-    if (btn) {
-      let holdTimer = null;
-      let heldOpen = false;
-
-      function cancelHold() {
-        btn.classList.remove('holding');
-        if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
-      }
-
-      btn.addEventListener('pointerdown', (e) => {
-        if (e.button !== 0) return;
-        heldOpen = false;
-        btn.classList.add('holding');
-        holdTimer = setTimeout(() => {
-          heldOpen = true;
-          cancelHold();
-          open();
-        }, HOLD_MS);
-      });
-      btn.addEventListener('pointerup', cancelHold);
-      btn.addEventListener('pointercancel', cancelHold);
-      btn.addEventListener('pointerleave', cancelHold);
-
-      btn.addEventListener('click', (e) => {
-        if (e.detail === 0) { open(); return; }   // keyboard/AT activation
-        if (!heldOpen) {
-          window.showToast && window.showToast('👋 Grown-ups: press and hold to open', 2000);
-        }
-        heldOpen = false;
-      });
+    // The policy opens here, not in a new page: the app's web view has no tabs,
+    // and leaving the page would leave the drawing.
+    function showPolicy(show) {
+      info.hidden = show;
+      policy.hidden = !show;
     }
+
+    async function loadPolicy() {
+      if (policyText.childElementCount) return;
+      try {
+        const response = await fetch('./privacy.html');
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+        const main = page.querySelector('main');
+        main.querySelectorAll('h1, .back, footer').forEach((el) => el.remove());
+        // One level down: the dialog's own title is the h2 here
+        main.querySelectorAll('h2').forEach((el) => {
+          const heading = document.createElement('h3');
+          heading.textContent = el.textContent;
+          el.replaceWith(heading);
+        });
+        policyText.replaceChildren(...main.children);
+      } catch (error) {
+        console.error('Failed to load the privacy policy:', error);
+        policyText.textContent = 'The privacy policy could not open just now. Please try again.';
+      }
+    }
+
+    policyLink?.addEventListener('click', () => {
+      showPolicy(true);
+      policy.scrollTop = 0;
+      policyBack.focus();
+      loadPolicy();
+    });
+    policyBack?.addEventListener('click', () => {
+      showPolicy(false);
+      policyLink.focus();
+    });
 
     document.getElementById('grownupsClose')?.addEventListener('click', () => {
       closeModal('grownupsModal');
@@ -1178,9 +1191,7 @@
       openModal('templateModal');
     });
 
-    document.getElementById('btn-photo')?.addEventListener('click', () => {
-      document.getElementById('photoInput')?.click();
-    });
+    document.getElementById('btn-photo')?.addEventListener('click', choosePhoto);
     document.getElementById('photoInput')?.addEventListener('change', onPhotoChosen);
 
     document.getElementById('btn-print')?.addEventListener('click', printArtwork);
@@ -2127,25 +2138,39 @@
   }
 
   async function shareArtwork() {
-    try {
-      const blob = await window.CanvasManager.exportPNG();
+    const cm = window.CanvasManager;
+    // Encode while the grown-up answers: a share sheet only opens straight from
+    // a tap, so nothing slow may come between OK and the sheet
+    const revision = cm.getRevision();
+    const encoding = cm.exportPNG();
+    if (!await window.ParentGate.request('share this drawing')) return;
 
-      if (navigator.share) {
+    const native = window.NativeBridge?.isNative;
+    const title = 'My Magic Art Studio Drawing!';
+    let blob = null;
+    try {
+      blob = await encoding;
+      // A photo may have landed on the paper meanwhile
+      if (cm.getRevision() !== revision) blob = await cm.exportPNG();
+      if (!blob) throw new Error('The picture could not be encoded');
+
+      if (native) {
+        await window.NativeBridge.sharePNG(blob, title);
+      } else if (navigator.share) {
         const file = new File([blob], 'magic-art-studio.png', { type: 'image/png' });
-        await navigator.share({
-          title: 'My Magic Art Studio Drawing!',
-          files: [file]
-        });
+        await navigator.share({ title, files: [file] });
       } else {
         downloadArtwork(blob);
       }
 
       window.AudioManager.play('save');
     } catch (err) {
-      if (err.name !== 'AbortError') {
-        const blob = await window.CanvasManager.exportPNG();
-        downloadArtwork(blob);
-      }
+      // Closed by the family, or a share sheet is already up
+      if (err.name === 'AbortError' || err.name === 'InvalidStateError') return;
+      console.error('Failed to share:', err);
+      // The app's web view can't download files, so there it says so instead
+      if (blob && !native) downloadArtwork(blob);
+      else window.showToast("😕 Couldn't share this drawing. Try again?", 2500);
     }
   }
 
@@ -2155,7 +2180,8 @@
     a.href = url;
     a.download = `magic-art-${Date.now()}.png`;
     a.click();
-    URL.revokeObjectURL(url);
+    // Safari reads the file after the click returns
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
 
   // ─── Gallery Load ────────────────────────────────────────
@@ -2217,9 +2243,27 @@
   }
 
   // ─── Add a Photo ─────────────────────────────────────────
+  async function choosePhoto() {
+    if (!await window.ParentGate.request('add a photo')) return;
+    if (!window.NativeBridge?.isNative) {
+      document.getElementById('photoInput')?.click();
+      return;
+    }
+    try {
+      placePhoto(await window.NativeBridge.pickPhoto());
+    } catch (error) {
+      console.error('Failed to pick a photo:', error);
+      window.showToast("😕 Couldn't open that photo", 2200);
+    }
+  }
+
   function onPhotoChosen(e) {
     const file = e.target.files && e.target.files[0];
     e.target.value = '';   // let the same file be re-picked later
+    placePhoto(file);
+  }
+
+  function placePhoto(file) {
     if (!file) return;
     const url = URL.createObjectURL(file);
     const img = new Image();
@@ -2247,9 +2291,10 @@
   }
 
   // ─── Print ───────────────────────────────────────────────
-  function printArtwork() {
+  async function printArtwork() {
     const area = document.getElementById('printArea');
     if (!area) return;
+    if (!await window.ParentGate.request('print this drawing')) return;
     let done = false;
     const cleanup = () => {
       if (done) return;

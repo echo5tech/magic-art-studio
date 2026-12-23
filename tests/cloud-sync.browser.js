@@ -35,7 +35,6 @@
   };
 
   // Detect any cross-origin Firebase / Google Cloud / Firebase CDN resource request.
-  // Explicitly ignores the app's pre-existing Google Fonts stylesheet/fonts in index.html.
   const getExternalFirebaseRequests = () => {
     const entries = (typeof performance !== 'undefined' && performance.getEntriesByType)
       ? performance.getEntriesByType('resource')
@@ -49,7 +48,6 @@
       if (url.origin === location.origin) continue;
       const host = url.hostname.toLowerCase();
       const href = url.href.toLowerCase();
-      if (host === 'fonts.googleapis.com' || host === 'fonts.gstatic.com') continue;
       const isForbidden =
         host === 'gstatic.com' || host.endsWith('.gstatic.com') ||
         host === 'googleapis.com' || host.endsWith('.googleapis.com') ||
