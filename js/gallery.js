@@ -58,6 +58,11 @@ window.Gallery = (function () {
   let copyingFiles = false;
   const seenDesks = new Set();     // recovery slots the app has read or written
   const deskTurns = new Map();     // newest request per slot, see takeTurn
+  const storedTurns = new Map();   // newest one the database has committed
+  // Slots the files hold a newer picture for than the database, or may hold one.
+  // False until the app has been given it: nothing may be stored there before.
+  const filesAhead = new Map();
+  const EARLY_KEY = Date.now().toString(36) + Math.random().toString(36).slice(2);   // see putEarly
   let turns = 0;
   let deskGate = null;
   let openDeskGate = () => {};
@@ -110,6 +115,10 @@ window.Gallery = (function () {
   function autosaveKeyFor(bookId) {
     const id = (typeof bookId === 'string' && bookId) ? bookId : activeBookId;
     return id === DEFAULT_BOOK_ID ? AUTOSAVE_KEY : (AUTOSAVE_KEY + ':' + id);
+  }
+
+  function bookOfDesk(key) {
+    return key === AUTOSAVE_KEY ? DEFAULT_BOOK_ID : key.slice(AUTOSAVE_KEY.length + 1);
   }
 
   function sortBooks(list) {
@@ -168,7 +177,8 @@ window.Gallery = (function () {
   }
 
   // ─── Database lifecycle ──────────────────────────────────
-  /** `known` holds the art books from the files, if there are any. */
+  /** `known` holds the art books from the files, null if those can't be read:
+      then nothing is made up that would stand in for them at the next start. */
   async function loadAndSeedBooks(database, known) {
     let rows = booksCache;
     await transact(database, [BOOKS_STORE], 'readwrite', (tx) => {
@@ -181,11 +191,11 @@ window.Gallery = (function () {
           store.put(book);
           rows.push(book);
         };
-        known.forEach(add);
-        if (rows.length === 0) booksCache.forEach(add);
+        known?.forEach(add);
+        if (known && rows.length === 0) booksCache.forEach(add);
       };
     }).catch((err) => console.warn('Failed to seed books store:', err));   // no reason to lose the gallery
-    booksCache = sortBooks(rows);
+    booksCache = sortBooks(rows.length ? rows : booksCache);
     reconcileActiveBookId();
   }
 
@@ -286,9 +296,10 @@ window.Gallery = (function () {
         stalled = true;
         fail(new DOMException('The gallery is not answering', 'TimeoutError'));
       }).then(async (database) => {
+        let index;
         try {
-          const index = await readFileIndex();
-          await loadAndSeedBooks(database, index.books);
+          index = await readFileIndex();
+          await loadAndSeedBooks(database, index.unreadable ? null : index.books);
           await rebuildFromFiles(database, index);
         } catch (err) {
           dropConnection(database);
@@ -297,7 +308,7 @@ window.Gallery = (function () {
         db = database;
         everOpened = true;
         opening = null;
-        copyToFiles();
+        if (!index.unreadable) copyToFiles();   // or it might file wrong book names
         if (stalled) refreshAfterLateOpen();
         return database;
       });
@@ -445,24 +456,44 @@ window.Gallery = (function () {
         const record = await load();
         if (!record) throw new Error('No readable file');
         await transact(database, stores, 'readwrite', (tx) => write(tx, record));
+        return true;
       } catch (err) {
         left++;   // its files stay, so the next start tries again
         console.warn('Could not bring back', label, err);
+        return false;
       }
     };
 
-    for (const { key, savedAt } of index.autosaves) {
+    const isNewDesk = (key, savedAt) => {
       const row = log.get('desk:' + key);
-      const upToDate = desks.has(key) ? !(row && savedAt > row.at) : Boolean(row && row.cleared && savedAt <= row.at);
-      if (upToDate) continue;
-      await keep('desk ' + key, () => files.loadAutosave(key), [AUTOSAVE_STORE, LOG_STORE], (tx, record) => {
+      return desks.has(key) ? Boolean(row && savedAt > row.at) : !(row && row.cleared && savedAt <= row.at);
+    };
+    const newDesks = index.autosaves.filter(({ key, savedAt }) => isNewDesk(key, savedAt)).map(({ key }) => key);
+    const have = new Set(ids);
+    const missing = index.artworks.filter(({ id }) => !have.has(id) && !log.has(id)).sort((a, b) => b.id - a.id);
+
+    // Never leave a picture in a book that cannot be opened. First of all,
+    // because once the pictures are back nothing would point to a lost book.
+    const lost = new Set([...missing.map(bookOf), ...newDesks.map(bookOfDesk)].filter((bookId) => !findBookById(bookId)));
+    if (lost.size) await loadAndSeedBooks(database, [...lost].map(replacementBook));
+
+    for (const key of newDesks) {
+      filesAhead.delete(key);
+      const settled = await keep('desk ' + key, () => files.loadAutosave(key), [AUTOSAVE_STORE, LOG_STORE], (tx, record) => {
+        // If the newest file is damaged this is an older one than the index says
+        if (!isNewDesk(key, record.savedAt || '')) return;
         tx.objectStore(AUTOSAVE_STORE).put(record, key);
         logDesk(tx, key, record);
       });
+      if (!settled) filesAhead.set(key, seenDesks.has(key));
+    }
+    if (index.unreadable) {
+      // Any desk the database knows nothing about may be waiting in the files
+      for (const key of BOOK_SLOTS.map(autosaveKeyFor)) {
+        if (!desks.has(key) && !log.has('desk:' + key)) filesAhead.set(key, seenDesks.has(key));
+      }
     }
 
-    const have = new Set(ids);
-    const missing = index.artworks.filter(({ id }) => !have.has(id) && !log.has(id)).sort((a, b) => b.id - a.id);
     if (missing.length) toast('Getting your pictures back…', 3000);
     for (const { id } of missing) {   // one at a time: each may be 16 MB
       await keep('picture ' + id, () => files.loadArtwork(id), [STORE_NAME, META_STORE], (tx, record) => {
@@ -471,10 +502,6 @@ window.Gallery = (function () {
     }
 
     if (left) toast('Some pictures couldn’t be opened yet. They are still kept on this device.', 4000);
-
-    // Never leave a picture in a book that cannot be opened
-    const lost = new Set(missing.map(bookOf).filter((bookId) => !findBookById(bookId)));
-    if (lost.size) await loadAndSeedBooks(database, [...lost].map(replacementBook));
   }
 
   /**
@@ -484,6 +511,7 @@ window.Gallery = (function () {
   async function copyToFiles() {
     if (!files || copyingFiles) return;
     copyingFiles = true;
+    const turn = turns;   // a desk used since then looks after its own files
     try {
       const index = await files.loadIndex();
       const { metas, log, desks } = await run([META_STORE, LOG_STORE, AUTOSAVE_STORE], 'readonly', (tx, out) => {
@@ -504,7 +532,7 @@ window.Gallery = (function () {
       const deskFiles = new Map(index.autosaves.map((desk) => [desk.key, desk]));
       for (const { key, savedAt } of index.autosaves) {
         const row = deskRows.get('desk:' + key);
-        if (!desks.includes(key) && row && row.cleared && savedAt <= row.at) await files.clearAutosave(key);
+        if (!desks.includes(key) && row && row.cleared && savedAt <= row.at && !isOvertaken(key, turn)) await files.clearAutosave(key);
       }
       for (const key of desks) {
         const file = deskFiles.get(key);
@@ -512,7 +540,7 @@ window.Gallery = (function () {
         if (file && row && file.savedAt >= row.at) continue;
         await quietMoment();
         const record = await readOne(AUTOSAVE_STORE, key);
-        if (record) await files.putAutosave(key, record);
+        if (record && !isOvertaken(key, turn)) await files.putAutosave(key, record);
       }
 
       const artFiles = new Map(index.artworks.map((art) => [art.id, art]));
@@ -611,7 +639,8 @@ window.Gallery = (function () {
         out.value = { saved: record };
         if (!recovery) return;
         const deskKey = autosaveKeyFor(record.bookId);
-        if (deskTurns.get(deskKey) > turn) return;   // a retry must not undo a newer autosave
+        // A retry must not undo a newer autosave
+        if (isOvertaken(deskKey, turn) || filesAhead.get(deskKey) === false) return;
         out.value.key = deskKey;
         out.value.desk = { ...recovery, galleryId: record.id };
         putDesk(tx, deskKey, out.value.desk, false, out.value);
@@ -642,10 +671,10 @@ window.Gallery = (function () {
       };
     });
 
-    if (desk) seenDesks.add(key);
+    if (desk) deskStored(key, turn);
     if (kept) toFiles((mirror) => mirror.putArtwork(kept));
     toFiles((mirror) => mirror.putArtwork(saved));
-    if (desk) toFiles((mirror) => mirror.putAutosave(key, desk));
+    if (desk && !isOvertaken(key, turn)) toFiles((mirror) => mirror.putAutosave(key, desk));
     return saved.id;
   }
 
@@ -836,6 +865,19 @@ window.Gallery = (function () {
     return turns;
   }
 
+  /** Whether a newer request for a slot was made or stored. Its file is then
+      queued already, and an older one must not follow it. */
+  function isOvertaken(key, turn) {
+    return deskTurns.get(key) > turn || storedTurns.get(key) > turn;
+  }
+
+  /** The database holds the newest picture of a slot. */
+  function deskStored(key, turn) {
+    seenDesks.add(key);
+    storedTurns.set(key, turn);
+    if (!isOvertaken(key, turn)) filesAhead.delete(key);
+  }
+
   /**
    * Put a record on a desk inside an open transaction; out.desk is what was
    * stored. If the app never got to read what was there (storage answered too
@@ -863,7 +905,7 @@ window.Gallery = (function () {
           ...(previous.project ? { project: previous.project } : {}),
           date: previous.savedAt || new Date().toISOString(),
           name: 'Artwork',
-          bookId: key === AUTOSAVE_KEY ? DEFAULT_BOOK_ID : key.slice(AUTOSAVE_KEY.length + 1)
+          bookId: bookOfDesk(key)
         }, (kept) => { out.kept = kept; });
       }
       write(inheritId && samePaper ? { ...record, galleryId: previous.galleryId ?? record.galleryId } : record);
@@ -885,7 +927,8 @@ window.Gallery = (function () {
   }
 
   function writeAutosave(key, record, inheritId, turn) {
-    if (deskTurns.get(key) !== turn) return Promise.resolve();   // a newer one covers it
+    if (isOvertaken(key, turn)) return Promise.resolve();   // a newer one covers it
+    if (filesAhead.get(key) === false) return Promise.reject(new Error('The last picture here can’t be read yet'));
     // Not after the database but beside it, which may be slow or broken
     const filed = files ? files.putAutosave(key, record) : null;
     if (filed) filed.catch(reportFileTrouble);
@@ -893,34 +936,37 @@ window.Gallery = (function () {
     const stores = seenDesks.has(key) ? [AUTOSAVE_STORE, LOG_STORE] : [STORE_NAME, META_STORE, AUTOSAVE_STORE, LOG_STORE];
     return run(stores, 'readwrite', (tx, out) => {
       out.value = {};
-      if (deskTurns.get(key) === turn) putDesk(tx, key, record, inheritId, out.value);
+      if (!isOvertaken(key, turn)) putDesk(tx, key, record, inheritId, out.value);
     }).then(({ desk, kept }) => {
       if (kept) toFiles((mirror) => mirror.putArtwork(kept));
       if (!desk) return;
-      seenDesks.add(key);
-      if (desk.galleryId !== record.galleryId) toFiles((mirror) => mirror.putAutosave(key, desk));
+      deskStored(key, turn);
+      if (desk.galleryId !== record.galleryId && !isOvertaken(key, turn)) toFiles((mirror) => mirror.putAutosave(key, desk));
     }, (err) => {
       if (!filed) throw err;
-      return filed.then(() => { console.warn('Autosave went to files only:', err); }, () => { throw err; });
+      return filed.then(() => {
+        console.warn('Autosave went to files only:', err);
+        if (!(storedTurns.get(key) > turn)) filesAhead.set(key, true);
+      }, () => { throw err; });
     });
   }
 
+  /** The newest picture for a slot, or null. Rejects if there is, or may be,
+      one that can't be read: that is not an empty desk. */
   async function getAutosave(bookId) {
     const key = autosaveKeyFor(bookId);
     try {
-      const record = await readOne(AUTOSAVE_STORE, key).then((stored) => {
-        seenDesks.add(key);
-        return stored;
-      }, async (err) => {
-        const copy = files && await files.loadAutosave(key).catch(() => null);
-        if (!copy) throw err;
-        seenDesks.add(key);
-        return copy;
-      });
-      return record || null;
-    } catch (err) {
-      if (everOpened) throw err;
-      return null;
+      const { row, err } = await readOne(AUTOSAVE_STORE, key).then((row) => ({ row }), (err) => ({ err }));
+      const copy = files && (err || filesAhead.has(key)) ? await files.loadAutosave(key) : null;
+      if (err && !copy) {
+        if (everOpened) throw err;
+        return null;
+      }
+      const fromFiles = copy && !(row && row.savedAt >= copy.savedAt);
+      if (fromFiles) filesAhead.set(key, true);
+      else filesAhead.delete(key);
+      seenDesks.add(key);
+      return (fromFiles ? copy : row) || null;
     } finally {
       openDeskGate();
     }
@@ -931,7 +977,7 @@ window.Gallery = (function () {
     const turn = takeTurn(key);
     const cleared = await ifStored(run([AUTOSAVE_STORE, LOG_STORE], 'readwrite', (tx, out) => {
       // Never throw away a picture the app hasn't been shown yet
-      if (!seenDesks.has(key) || deskTurns.get(key) !== turn) return;
+      if (!seenDesks.has(key) || isOvertaken(key, turn)) return;
       tx.objectStore(AUTOSAVE_STORE).delete(key);
       out.value = true;
       if (!files) return;
@@ -944,7 +990,31 @@ window.Gallery = (function () {
         log.put({ id: 'desk:' + key, at, cleared: true });
       };
     }));
-    if (cleared) toFiles((mirror) => mirror.clearAutosave(key));
+    if (!cleared) return;
+    deskStored(key, turn);
+    if (!isOvertaken(key, turn)) toFiles((mirror) => mirror.clearAutosave(key));
+  }
+
+  // ─── Drawn Before the Gallery Was Ready (native app only) ─
+  // A rebuild can take a while and iOS may end the app before it is over. What
+  // is drawn meanwhile waits in the files, one slot per launch, away from the
+  // desks: it must never replace the last picture there.
+  function putEarly(record) {
+    return files.putEarly(EARLY_KEY, { ...record, bookId: activeBookId });
+  }
+
+  function clearEarly(key) {
+    return files.clearEarly(key || EARLY_KEY);
+  }
+
+  /** Slots left behind by launches that were cut short. */
+  async function listEarly() {
+    return files ? (await files.loadIndex()).early.filter((key) => key !== EARLY_KEY) : [];
+  }
+
+  async function getEarly(key) {
+    const record = await files.loadEarly(key);
+    return record && { ...record, bookId: findBookById(record.bookId) ? record.bookId : activeBookId };
   }
 
   // ─── Sibling Art Books API & Zero-Dialog Desk Bridge ─────
@@ -1760,6 +1830,10 @@ window.Gallery = (function () {
     putAutosave,
     getAutosave,
     clearAutosave,
+    putEarly,
+    clearEarly,
+    listEarly,
+    getEarly,
     autosaveKeyFor,
     getBooks,
     getActiveBook,

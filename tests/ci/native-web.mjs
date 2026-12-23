@@ -6,6 +6,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, sta
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { once } from 'node:events';
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { buildWeb } from '../../native/build-web.mjs';
 
@@ -138,6 +139,7 @@ try {
   function device() {
     const files = new Map();
     const calls = [];
+    const slow = { reads: null, delay: 0 };   // paths that take a while to read
     const missing = { code: 'OS-PLUG-FILE-0008', message: 'does not exist' };
     const methods = {
       writeFile: ({ path, data }) => { files.set(path, data); return { value: { uri: 'file:///' + path } }; },
@@ -154,8 +156,9 @@ try {
         return names.size ? { value: { files: [...names].map(name => ({ name })) } } : { error: missing };
       },
     };
-    const answer = (plugin, method, options) => {
+    const answer = async (plugin, method, options) => {
       calls.push([plugin + '.' + method, options]);
+      if (method === 'readFile' && slow.reads?.test(options.path)) await new Promise(resolve => setTimeout(resolve, slow.delay));
       return plugin === 'Filesystem' ? methods[method](options) : { value: {} };
     };
     const shell = () => {
@@ -168,49 +171,76 @@ try {
         },
       };
     };
-    return { files, calls, answer, shell };
+    return { files, calls, slow, answer, shell };
   }
 
-  await Promise.all([
-    // The reason for the files: iOS may empty web storage at any time
-    (async () => {
-      const { files, calls, answer, shell } = device();
-      const context = await browser.newContext({ viewport: { width: 1032, height: 1376 }, hasTouch: true });
-      const page = await context.newPage();
-      const problems = [];
-      page.on('pageerror', error => problems.push(error.message));
-      await page.exposeFunction('nativeAnswer', answer);
-      await page.addInitScript(shell);
-      const start = async () => {
+  /** Pictures are compared by this, which also fits in an error message. */
+  const brief = (image) => createHash('sha1').update(image).digest('hex').slice(0, 8);
+
+  /** The app on such a device, with what a test needs to use it. */
+  async function install() {
+    const { files, calls, slow, answer, shell } = device();
+    const context = await browser.newContext({ viewport: { width: 1032, height: 1376 }, hasTouch: true });
+    const page = await context.newPage();
+    const problems = [];
+    page.on('pageerror', error => problems.push(error.message));
+    await page.exposeFunction('nativeAnswer', answer);
+    await page.addInitScript(shell);
+    const app = {
+      files, calls, slow, context, page, problems,
+      async start() {
         await page.goto(origin + '/?mode=studio');
         await page.waitForFunction(() => !!window.CanvasManager?.getCanvas());
-      };
-      const picture = () => page.evaluate(() => window.CanvasManager.exportDataURL());
-      const line = async (y) => {
+      },
+      quit: () => page.goto('about:blank'),
+      async emptyWebStorage() {
+        await page.goto('about:blank');
+        const cdp = await context.newCDPSession(page);
+        await cdp.send('Storage.clearDataForOrigin', { origin, storageTypes: 'all' });
+      },
+      picture: async () => brief(await page.evaluate(() => window.CanvasManager.exportDataURL())),
+      art: async () => (await page.evaluate(() => window.Gallery.getAll({ allBooks: true })
+        .then(all => all.map(({ fullImage }) => fullImage)))).map(brief),
+      async line(y) {
+        await page.evaluate(() => document.querySelector('.starter-card--draw')?.click());
         const box = await page.locator('#mainCanvas').boundingBox();
         await page.mouse.move(box.x + box.width * .2, box.y + box.height * y);
         await page.mouse.down();
         await page.mouse.move(box.x + box.width * .8, box.y + box.height * (y + .1), { steps: 8 });
         await page.mouse.up();
-      };
-      const settled = async (folder) => {
-        for (const end = Date.now() + 15000; Date.now() < end; await page.waitForTimeout(100)) {
-          const index = JSON.parse(files.get('art/index.json') || '{}');
-          if (Object.keys(index[folder] || {}).length) return;
-        }
-        assert.fail('Nothing was written under ' + folder);
-      };
+      },
+      click: (id) => page.evaluate(id => document.getElementById(id).click(), id),
+      async startNew() {
+        await app.click('btn-new');
+        await page.locator('#confirmDialog.visible').waitFor();
+        await app.click('confirmOk');
+        await page.waitForFunction(() => !window.CanvasManager.isDirty());
+      },
+      status: (text) => page.waitForFunction(text => document.getElementById('saveStatus').textContent === text, text, { timeout: 15000 }),
+      async until(probe, message) {
+        for (const end = Date.now() + 15000; Date.now() < end; await page.waitForTimeout(100)) if (await probe()) return;
+        assert.fail(message);
+      },
+      index: () => JSON.parse(files.get('art/index.json') || '{}'),
+      drawn: () => page.waitForFunction(() => window.CanvasManager.isDirty(), null, { timeout: 15000 }),
+    };
+    return app;
+  }
 
-      await start();
+  await Promise.all([
+    // The reason for the files: iOS may empty web storage at any time
+    (async () => {
+      const app = await install();
+      const { calls, page, line, picture, index } = app;
+      await app.start();
       const blank = await picture();
-      await page.evaluate(() => document.querySelector('.starter-card--draw')?.click());
       await line(.3);
-      await page.evaluate(() => document.getElementById('btn-save').click());
-      await settled('art');
+      await app.click('btn-save');
+      await app.until(() => Object.keys(index().art || {}).length, 'The saved picture was not written');
       await line(.6);
-      await page.waitForFunction(() => document.getElementById('saveStatus').textContent === 'Saved on this device', null, { timeout: 15000 });
-      await settled('desk');
-      await page.evaluate(() => document.getElementById('studioThemeToggle').click());
+      await app.status('Saved on this device');
+      await app.until(() => Object.keys(index().desk || {}).length, 'The desk was not written');
+      await app.click('studioThemeToggle');
       const drawn = await picture();
       assert.notEqual(drawn, blank);
       assert(calls.some(([name]) => name.startsWith('Haptics.')), 'A button in the app can be felt');
@@ -218,17 +248,133 @@ try {
       assert(calls.some(([name]) => name === 'AgeSignals.getRegulatoryRequirements'), 'The app checks whether an age range is required');
       assert(!calls.some(([name]) => name === 'AgeSignals.requestAgeRange'), 'It does not ask where it is not');
 
-      await page.goto('about:blank');
-      const cdp = await context.newCDPSession(page);
-      await cdp.send('Storage.clearDataForOrigin', { origin, storageTypes: 'all' });
-      await start();
-      await page.waitForFunction(() => window.CanvasManager.isDirty(), null, { timeout: 15000 })
-        .catch(() => assert.fail('The drawing did not come back from the files'));
+      await app.emptyWebStorage();
+      await app.start();
+      await app.drawn().catch(() => assert.fail('The drawing did not come back from the files'));
       assert(await picture() === drawn, 'The drawing on the desk comes back unchanged');
-      assert.equal((await page.evaluate(() => window.Gallery.getAll())).length, 1, 'My art comes back');
-      assert.deepEqual(problems, []);
-      await context.close();
+      assert.equal((await app.art()).length, 1, 'My art comes back');
+      assert.deepEqual(app.problems, []);
+      await app.context.close();
       console.log('art survives emptied web storage');
+    })(),
+    // One file of a saved picture is damaged, so My art and the desk come back
+    // in different versions, and the desk's note that it is saved is not true
+    ...['desk is newer', 'drawing already', 'gallery is newer'].map(async (which) => {
+      const app = await install();
+      const { files, line, picture, index } = app;
+      const json = (kind, name) => `art/${kind}/${name}/${index()[kind]?.[name]?.gen}.json`;
+      const versions = [];
+      let olderDesk;
+      await app.start();
+      for (const y of [.3, .6]) {
+        const before = json('art', 1);
+        await line(y);
+        await app.click('btn-save');
+        await app.until(() => json('art', 1) !== before && files.get(json('desk', 'current'))?.includes('"gallerySaved":true'), 'A version was not written');
+        olderDesk = olderDesk || new Map([...files].filter(([path]) => path.startsWith('art/desk/')));
+        versions.push(await picture());
+      }
+      const [a, b] = versions;
+      await app.quit();
+      if (which === 'gallery is newer') {
+        for (const path of files.keys()) if (path.startsWith('art/desk/')) files.delete(path);
+        olderDesk.forEach((text, path) => files.set(path, text));
+      } else files.set(json('art', 1), 'garbage');
+      await app.emptyWebStorage();
+      if (which === 'drawing already') {
+        app.slow.reads = /art\/desk/;
+        app.slow.delay = 1500;
+        await app.start();
+        await line(.45);
+        const mine = await picture();
+        await app.until(async () => (await app.art()).length === 2, 'The version only the desk had was not kept');
+        assert.deepEqual(await app.art(), [a, b], 'It becomes a picture of its own');
+        assert.equal(await picture(), mine);
+      } else {
+        await app.start();
+        await app.drawn();
+        assert.equal(await picture(), which === 'gallery is newer' ? a : b);
+        await app.startNew();
+        const all = await app.art();
+        if (which === 'gallery is newer') assert(all.includes(b), 'An older desk never replaces the newer picture in My art');
+        else assert.deepEqual(all, [b], 'New keeps the newer version, in the same picture');
+      }
+      assert.deepEqual(app.problems, []);
+      await app.context.close();
+      console.log('saved versions differ:', which);
+    }),
+    // iOS may end the app long before a big gallery has been rebuilt
+    (async () => {
+      const app = await install();
+      const { files, line, picture, index, page } = app;
+      await app.start();
+      for (const y of [.2, .3, .4]) {
+        await line(y);
+        await app.click('btn-save');
+        await app.until(async () => (await app.art()).length === Math.round(y * 10) - 1, 'A picture was not saved');
+        await app.startNew();
+      }
+      await line(.5);
+      await app.status('Saved on this device');
+      await app.until(() => Object.keys(index().art || {}).length === 3 && index().desk?.current, 'The desk was not written');
+      const evening = await picture();
+      const early = () => [...files.keys()].filter(path => path.startsWith('art/early/'));
+
+      const slowly = async (y) => {
+        await app.emptyWebStorage();
+        app.slow.reads = /art\/art\//;
+        app.slow.delay = 3000;
+        await app.start();
+        await line(y);
+        await page.waitForTimeout(8400);
+        await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+        await page.waitForTimeout(300);
+        app.slow.delay = 0;
+        return picture();
+      };
+      const morning = await slowly(.7);
+      assert(early().length > 0, 'What is drawn during a long rebuild is stored');
+      await app.emptyWebStorage();
+      await app.start();
+      await app.drawn();
+      assert.equal(await picture(), evening, 'The last drawing is still on the desk');
+      await app.until(async () => (await app.art()).length === 4 && !early().length, 'The early drawing did not reach My art');
+      assert.equal((await app.art()).at(-1), morning, 'The early drawing is in My art');
+      await app.quit();
+      await app.start();
+      await app.drawn();
+      await page.waitForTimeout(500);
+      assert.equal((await app.art()).length, 4, 'and only once');
+
+      // Not cut short: the ordinary path takes over
+      const noon = await slowly(.8);
+      assert(early().length > 0);
+      await app.status('Saved on this device');
+      await app.until(() => !early().length, 'The early copy outlived the ordinary one');
+      assert.equal(await picture(), noon);
+      await app.quit();
+      await app.start();
+      await app.drawn();
+      await page.waitForTimeout(500);
+      assert.equal(await picture(), noon);
+      const all = await app.art();
+      assert(all.length === 5 && all.includes(evening) && !all.includes(noon), 'and leaves no second copy');
+
+      // Cut short between storing it properly and clearing the early copy
+      await page.evaluate(async () => {
+        const desk = await window.Gallery.getAutosave();
+        const mirror = window.ArtFiles.create(window.NativeBridge.fs);
+        await mirror.putEarly('leftover1', { ...desk, bookId: 'book-1' });
+        const [art] = await window.Gallery.getAll();
+        await mirror.putEarly('leftover2', { ...art, paperId: 'other', savedAt: art.date, bookId: 'book-1' });
+      });
+      await app.quit();
+      await app.start();
+      await app.until(() => !early().length, 'Leftovers were not cleared');
+      assert.equal((await app.art()).length, 5, 'A picture that is kept already gets no copy');
+      assert.deepEqual(app.problems, []);
+      await app.context.close();
+      console.log('drawing during a long rebuild is kept');
     })(),
     (async () => {
       const { context, page, problems } = await open({ width: 390, height: 844 }, 'kids', true);
