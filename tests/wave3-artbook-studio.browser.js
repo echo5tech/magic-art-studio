@@ -111,7 +111,10 @@
     'drawing moved from My art to Trash');
   assert(!(await Gallery.getById(saved.id)), 'A drawing in Trash is no longer accessible by gallery ID');
   closeGallery();
-  click('#btn-grownups'); // Keyboard activation opens the gated dialog directly.
+  click('#btn-grownups');
+  const [a, b] = $('#parentGateQuestion').textContent.match(/\d+/g);
+  for (const digit of String(a * b)) click('[data-gate-digit="' + digit + '"]');
+  click('#parentGateOk');
   const trash = '#grownupsModal .modal__body.grownups #grownupsTrashSection';
   const restore = await waitFor(() => open('#grownupsModal') && visible($(trash)) &&
     $(trash + ' .trash-restore-btn[data-trash-id]'), 'Restore in Grown-ups Trash');

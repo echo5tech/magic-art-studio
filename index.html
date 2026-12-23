@@ -10,9 +10,6 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <title>Magic Art Studio ✨</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap">
   <link rel="stylesheet" href="styles.css?v=18">
   <link rel="stylesheet" href="studio.css?v=10">
   <link rel="manifest" href="manifest.json">
@@ -33,12 +30,12 @@
           <button class="welcome-choice" data-pick-mode="kids">
             <span class="welcome-choice__emoji" aria-hidden="true">🧸</span>
             <span class="welcome-choice__title">Little Artist</span>
-            <span class="welcome-choice__sub">Ages 3–6 · big &amp; simple</span>
+            <span class="welcome-choice__sub">Simple</span>
           </button>
           <button class="welcome-choice" data-pick-mode="studio">
             <span class="welcome-choice__emoji" aria-hidden="true">🎛️</span>
             <span class="welcome-choice__title">Studio Artist</span>
-            <span class="welcome-choice__sub">Ages 7+ · all the tools</span>
+            <span class="welcome-choice__sub">All the tools</span>
           </button>
         </div>
         <p class="welcome-card__hint">You can switch anytime with the 🧸 / 🎛️ button</p>
@@ -65,7 +62,7 @@
         <button class="tool-btn" id="btn-layers" aria-label="Layers">📑</button>
         <button class="tool-btn" id="btn-mode" aria-label="Switch mode">🧸</button>
         <button class="tool-btn" id="btn-audio" aria-label="Sound" aria-pressed="true">🔊</button>
-        <button class="tool-btn" id="btn-grownups" aria-label="For grown-ups — press and hold to open">ℹ️</button>
+        <button class="tool-btn" id="btn-grownups" aria-label="For grown-ups">ℹ️</button>
       </div>
     </div>
 
@@ -420,7 +417,7 @@
       </div>
     </div>
 
-    <!-- ===== Grown-ups Modal (press-and-hold gated) ===== -->
+    <!-- ===== Grown-ups Modal (opens after the grown-ups check) ===== -->
     <div class="modal-overlay" id="grownupsModal" role="dialog" aria-modal="true" aria-labelledby="grownupsTitle">
       <div class="modal">
         <div class="modal__header">
@@ -436,23 +433,29 @@
           </section>
           <section class="grownups-section">
             <h3>Two ways to play</h3>
-            <p><strong>🧸 Little Artist (ages 3–6):</strong> big buttons and a simple, curated toolbox.<br>
-               <strong>🎛️ Studio Artist (ages 7+):</strong> every tool, plus layers, zoom and opacity.</p>
+            <p><strong>🧸 Little Artist:</strong> simple. Big buttons and a small set of tools.<br>
+               <strong>🎛️ Studio Artist:</strong> all the tools, plus layers, zoom and opacity.</p>
             <button class="grownups-btn" id="grownupsPickMode" type="button">🎨 Choose who's drawing again</button>
           </section>
           <section class="grownups-section">
             <h3>Privacy, in plain words</h3>
-            <p>The app itself collects nothing: no accounts, no ads, no analytics, no tracking.
-               Artwork and settings stay on this device and are deleted if the app is removed.
-               The only network data involved is the transient hosting logs (IP address,
-               browser type) that every website generates, used solely to deliver and secure
-               the service.</p>
-            <p><a class="grownups-link" href="./privacy.html" target="_blank" rel="noopener">Read the full privacy policy →</a></p>
+            <p>No accounts, ads, analytics or tracking. Drawings and settings stay on this
+               device unless a grown-up shares or prints a drawing. Sharing, printing, adding
+               photos and this page all ask a grown-up question first.</p>
+            <p class="web-only">You are using the website. Like any website, its host
+               receives technical details such as the IP address when pages load.</p>
+            <button class="grownups-btn" id="grownupsPolicyOpen" type="button">Read the privacy policy</button>
           </section>
           <section class="grownups-section">
             <h3>Questions?</h3>
             <p><a class="grownups-link" href="mailto:tommy@saturnhq.net">tommy@saturnhq.net</a></p>
+            <p>Lettering: Nunito, © The Nunito Project Authors, SIL Open Font License 1.1.</p>
           </section>
+        </div>
+        <!-- Filled from privacy.html, so there is one policy to keep right -->
+        <div class="modal__body grownups-policy" id="grownupsPolicy" hidden>
+          <button class="grownups-btn" id="grownupsPolicyBack" type="button">← Back</button>
+          <div class="grownups-section" id="grownupsPolicyText"></div>
         </div>
       </div>
     </div>
@@ -511,6 +514,7 @@
   <script src="js/audio.js?v=7"></script>
   <script src="js/paint-mixer.js?v=1"></script>
   <script src="js/starter-cards.js?v=1"></script>
+  <script src="js/parent-gate.js?v=1"></script>
   <script src="js/app.js?v=32"></script>
   <script src="js/pwa.js?v=2"></script>
 </body>

@@ -5,17 +5,18 @@ import { availableParallelism } from 'node:os';
 import { extname } from 'node:path';
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
+import { parentGateChecks } from './parent-gate.mjs';
 
 process.chdir(import.meta.dirname);
-const types = { '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.html': 'text/html', '.png': 'image/png' };
+const types = { '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.html': 'text/html', '.png': 'image/png', '.woff2': 'font/woff2' };
 const assets = new Set(readdirSync('site', { recursive: true }).filter(f => types[extname(f)]));
 const server = createServer((req, res) => {
   // Firebase Hosting clean URLs redirect explicit HTML paths.
   const path = new URL(req.url, 'http://localhost').pathname;
-  if (path === '/index.html' || path === '/privacy.html') {
-    return res.writeHead(301, { Location: path === '/index.html' ? '/' : '/privacy' }).end();
+  if (/^\/(index|privacy|support)\.html$/.test(path)) {
+    return res.writeHead(301, { Location: path === '/index.html' ? '/' : path.slice(0, -5) }).end();
   }
-  const name = path === '/privacy' ? 'privacy.html' : path.slice(1) || 'index.html';
+  const name = path === '/privacy' || path === '/support' ? path.slice(1) + '.html' : path.slice(1) || 'index.html';
   if (!assets.has(name)) return res.writeHead(404).end();
   res.writeHead(200, { 'Content-Type': types[extname(name)] });
   res.end(readFileSync('site/' + name));
@@ -34,7 +35,12 @@ try {
     context.on('response', r => {
       if (r.url().startsWith(origin + '/') && r.status() >= 400) errors.push(r.status() + ' ' + r.url());
     });
-    await context.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort());
+    await context.route('**/*', route => {
+      const url = route.request().url();
+      if (url.startsWith(origin + '/')) return route.continue();
+      errors.push('Request to another host: ' + url);
+      return route.abort();
+    });
     await page.goto(origin + '/?mode=' + mode);
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
     if (offline) await context.setOffline(true);
@@ -63,6 +69,8 @@ try {
       await run(page, 'art-desk');
       await page.goto(origin + '/privacy');
       assert((await page.locator('h1').innerText()).includes('Privacy Policy'));
+      await page.goto(origin + '/support');
+      assert((await page.locator('h1').innerText()).includes('Help'));
       await page.goto(origin + '/index.html');
       await page.waitForFunction(() => !!window.CanvasManager?.getCanvas());
       assert.deepEqual(errors, []);
@@ -158,6 +166,8 @@ try {
     [390, 844, 'wave3-artbook-studio', 'kids'],
     [1366, 900, 'art-files', 'studio'],
     [390, 844, 'native-bridge', 'kids'],
+    [375, 667, 'parent-gate', 'kids'],
+    [1366, 900, 'parent-gate', 'studio'],
   ]) {
     job(name + ' ' + width + ' ' + mode, async () => {
       const { context, page, errors } = await session(width, height, mode, false);
@@ -166,6 +176,10 @@ try {
       await context.close();
     }, name === 'history-perf');
   }
+
+  job('parent-gate trusted input', async () => {
+    console.log('parent-gate trusted input', await parentGateChecks(browser, origin), 'checks passed');
+  });
 
   // Optional name filters while developing: node browser.mjs editable ui-a11y
   const filters = process.argv.slice(2);

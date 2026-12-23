@@ -38,7 +38,7 @@
   assert(await caches.has(cacheName), 'v30 precache exists');
   const cache = await caches.open(cacheName);
   const cached = new Set((await cache.keys()).map(request => request.url));
-  const shell = new Set(['./', './privacy.html', './manifest.json', './js/pwa.js', ...expectedIcons.map(([src]) => src)]);
+  const shell = new Set(['./', './privacy.html', './support.html', './fonts/nunito-latin.woff2', './fonts/nunito-latin-ext.woff2', './manifest.json', './js/pwa.js', ...expectedIcons.map(([src]) => src)]);
   for (const el of document.querySelectorAll('script[src], link[rel="stylesheet"]')) {
     const url = new URL(el.src || el.href);
     if (url.origin === location.origin) shell.add(url.pathname);
@@ -104,7 +104,13 @@
   const modal = document.querySelector('#grownupsModal');
   const close = modal.querySelector('#grownupsClose');
   try {
-    if (!modal.classList.contains('visible')) document.querySelector('#btn-grownups').click();
+    if (!modal.classList.contains('visible')) {
+      document.querySelector('#btn-grownups').click();
+      const [a, b] = document.querySelector('#parentGateQuestion').textContent.match(/\d+/g);
+      for (const digit of String(a * b)) document.querySelector(`[data-gate-digit="${digit}"]`).click();
+      document.querySelector('#parentGateOk').click();
+      await new Promise(resolve => setTimeout(resolve));
+    }
     const section = modal.querySelector('.modal__body.grownups section.grownups-section#grownupsPwaSection');
     assert(section && document.querySelectorAll('#grownupsPwaSection').length === 1, 'One PWA section appears in Grown-ups');
     const badge = section.querySelector('[role="status"][aria-live="polite"]');
