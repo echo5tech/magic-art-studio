@@ -599,6 +599,234 @@
         'Old and new pictures both survive', all.map(a => a.id));
       void third;
     }
+    // ── A folder that cannot be listed is not an empty one ──
+    {
+      const device = makeDevice();
+      let launch = await device.start();
+      const first = await save(launch.gallery, 'original');
+      await launch.gallery.getAutosave();
+      await launch.gallery.putAutosave(desk('listed'));
+      await settled(launch);
+      device.disk.delete('index.json');
+      await device.wipeDatabase();
+      let refusals = 1;
+      device.fail = (op, path) => op === 'list' && path === 'art' && refusals-- > 0;
+      launch = await device.start();
+      device.fail = null;
+      const second = await save(launch.gallery, 'newcomer');
+      await save(launch.gallery, 'newcomer2', { id: second });
+      await settled(launch);
+      assert(second !== first && device.has(first), 'A failed listing never lets a new picture take over an old one', { first, second });
+      assert((await launch.gallery.getAutosave())?.paperId === 'paper-listed', 'and the unfinished picture is looked for again');
+      launch = await device.start();
+      assert(same((await full(launch.gallery)).map(a => a.fullImage), [image('originalf'), image('newcomer2f')]), 'Both are there at the next start');
+
+      // Nor does it cost the art books their names
+      await launch.gallery.updateBook('book-1', { name: 'Ada' });
+      await settled(launch);
+      await device.wipeDatabase();
+      refusals = 1;
+      device.fail = (op, path) => op === 'list' && path === 'art' && refusals-- > 0;
+      launch = await device.start();
+      await wait(100);
+      await settled(launch);
+      launch = await device.start();
+      assert(launch.gallery.getBooks()[0].name === 'Ada', 'Art book names survive it too', launch.gallery.getBooks());
+
+      // The id of a picture beyond repair stays taken
+      await settled(launch);
+      for (const path of [...device.disk.keys()]) if (path === 'index.json' || path.startsWith('art/' + second + '/')) device.disk.set(path, 'garbage');
+      await device.wipeDatabase();
+      launch = await device.start();
+      assert(await save(launch.gallery, 'after') > second && device.has(second), 'An unreadable picture keeps its id when the index is lost');
+      await settled(launch);
+
+      // Cleaning up is still only an attempt
+      device.fail = op => op === 'list';
+      await save(launch.gallery, 'after2', { id: first });
+      await settled(launch);
+      assert(launch.toasts.every(t => !/Backup/.test(t)) && device.indexed().art[first], 'A picture is stored even if old files cannot be listed', launch.toasts);
+      device.fail = null;
+    }
+
+    // ── The database refuses an unfinished picture, the files take it ──
+    {
+      const device = makeDevice();
+      let launch = await device.start();
+      const { gallery } = launch;
+      const other = (await gallery.addBook({ name: 'Bo' })).id;
+      await gallery.getAutosave();
+      await gallery.putAutosave(desk('a'));
+      await settled(launch);
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (...args) {
+        if (this.name === 'autosave' && this.transaction.db.name.startsWith(device.prefix)) throw new DOMException('Full', 'QuotaExceededError');
+        return put.apply(this, args);
+      };
+      try {
+        await gallery.putAutosave(desk('b'));
+        await gallery.switchBook(other);
+        await gallery.getAutosave();
+        await gallery.switchBook('book-1');
+        assert((await gallery.getAutosave()).paperId === 'paper-b', 'A picture only the files could take is the one that comes back');
+        launch = await device.start();
+        assert((await launch.gallery.getAutosave()).paperId === 'paper-b', 'also at the next start, with the database still full');
+      } finally { IDBObjectStore.prototype.put = put; }
+      await launch.gallery.putAutosave(desk('c'));
+      assert((await launch.gallery.getAutosave()).paperId === 'paper-c', 'Once the database takes pictures again it is read first');
+      await launch.gallery.clearAutosave();
+      assert((await launch.gallery.getAutosave()) === null, 'and a cleared desk stays empty');
+    }
+
+    // ── An unfinished picture that cannot be read right now ──
+    for (const lost of ['picture', 'index', 'both']) {
+      const device = makeDevice();
+      let launch = await device.start();
+      await launch.gallery.getAutosave();
+      await launch.gallery.putAutosave(desk('hidden'));
+      await settled(launch);
+      await device.wipeDatabase();
+      if (lost === 'both') device.disk.delete('index.json');
+      device.fail = (op, path) => op === 'read' && path.startsWith(lost === 'index' ? 'index' : 'desk/');
+      launch = await device.start();
+      assert((await outcome(launch.gallery.getAutosave())).error, 'An unreadable desk is not reported as an empty one (' + lost + ')');
+      await outcome(launch.gallery.putAutosave(desk('x1')));
+      device.fail = null;
+      await outcome(launch.gallery.putAutosave(desk('x2')));
+      await outcome(launch.gallery.putAutosave(desk('x3')));
+      const saved = await save(launch.gallery, 'aside', { recovery: desk('x4') });
+      await launch.gallery.clearAutosave();
+      await settled(launch);
+      assert(saved && (await launch.gallery.getAutosave())?.paperId === 'paper-hidden', 'It is never written over, and returns once it can be read (' + lost + ')');
+      await launch.gallery.putAutosave(desk('next'));
+      assert((await launch.gallery.getAutosave()).paperId === 'paper-next', 'after which the desk works as usual (' + lost + ')');
+    }
+
+    // ── The newest file is damaged and the one before is older than the database ──
+    for (const cleared of [false, true]) {
+      const device = makeDevice();
+      let launch = await device.start();
+      await launch.gallery.getAutosave();
+      await launch.gallery.putAutosave(desk('a'));
+      await settled(launch);
+      device.fail = op => op === 'write' || op === 'remove';
+      await (cleared ? launch.gallery.clearAutosave() : launch.gallery.putAutosave(desk('b')));
+      await settled(launch);
+      device.fail = null;
+      clock = Math.max(clock, Date.now()) + 5000;
+      await launch.mirror.putAutosave('current', desk('c'));
+      const newest = [...device.disk.keys()].filter(path => /^desk\/.*\.json$/.test(path)).sort().at(-1);
+      device.disk.set(newest, 'garbage');
+      launch = await device.start();
+      const got = await outcome(launch.gallery.getAutosave());
+      assert((got.value?.paperId ?? null) === (cleared ? null : 'paper-b'), 'An older file never replaces what the database knows' + (cleared ? ' was cleared' : ''), got.value?.paperId);
+    }
+
+    // ── A newer autosave overtakes ──
+    {
+      const device = makeDevice();
+      let launch = await device.start();
+      await launch.gallery.getAutosave();
+      const comesBack = async (seed, message) => {
+        await settled(launch);
+        await device.wipeDatabase();
+        launch = await device.start();
+        const found = (await launch.gallery.getAutosave())?.paperId;
+        assert(found === 'paper-' + seed, message, found);
+      };
+      // Asked for after the Save wrote its desk, and before that is committed
+      const put = IDBObjectStore.prototype.put;
+      let newer = null;
+      IDBObjectStore.prototype.put = function (...args) {
+        if (args[0].paperId === 'paper-saved') Promise.resolve().then(() => { newer = launch.gallery.putAutosave(desk('newer1')); });
+        return put.apply(this, args);
+      };
+      try { await save(launch.gallery, 's', { recovery: desk('saved') }); }
+      finally { IDBObjectStore.prototype.put = put; }
+      await newer;
+      await comesBack('newer1', 'The files do not go back to the desk of an older Save');
+      await Promise.all([launch.gallery.clearAutosave(), launch.gallery.putAutosave(desk('newer2'))]);
+      await comesBack('newer2', 'nor to an older Clear');
+      await launch.gallery.putAutosave(desk('same', { galleryId: 7 }));
+      await Promise.all([launch.gallery.putAutosave(desk('same'), true), launch.gallery.putAutosave(desk('newer3'))]);
+      await comesBack('newer3', 'nor to an autosave that was given its picture’s id');
+
+      // A background copy for a desk from before files existed
+      await settled(launch);
+      launch = await device.start({ files: false });
+      await launch.gallery.getAutosave();
+      await launch.gallery.clearAutosave();
+      await launch.gallery.putAutosave(desk('unfiled'));
+      device.disk.clear();
+      launch = await device.start();
+      await launch.gallery.getAutosave();
+      const get = IDBObjectStore.prototype.get;
+      newer = null;
+      IDBObjectStore.prototype.get = function (...args) {
+        const request = get.apply(this, args);
+        if (!newer && this.name === 'autosave' && this.transaction.db.name.startsWith(device.prefix)) newer = launch.gallery.putAutosave(desk('newer4'));
+        return request;
+      };
+      try { await waitFor(() => newer !== null, 'the background copy'); }
+      finally { IDBObjectStore.prototype.get = get; }
+      await newer;
+      await wait(100);
+      await comesBack('newer4', 'nor to what a background copy had read');
+    }
+
+    // ── Index and database lost: an unfinished picture still has its book ──
+    {
+      const device = makeDevice();
+      let launch = await device.start();
+      const book = await launch.gallery.addBook({ name: 'Bo' });
+      await launch.gallery.getAutosave(book.id);
+      await launch.gallery.putAutosave(desk('only'), false, book.id);
+      await settled(launch);
+      device.disk.delete('index.json');
+      await device.wipeDatabase();
+      launch = await device.start();
+      assert(launch.gallery.getBooks().some(b => b.id === book.id) && (await launch.gallery.getAutosave(book.id))?.paperId === 'paper-only',
+        'A book with only an unfinished picture is rebuilt');
+
+      await launch.gallery.clearAutosave(book.id);
+      await settled(launch);
+      launch = await device.start();
+      assert(launch.gallery.getBooks().length === 2, 'and stays');
+    }
+
+    // ── Drawn before the gallery was ready ──
+    {
+      const device = makeDevice();
+      let launch = await device.start();
+      const first = await save(launch.gallery, 'before');
+      await launch.gallery.getAutosave();
+      await launch.gallery.putAutosave(desk('evening'));
+      await settled(launch);
+      await device.wipeDatabase();
+      device.delay = 40;
+      launch = device.launch();
+      launch.gallery.init();
+      await within(launch.gallery.putEarly(desk('morning1')), 5000, 'an early drawing');
+      assert(!launch.connections.length || !(await outcome(within(launch.gallery.getById(first), 1, 'x'))).value, 'Test setup: the gallery is still being rebuilt');
+      device.quit();
+      device.delay = 0;
+      // Killed again, before the first one was looked at
+      launch = device.launch();
+      await launch.gallery.putEarly(desk('morning2'));
+      launch = await device.start();
+      assert((await launch.gallery.getAutosave()).paperId === 'paper-evening', 'An early drawing never replaces the last one');
+      await launch.gallery.putEarly(desk('morning3'));
+      const early = await launch.gallery.listEarly();
+      const found = await Promise.all(early.map(key => launch.gallery.getEarly(key)));
+      assert(same(found.map(e => [e.paperId, e.bookId]), [['paper-morning1', 'book-1'], ['paper-morning2', 'book-1']]),
+        'Early drawings of cut short launches are found, without the current one', found.map(e => [e.paperId, e.bookId]));
+      assert(launch.gallery.getBooks().length === 1 && (await full(launch.gallery)).length === 1, 'and pass for neither a book nor a picture');
+      await launch.gallery.clearEarly();
+      for (const key of early) await launch.gallery.clearEarly(key);
+      assert(![...device.disk.keys()].some(path => path.startsWith('early/')), 'Clearing them leaves no files');
+      launch = await device.start();
+      assert(same(await launch.gallery.listEarly(), []), 'nor anything to find');
+    }
   } finally {
     for (const cleanup of cleanups) await outcome(cleanup());
   }

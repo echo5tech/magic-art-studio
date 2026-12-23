@@ -241,6 +241,7 @@
     }).then(() => {
       deskReady = true;
       flushAutosave();   // drawing may have started without waiting
+      keepEarlyArt().catch((error) => console.error('Failed to look for early drawings:', error));
     });
     window.Zoom.init(canvasContainer, canvasArea);
     // A pinch must end the in-progress stroke before the canvas moves under it
@@ -2203,6 +2204,7 @@
     target.galleryId = id;
     target.savedRevision = revision;
     if (recovery) autosavedRevision = revision;
+    clearEarly(revision);
   }
 
   /** Decode a gallery/recovery record completely before any live art changes. */
@@ -2217,14 +2219,26 @@
     return { image: await window.CanvasManager.decodeImage(record.fullImage), complete: !record.project };
   }
 
+  /** Whether two records hold the same picture, layers included. Only those are
+      compared if there are any: flattened again, faint pixels may differ. Which
+      layer was selected doesn't count. */
+  function sameArtwork(a, b) {
+    const content = (art) => art.project ? JSON.stringify({ ...art.project, activeLayer: 0 }) : art.fullImage;
+    return content(a) === content(b);
+  }
+
   /** Which gallery record a recovered picture belongs to, unless it has been
-      deleted since, and whether that record already holds this version. */
+      deleted since, and whether that record already holds this version. Either
+      may have come back as an older version than the other, so look. */
   async function galleryLink(snap, prepared) {
     const id = prepared.complete ? snap.galleryId ?? null : null;
     if (id === null) return { id, saved: false };
     try {
-      return await window.Gallery.getById(id)
-        ? { id, saved: snap.gallerySaved === true } : { id: null, saved: false };
+      const record = await window.Gallery.getById(id);
+      if (!record) return { id: null, saved: false };
+      if (snap.gallerySaved && sameArtwork(record, snap)) return { id, saved: true };
+      // Saving replaces an older version there, but never a newer one
+      return { id: record.date > snap.savedAt ? null : id, saved: false };
     } catch (error) {
       return { id, saved: false };   // unknown: Gallery.save checks it again
     }
@@ -2735,6 +2749,7 @@
   let deskRecovery = Promise.resolve();
   let deskRescue = null;                   // { bookId, snap }, no snap if unreadable
   let rescuing = null;
+  let earlyRevision = NEVER_SAVED;         // newest one sent to storeEarly's slot
 
   function scheduleAutosave() {
     clearTimeout(autosaveTimer);
@@ -2757,7 +2772,8 @@
 
   function writeAutosave() {
     // The end of the stroke, or of the launch recovery, calls again
-    if (state.isDrawing || !deskReady) return;
+    if (state.isDrawing) return;
+    if (!deskReady) { storeEarly(); return; }
     const cm = window.CanvasManager;
     if (!cm.isDirty()) return;
     if (deskRescue) {
@@ -2780,6 +2796,7 @@
       const record = recoveryRecord(cm.snapshotProject(), cm.exportDataURL(), !hasUnsavedWork());
       window.Gallery.putAutosave(record, !!gallerySave).then(() => {
         autosavedRevision = revision;
+        clearEarly(revision);
         settle('Saved on this device', 'saved');
       }).catch(() => settle('Couldn’t autosave · try Save', 'error'));
     } catch (error) {
@@ -2790,6 +2807,57 @@
   function flushAutosave() {
     clearTimeout(autosaveTimer);
     writeAutosave();
+  }
+
+  /** After iOS emptied web storage a launch can take long, and the app may be
+      closed before it is over. Until then the picture goes to the files, to a
+      slot of its own. */
+  async function storeEarly() {
+    const cm = window.CanvasManager;
+    const revision = cm.getRevision();
+    if (!window.NativeBridge?.fs || !cm.isDirty() || revision === earlyRevision) return;
+    earlyRevision = revision;
+    autosaveDue = 0;
+    try {
+      await window.Gallery.putEarly(recoveryRecord(cm.snapshotProject(), cm.exportDataURL(), false));
+    } catch (error) {
+      console.error('Failed to store an early drawing:', error);
+      if (earlyRevision === revision) earlyRevision = 0;   // try again; an older one may be there
+    }
+  }
+
+  /** The early copy has done its job once this much of the paper is stored. */
+  function clearEarly(revision) {
+    const early = earlyRevision;
+    if (early === NEVER_SAVED || revision < early) return;
+    window.Gallery.clearEarly().then(() => {
+      if (earlyRevision === early) earlyRevision = NEVER_SAVED;
+    }).catch((error) => console.warn('Failed to clear the early drawing:', error));
+  }
+
+  /** Bring what a launch that was cut short left behind into My art. */
+  async function keepEarlyArt() {
+    for (const key of await window.Gallery.listEarly()) {
+      try {
+        const snap = await window.Gallery.getEarly(key);
+        if (snap && !await isKept(snap)) await copyToGallery(snap, snap.bookId);
+        await window.Gallery.clearEarly(key);
+      } catch (error) {
+        console.error('Failed to keep an early drawing:', error);   // the next launch tries again
+      }
+    }
+  }
+
+  /** The app may have been closed after storing it and before clearing it. */
+  async function isKept(snap) {
+    const desk = await window.Gallery.getAutosave(snap.bookId).catch(() => null);
+    if (desk?.paperId === snap.paperId && desk.savedAt >= snap.savedAt) return true;
+    for (const { id, date } of await window.Gallery.listArtworks({ bookId: snap.bookId })) {
+      if (date < snap.savedAt) break;   // newest first
+      const record = await window.Gallery.getById(id);
+      if (record && sameArtwork(record, snap)) return true;
+    }
+    return false;
   }
 
   /** The slot holds a picture that can't be copied out: leave it there. */
@@ -2865,7 +2933,16 @@
   }
 
   async function keepCopy(snap, bookId) {
-    if (snap.gallerySaved && snap.galleryId != null && await window.Gallery.getById(snap.galleryId)) return;
+    if (snap.gallerySaved && snap.galleryId != null) {
+      const record = await window.Gallery.getById(snap.galleryId);
+      if (record && sameArtwork(record, snap)) return;
+    }
+    // Always a new record: another version in My art is left as it is. The
+    // slot learns of the copy in the same write, so no second one is made.
+    await copyToGallery(snap, bookId, { ...snap, gallerySaved: true });
+  }
+
+  async function copyToGallery(snap, bookId, recovery) {
     let thumbnail = snap.fullImage;   // better than nothing if it won't decode
     try {
       const image = await window.CanvasManager.decodeImage(snap.fullImage);
@@ -2878,11 +2955,9 @@
     } catch (error) {
       console.warn('Keeping a picture that can’t be shown right now:', error);
     }
-    // Always a new record: an older version in My art is left as it is. The
-    // slot learns of the copy in the same write, so no second one is made.
     await window.Gallery.save(thumbnail, snap.fullImage,
       'Artwork ' + new Date(snap.savedAt || Date.now()).toLocaleDateString(),
-      { project: snap.project, recovery: { ...snap, gallerySaved: true }, bookId });
+      { project: snap.project, recovery, bookId });
   }
 
   // ─── Art book desk bridge ────────────────────────────────
@@ -2921,6 +2996,7 @@
       // A stray autosave before loadDesk must not copy this into the next book
       clearTimeout(autosaveTimer);
       autosavedRevision = revision;
+      clearEarly(revision);
     } catch (error) {
       scheduleAutosave();   // the switch is off: resume the cleared autosave
       throw error;

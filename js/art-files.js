@@ -7,6 +7,7 @@
  *   index.json                       what exists, without any pixels
  *   art/<id>/<generation>.json       one saved picture
  *   desk/<key>/<generation>.json     one unfinished picture (autosave)
+ *   early/<launch>/<generation>.json one drawn before the desks could be read
  *   …/<generation>.<n>.txt           its large images, one file each
  *
  * A generation's .json is written after its images and the index after that,
@@ -107,9 +108,8 @@ window.ArtFiles = (function () {
       // A native rename may delete the old name first, leaving only the new file
       const found = await readIndex(INDEX) || await readIndex(INDEX_NEXT) ||
         { version: VERSION, lastId: 0, books: null, art: {}, desk: {} };
-      await addUnlisted(found, 'art');
-      await addUnlisted(found, 'desk');
-      for (const id of Object.keys(found.art)) found.lastId = Math.max(found.lastId || 0, Number(id));
+      found.early = found.early || {};
+      for (const kind of ['art', 'desk', 'early']) await addUnlisted(found, kind);
       index = found;
       return index;
     }
@@ -119,8 +119,13 @@ window.ArtFiles = (function () {
       const listed = new Set(Object.keys(found[kind]).map((name) => folderOf(kind, name)));
       for (const folder of await listFolder(kind)) {
         const dir = kind + '/' + folder;
+        // An id is taken even if its picture can't be read
+        if (kind === 'art') found.lastId = Math.max(found.lastId || 0, Number(folder) || 0);
         if (listed.has(dir)) continue;
-        for (const gen of generations(await listFolder(dir))) {
+        const gens = generations(await listFolder(dir));
+        // Nor may an unreadable desk pass for an empty one
+        if (kind === 'desk' && gens.length) found.desk[folder.replace('_', ':')] = { gen: gens[0], prev: null, savedAt: '' };
+        for (const gen of gens) {
           try {
             const { key, record } = await readHeader(dir, gen);
             // Whether it was in the Recycle Bin is unknown, so it comes back
@@ -132,9 +137,9 @@ window.ArtFiles = (function () {
     }
 
     function entryFor(kind, gen, prev, record) {
-      return kind === 'desk'
-        ? { gen, prev, savedAt: record.savedAt || '' }
-        : { gen, prev, name: record.name, date: record.date, bookId: record.bookId, trashedAt: record.trashedAt };
+      return kind === 'art'
+        ? { gen, prev, name: record.name, date: record.date, bookId: record.bookId, trashedAt: record.trashedAt }
+        : { gen, prev, savedAt: record.savedAt || '' };
     }
 
     async function writeIndex(changes) {
@@ -145,13 +150,11 @@ window.ArtFiles = (function () {
     }
 
     // ─── Generations ─────────────────────────────────────────
+    /** Empty for a folder that isn't there. An error is a real one, and whoever
+        decides what exists must stop at it, as in readIndex. */
     async function listFolder(dir) {
-      try {
-        // Accept bare names and full paths alike
-        return (await fs.list(dir) || []).map((entry) => String(entry).split('/').pop());
-      } catch {
-        return [];   // no such folder yet
-      }
+      // Accept bare names and full paths alike
+      return (await fs.list(dir) || []).map((entry) => String(entry).split('/').pop());
     }
 
     function generations(names) {
@@ -183,6 +186,13 @@ window.ArtFiles = (function () {
       for (const name of order) await fs.remove(dir + '/' + name);
     }
 
+    /** Tidying up only: what stays behind is ignored, and removed another time. */
+    async function sweep(dir, unwanted) {
+      try {
+        await removeFiles(dir, (await listFolder(dir)).filter(unwanted));
+      } catch { /* later */ }
+    }
+
     async function put(kind, name, record) {
       const { lastId, [kind]: entries } = await ready();
       const dir = folderOf(kind, name);
@@ -198,38 +208,39 @@ window.ArtFiles = (function () {
           ',"parts":' + JSON.stringify(parts.map((part) => part.length)) + ',"record":' + slim + '}');
       } catch (error) {
         // Most likely a full disk: hand the space back
-        await removeFiles(dir, (await listFolder(dir)).filter(ours)).catch(() => {});
+        await sweep(dir, ours);
         throw error;
       }
       await writeIndex({
         lastId: kind === 'art' ? Math.max(lastId || 0, name) : lastId,
         [kind]: { ...entries, [name]: entryFor(kind, gen, old?.gen, record) }
       });
-      await removeFiles(dir, (await listFolder(dir)).filter((file) =>
-        generationOf(file) !== null && !ours(file) && generationOf(file) !== old?.gen)).catch(() => {});
+      await sweep(dir, (file) =>
+        generationOf(file) !== null && !ours(file) && generationOf(file) !== old?.gen);
     }
 
     async function drop(kind, name) {
       const entries = (await ready())[kind];
       const dir = folderOf(kind, name);
       const old = entries[name];
-      const names = new Set((await listFolder(dir)).filter((file) => generationOf(file) !== null));
+      const names = new Set((await listFolder(dir).catch(() => [])).filter((file) => generationOf(file) !== null));
       // In case the folder could not be listed
       [old?.prev, old?.gen].forEach((gen) => { if (gen) names.add(gen + '.json'); });
       await removeFiles(dir, [...names]);
-      if (kind === 'art') await Promise.resolve(fs.remove(dir)).catch(() => {});   // the empty folder
+      if (kind !== 'desk') await Promise.resolve(fs.remove(dir)).catch(() => {});   // the empty folder
       if (!old) return;
       const rest = { ...entries };
       delete rest[name];
       await writeIndex({ [kind]: rest });
     }
 
-    /** The newest complete generation, or null when none can be read. */
+    /** The newest complete generation, or null when there are no files. Rejects
+        when there are some and none can be read. */
     async function load(kind, name) {
       const entry = (await ready())[kind][name];
       const dir = folderOf(kind, name);
-      const known = new Set([...generations(await listFolder(dir)), entry?.gen, entry?.prev].filter(Boolean));
-      for (const gen of [...known].sort((a, b) => b - a)) {
+      const gens = generations(await listFolder(dir));
+      for (const gen of gens) {
         try {
           const record = await readGeneration(dir, gen);
           if (kind === 'art') {
@@ -242,6 +253,7 @@ window.ArtFiles = (function () {
           console.warn('Skipping a damaged picture file:', dir, gen, error);
         }
       }
+      if (gens.length) throw new Error('No readable file in ' + dir);
       return null;
     }
 
@@ -249,6 +261,8 @@ window.ArtFiles = (function () {
     return {
       putAutosave: (key, record) => enqueue('desk:' + key, () => put('desk', key, record)),
       clearAutosave: (key) => enqueue('desk:' + key, () => drop('desk', key)),
+      putEarly: (key, record) => enqueue('early:' + key, () => put('early', key, record)),
+      clearEarly: (key) => enqueue('early:' + key, () => drop('early', key)),
       putArtwork: (record) => enqueue('art:' + record.id, () => put('art', record.id, record)),
       removeArtwork: (id) => enqueue('art:' + id, () => drop('art', id)),
       /** Record that a picture went into or out of the Recycle Bin, without rewriting it. */
@@ -261,19 +275,22 @@ window.ArtFiles = (function () {
         await writeIndex({ books: list });
       }),
       /** { lastId, books, artworks: [{ id, name, date, bookId, trashedAt }],
-            autosaves: [{ key, savedAt }] }; rejects if it cannot be read. */
+            autosaves: [{ key, savedAt }], early: [key] }; rejects if it cannot
+          be read. */
       loadIndex: () => enqueue(null, async () => {
-        const { lastId, books, art, desk } = await ready();
+        const { lastId, books, art, desk, early } = await ready();
         return {
           lastId: lastId || 0,
           books: Array.isArray(books) ? books : [],
           artworks: Object.entries(art).map(([id, { name, date, bookId, trashedAt }]) => (
             { id: Number(id), name, date, bookId, trashedAt })),
-          autosaves: Object.entries(desk).map(([key, { savedAt }]) => ({ key, savedAt }))
+          autosaves: Object.entries(desk).map(([key, { savedAt }]) => ({ key, savedAt })),
+          early: Object.keys(early)
         };
       }),
       loadArtwork: (id) => enqueue(null, () => load('art', id)),
       loadAutosave: (key) => enqueue(null, () => load('desk', key)),
+      loadEarly: (key) => enqueue(null, () => load('early', key)),
       idle
     };
   }
