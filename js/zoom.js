@@ -45,7 +45,9 @@ window.Zoom = (function () {
   const TAP_JOIN_MS = 120;   // a finger landing later than this is no tap
   const TAP_SLOP = 14;       // screen px a finger may wobble
   let multiTapCb = null;
+  let tapMissedCb = null;
   let tap = null;
+  let tapTimer = null;
 
   /**
    * Initialize zoom controls.
@@ -184,7 +186,14 @@ window.Zoom = (function () {
   /** Drop the gesture in progress: these fingers are a hand resting by a pen. */
   function cancelPinch() {
     isPinching = false;
+    missTap();
+  }
+
+  /** The fingers now down are no tap, whatever they do next. */
+  function missTap() {
+    clearTimeout(tapTimer);
     if (tap) tap.cancelled = true;
+    tapMissedCb?.();
   }
 
   /** True while the fingers now down could still turn out to be a tap. */
@@ -202,6 +211,12 @@ window.Zoom = (function () {
   /** Register cb(fingerCount) for a quick tap with 2 or 3 fingers. */
   function onMultiFingerTap(cb) {
     multiTapCb = cb;
+  }
+
+  /** Register cb() for fingers that turned out to be no tap. It can run more
+      than once for the same fingers. */
+  function onTapMissed(cb) {
+    tapMissedCb = cb;
   }
 
   /**
@@ -261,9 +276,11 @@ window.Zoom = (function () {
     const changed = e.changedTouches ? Array.from(e.changedTouches) : null;
     const allNew = !!changed && touches.every((t) => changed.some((c) => c.identifier === t.identifier));
     if (!tap || count === 1 || allNew) {
+      missTap();
+      tapTimer = setTimeout(missTap, TAP_MAX_MS);
       tap = { start: now, fingers: count, moved: false, cancelled: false, origins: originsOf(touches) };
     } else if (now - tap.start > TAP_JOIN_MS) {
-      tap.cancelled = true;   // e.g. a resting finger, then another
+      missTap();   // e.g. a resting finger, then another
     } else {
       tap.fingers = Math.max(tap.fingers, count);
       tap.origins = originsOf(touches);
@@ -278,17 +295,21 @@ window.Zoom = (function () {
         ? tap.origins.find((o) => o.id === t.identifier) : tap.origins[i];
       return !origin || Math.hypot(t.clientX - origin.x, t.clientY - origin.y) >= TAP_SLOP;
     });
+    if (tap.moved) missTap();
   }
 
   function trackTapEnd(e, touches) {
     if (!tap) return;
-    if (e.type === 'touchcancel') tap.cancelled = true;
+    if (e.type === 'touchcancel') missTap();
     if (touches.length) return;
     const { start, fingers, moved, cancelled } = tap;
     tap = null;
     if (e.type === 'touchend' && !moved && !cancelled && (fingers === 2 || fingers === 3) &&
         performance.now() - start < TAP_MAX_MS) {
+      clearTimeout(tapTimer);
       multiTapCb?.(fingers);
+    } else {
+      missTap();
     }
   }
 
@@ -409,6 +430,7 @@ window.Zoom = (function () {
     cancelPinch,
     isMultiFingerTapPending,
     onPinchStart,
-    onMultiFingerTap
+    onMultiFingerTap,
+    onTapMissed
   };
 })();

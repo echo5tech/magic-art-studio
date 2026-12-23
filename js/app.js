@@ -252,6 +252,7 @@
     });
     window.CanvasManager.onBeforeRefit(() => interruptStroke(true));
     window.Zoom.onMultiFingerTap?.(onMultiFingerTap);
+    window.Zoom.onTapMissed?.(finishHeldStroke);
     window.Layers.init(document.getElementById('layerList'), showConfirmDialog);
     window.CanvasManager.onLayersChanged(() => {
       window.Layers.render();
@@ -651,10 +652,18 @@
 
     // Prevent context menu on long press (mobile)
     mainCanvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    // Whatever comes next (a new stroke, a tool, a color, undo, New) must find
+    // the last stroke finished. On window: other listeners stop some of these.
+    for (const type of ['pointerdown', 'click', 'keydown']) {
+      window.addEventListener(type, finishHeldStroke, true);
+    }
   }
 
   // The stroke under the finger: when it began, whether a pen draws it, its
-  // last true point on the paper, and where the paper was on screen.
+  // last true point on the paper, and where the paper was on screen. It is
+  // `held` once its finger has lifted while a second one is still down: only
+  // that one shows whether they were a tap to undo.
   let stroke = null;
   // An interrupted stroke older than this was meant; a younger one is a palm
   // or the first finger of a gesture
@@ -781,18 +790,31 @@
 
   function onPointerUp(e) {
     if (!state.isDrawing || e.pointerId !== state.activePointerId) return;
-    if (window.Zoom.isMultiFingerTapPending?.()) {
-      cancelActiveStroke();   // two fingers tapping to undo leave no dot
-    } else if (paperMoved()) {
-      finishActiveStroke();
-    } else {
+    if (!paperMoved()) {
       const pos = window.CanvasManager.screenToCanvas(e.clientX, e.clientY);
-      finishActiveStroke(pos.x, pos.y);
+      stroke.x = pos.x;
+      stroke.y = pos.y;
+    }
+    if (window.Zoom.isMultiFingerTapPending?.()) {
+      stroke.held = true;
+      state.activePointerId = null;
+      // Spray paints on a timer until it is told the finger is up
+      if (state.currentTool === 'spray') getActiveTool().onPointerUp();
+    } else {
+      finishActiveStroke();
     }
   }
 
-  /** Lift the brush: at (x, y), or at the last true point if interrupted. */
-  function finishActiveStroke(x = stroke.x, y = stroke.y) {
+  /** Its fingers were no tap, or something else needs the paper: keep it. */
+  function finishHeldStroke() {
+    if (!state.isDrawing || !stroke.held) return;
+    finishActiveStroke();
+    window.Zoom.cancelPinch?.();   // the finger still down must not undo it
+  }
+
+  /** Lift the brush at the stroke's last true point. */
+  function finishActiveStroke() {
+    const { x, y } = stroke;
     const pointerId = state.activePointerId;
     state.isDrawing = false;
     state.activePointerId = null;
@@ -822,6 +844,7 @@
   /** End a stroke the child didn't end. What they meant to draw is kept. */
   function interruptStroke(keep, now = performance.now()) {
     if (!state.isDrawing) return;
+    if (stroke.held) { finishHeldStroke(); return; }
     // The eyedropper draws nothing; finishing it would pick a color unasked
     const wanted = state.currentTool !== 'eyedropper' &&
       (keep || now - stroke.startedAt >= KEEP_STROKE_MS);
@@ -1336,10 +1359,13 @@
   /** Two fingers tap to undo, three to redo. */
   function onMultiFingerTap(fingers) {
     if (paperChangeInFlight ||
-        document.querySelector('.modal-overlay.visible, #confirmDialog.visible, #welcomeOverlay.visible')) return;
+        document.querySelector('.modal-overlay.visible, #confirmDialog.visible, #welcomeOverlay.visible')) {
+      finishHeldStroke();
+      return;
+    }
     if (state.isDrawing) {
       if (stroke.pen) return;
-      cancelActiveStroke();
+      cancelActiveStroke();   // two fingers tapping to undo leave no dot
     }
     const cm = window.CanvasManager;
     if (fingers === 2 && cm.canUndo()) {

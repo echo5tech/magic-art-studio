@@ -278,6 +278,156 @@
     await waitFor(() => !cm.canUndo(), 'two-finger undo');
     assert(!inkBounds() && cm.getHistoryStats().redoCount === 1, 'A two-finger tap still undoes the last stroke and leaves no dot');
 
+    // ── Half a tap: the drawing finger lifts while the second one stays down ──
+    const bare = () => { fresh(); $('#paperInvitation').hidden = true; };   // its cards would take the touch
+    bare();
+    await window.testTouch('touchStart', [spot(.4, .6, 0)]);
+    await window.testTouch('touchEnd', []);
+    await waitFor(() => cm.canUndo(), 'a dot from one finger');
+    const dot = picture();
+    for (const [name, rest] of [
+      ['rests', () => wait(450)],
+      ['moves away', () => window.testTouch('touchMove', [spot(.6, .8, 1)])],
+      ['is cancelled', () => window.testTouch('touchCancel', [])]
+    ]) {
+      bare();
+      await window.testTouch('touchStart', [spot(.4, .6, 0)]);
+      await window.testTouch('touchStart', [spot(.4, .6, 0), spot(.6, .6, 1)]);
+      await window.testTouch('touchEnd', [spot(.4, .6, 0)]);   // lifts this one only
+      await rest();
+      if (name !== 'is cancelled') await window.testTouch('touchEnd', []);
+      await waitFor(() => !cm.isStrokeActive(), 'the half tap to end');
+      assert(undoCount() === 1 && picture() === dot, `A dot is kept when the second finger only ${name}`);
+    }
+
+    // Sent as events from here on, so that no check depends on the 280 ms a tap may take
+    const touch = (type, points) => {
+      const touches = points.map(([x, y, identifier]) => ({ ...spot(x, y), target: canvas, identifier }))
+        .map(({ x, y, ...rest }) => ({ ...rest, clientX: x, clientY: y }));
+      canvas.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { touches }));
+    };
+    const SECOND = [.8, .8, 72];
+    const halfTap = (points = LINE) => {
+      const first = [...points[0], 71];
+      pointer('pointerdown', first);
+      touch('touchstart', [first]);
+      pointer('pointerdown', SECOND, { id: 72 });
+      touch('touchstart', [first, SECOND]);
+      points.slice(1).forEach(at => pointer('pointermove', at));
+      pointer('pointerup', points[points.length - 1]);
+      touch('touchend', [SECOND]);
+    };
+    const secondLifts = () => {
+      pointer('pointerup', SECOND, { id: 72 });
+      touch('touchend', []);
+    };
+    const secondMoves = () => touch('touchmove', [[.8, .7, 72]]);
+
+    // Kept ink must equal a normal lift at the same point, for each kind of tool
+    const compareHeld = async (name, prepare, points = LINE) => {
+      const results = [];
+      for (const draw of [() => stroke(points), () => { halfTap(points); secondMoves(); }]) {
+        await seeded(() => { fresh(); prepare(); draw(); });
+        results.push([picture(), undoCount(), JSON.stringify(cm.snapshotProject().stickers)]);
+        secondLifts();
+      }
+      assert(results[0][1] === 1 && results[0].every((value, i) => value === results[1][i]),
+        name + ' waiting for a tap that never comes ends exactly as if lifted normally');
+    };
+    for (const tool of ['paintbrush', 'crayon', 'rainbow', 'sparkle', 'glow', 'kaleido', 'spray', 'shape', 'stamp', 'fill']) {
+      await compareHeld(tool, () => click('#tool-' + tool));
+    }
+    await compareHeld('Mirrored paint', () => { click('#tool-paintbrush'); cm.setSymmetry('radial'); });
+
+    fresh();
+    click('#tool-spray');
+    halfTap();
+    const puff = picture();
+    await wait(400);
+    assert(undoCount() === 1 && picture() === puff, 'Spray stops when its finger lifts and is kept when the time for a tap runs out');
+    secondLifts();
+    assert(undoCount() === 1, 'A second finger lifting too late undoes nothing');
+    for (const [tool, points] of [['shape', LINE], ['stamp', [[.5, .5]]]]) {
+      fresh();
+      click('#tool-' + tool);
+      halfTap(points);
+      secondLifts();
+      assert(!inkBounds() && !cm.snapshotProject().stickers?.length && !cm.canUndo() && !cm.canRedo() && !cm.getSelectedSticker?.() &&
+        !window.Tools.Shape.hasPendingShape(), `A tap that starts on the ${tool} tool leaves nothing behind`);
+    }
+
+    click('#tool-paintbrush');
+    fresh();
+    stroke();
+    const one = picture();
+    stroke([[.2, .6], [.6, .65]]);
+    const both = picture();
+    halfTap([[.5, .5]]);
+    secondLifts();
+    assert(picture() === one && cm.getHistoryStats().redoCount === 1, 'A finished tap still undoes, wherever the first finger lifted');
+    const third = [.5, .8, 73];
+    pointer('pointerdown', [.5, .5]);
+    touch('touchstart', [[.5, .5, 71]]);
+    pointer('pointerdown', SECOND, { id: 72 });
+    pointer('pointerdown', third, { id: 73 });
+    touch('touchstart', [[.5, .5, 71], SECOND, third]);
+    pointer('pointerup', [.5, .5]);
+    touch('touchend', [SECOND, third]);
+    pointer('pointerup', third, { id: 73 });
+    secondLifts();
+    assert(picture() === both && undoCount() === 2 && !cm.canRedo(), 'and three fingers still redo it');
+
+    fresh();
+    begin({ kind: 'pen', id: 80 });
+    touch('touchstart', [[...LINE[0], 80]]);
+    pointer('pointerdown', SECOND, { id: 72 });
+    touch('touchstart', [[...LINE[0], 80], SECOND]);
+    pointer('pointerup', LINE[4], { kind: 'pen', id: 80 });
+    assert(!cm.isStrokeActive() && picture() === lifted, 'A pen stroke never waits for the hand resting beside it');
+    touch('touchend', [SECOND]);
+    secondLifts();
+    assert(undoCount() === 1, 'and that hand undoes nothing');
+
+    // Whatever else happens first keeps the stroke, and the second finger then undoes nothing
+    const keepsStroke = async (name, act, steps = 1) => {
+      click('#tool-paintbrush');
+      fresh();
+      halfTap();
+      assert(cm.isStrokeActive(), 'A stroke waits while its fingers may be a tap');
+      await act();
+      assert(!cm.isStrokeActive() && undoCount() === steps, name + ' keeps a waiting stroke', undoCount());
+      if (steps === 1) assert(picture() === lifted, 'and its ink is exact');
+      secondLifts();
+      assert(undoCount() === steps, 'and the second finger no longer undoes it');
+    };
+    await resizeTo(OUTER);
+    await keepsStroke('A new touch', () => stroke([[.2, .7], [.5, .7]], { id: 74 }), 2);
+    await keepsStroke('A pen', () => stroke([[.2, .7], [.5, .7]], { id: 80, kind: 'pen' }), 2);
+    await keepsStroke('Choosing a tool', () => click('#tool-shape'));
+    const color = $('#colorPicker').value;
+    await keepsStroke('Choosing a color', () => click('#colorGrid .color-swatch:not(.active)'));
+    $(`#colorGrid [data-color="${color}" i]`).click();
+    await keepsStroke('Hiding the page', hide);
+    await waitFor(async () => await savedPicture() === lifted, 'the waiting stroke in the autosave');
+    await keepsStroke('Refitting the paper', async () => {
+      area.style.bottom = '500px';
+      await waitFor(() => !cm.isStrokeActive(), 'the refit');
+      area.style.bottom = '';
+      await frames(2);
+    });
+    await keepsStroke('Save', async () => {
+      click('#btn-save');
+      await waitFor(async () => (await Gallery.getAll()).some(art => art.fullImage === lifted), 'the waiting stroke in My art');
+    });
+    await keepsStroke('New', () => click('#btn-new'));
+    assert(visible('#confirmDialog'), 'and New asks about it');
+    click('#confirmCancel');
+    await keepsStroke('A popup', () => {
+      $('#galleryModal').classList.add('visible');   // one that opened by itself
+      secondLifts();
+      $('#galleryModal').classList.remove('visible');
+    });
+
     // ── Brush picker ──
     await resizeTo(INNER);
     if (!$('#family-magic').classList.contains('active')) click('#family-magic');
