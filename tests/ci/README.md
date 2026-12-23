@@ -14,4 +14,6 @@ The build stages tracked files under `tests/ci/site/` using the current Firebase
 
 Playwright serves that directory on loopback and simulates Firebase clean URL redirects. Fresh desktop and phone-sized Chromium sessions reload offline before running the art desk checks. Separate sessions test editable projects, movable stickers and crash recovery both online and offline.
 
+`safe-area.mjs` emulates device insets (status bar, side camera column, home indicator) at iPhone, iPhone Duo and iPad sizes and checks that controls and paper stay clear of them. Without insets the paper must keep its recorded sizes. `SHOTS=<folder> node safe-area.mjs` also saves a picture of every screen.
+
 GitHub runs **Build and test** on pull requests targeting master, pushes to master and manual runs. Successful jobs retain the tested site for seven days. The artifact name includes the tested SHA (the merge commit for a pull request). No Firebase credentials or deployment steps are used. A green check gives reviewers test evidence only. Production requires separate approval.
