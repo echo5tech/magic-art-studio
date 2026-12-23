@@ -10,7 +10,7 @@
    Phase 1: layered drawing, one Save, more edits WITHOUT Save, waits until the recovery
             snapshot holding the last edit is committed in IndexedDB, stores expectations in
             sessionStorage and asks for a reload.
-   Phase 2: accepts the real recovery prompt, checks the last edit, active layer and layer
+   Phase 2: waits for the drawing to come back by itself, checks the last edit, active layer and layer
             settings, then checks that Save updates the same gallery record.
    Never deletes or resets storage. Contract failures are collected, so one run reports all. */
 (async () => {
@@ -174,9 +174,9 @@
   // Phase 1: draw, save once, keep editing, await the recovery snapshot
   // ════════════════════════════════════════════════════════
   if (!stored) {
-    await wait(800); // initial layout resize and any recovery prompt
+    await wait(800); // initial layout resize and any recovery
     must(!cm.isDirty() && cm.getLayers().length === 1 && !visible('#confirmDialog') && !$('.modal-overlay.visible'),
-      'Needs a fresh session: blank paper, no recovery prompt, no open dialog');
+      'Needs a fresh session: blank paper, no open dialog');
 
     click('#tool-paintbrush');
     const slider = $('#sizeSlider');
@@ -267,20 +267,19 @@
   }
 
   // ════════════════════════════════════════════════════════
-  // Phase 2: accept the recovery prompt, verify, save to the same record
+  // Phase 2: the drawing is back without a question; verify, save to the same record
   // ════════════════════════════════════════════════════════
   sessionStorage.removeItem(KEY); // one attempt per phase-1 run; a rerun starts over
   must(stored.phase === 'recover', 'Unknown test state in sessionStorage: ' + KEY);
   check(navigator.onLine === stored.online, 'Network state matches phase 1', { phase1: stored.online, now: navigator.onLine });
   try {
     const galleryBefore = await Gallery.getAll();
-    await waitFor(() => visible('#confirmDialog'), 'the app did not offer to restore the unsaved drawing', 8000);
-    passes.push('Reload offers to restore the unsaved drawing');
-    click('#confirmOk');
     const names = stored.layers.map(l => l.name);
-    await waitFor(() => !visible('#confirmDialog') &&
-      JSON.stringify(cm.getLayers().map(l => l.name)) === JSON.stringify(names), 'layers', 8000).catch(() => {});
+    await waitFor(() => JSON.stringify(cm.getLayers().map(l => l.name)) === JSON.stringify(names),
+      'the unsaved drawing did not come back', 8000);
     await wait(300);
+    // A pre-reader cannot answer a question about keeping their picture
+    check(!visible('#confirmDialog'), 'Reload restores the unsaved drawing without asking');
 
     const actual = describe();
     const byName = (name) => actual.find((layer) => layer.name === name);
