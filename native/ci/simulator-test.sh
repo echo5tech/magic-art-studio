@@ -9,12 +9,17 @@ results="$RUNNER_TEMP/results/$name.xcresult"
 pictures="$RUNNER_TEMP/screenshots/$name"
 mkdir -p "$RUNNER_TEMP/results" "$pictures"
 
-# The newest runtime that has this device
+# The newest runtime that has this device. The Duo has runtimes of its own, whose
+# names go on after the version: iOS-27-2-iPhone19...
 udid=$(xcrun simctl list devices available --json | jq -er --arg device "$device" '
   [.devices | to_entries[] | select(.key | contains("SimRuntime.iOS-"))
-    | (.key | split("iOS-")[1] | split("-") | map(tonumber)) as $os
+    | (.key | split("iOS-")[1] | split("-") | map(select(test("^[0-9]+$")) | tonumber)) as $os
     | .value[] | select(.name == $device) | { os: $os, udid }]
-  | sort_by(.os) | last | .udid') || { echo "::error::No simulator called $device"; exit 1; }
+  | sort_by(.os) | last | .udid') || {
+    echo "::error::No simulator called $device"
+    xcrun simctl list devices available
+    exit 1
+  }
 echo "$device: $udid"
 
 # Boots it if needed. A first start can take several minutes.
