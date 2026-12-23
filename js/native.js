@@ -122,12 +122,19 @@ window.NativeBridge = (function () {
   // ─── Sharing ─────────────────────────────────────────────
   const SHARE_FOLDER = { path: 'share', directory: 'CACHE' };
 
+  function clearShared() {
+    return call('Filesystem', 'rmdir', { ...SHARE_FOLDER, recursive: true }).catch(() => {});
+  }
+
+  // A shared copy must not outlive a drawing that has since been deleted
+  if (isNative) clearShared();
+
   async function sharePNG(blob, title) {
     if (!isNative) throw new Error('Native features need the app');
     if (!blob?.size) throw new Error('There is no picture to share');
     // Cleared now rather than after sharing: another app may still be reading
     // the copy when the share sheet has already closed
-    await call('Filesystem', 'rmdir', { ...SHARE_FOLDER, recursive: true }).catch(() => {});
+    await clearShared();
     const name = String(title || '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'Magic-Art';
     const { uri } = await call('Filesystem', 'writeFile', {
       path: `${SHARE_FOLDER.path}/${name}.png`,

@@ -216,6 +216,9 @@
     assert(!lastCall('Share.share').text, 'The share sheet gets no extra text item');
     await bridge.sharePNG(pixel, '🎨');
     same([...device.files.keys()].length, 1, 'The previous shared copy is cleared by the next one');
+    bridge = await nativeBridge(device);
+    await new Promise(resolve => setTimeout(resolve));
+    same([...device.files.keys()].length, 0, 'The last shared copy is cleared when the app starts');
     device.shareResult = async () => { throw new Error('Share canceled'); };
     assert((await rejection(bridge.sharePNG(pixel, 'Art')))?.name === 'AbortError', 'Closing the share sheet rejects with AbortError');
     device.shareResult = async () => { throw new Error('Error sharing item'); };
