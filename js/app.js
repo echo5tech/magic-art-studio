@@ -253,7 +253,7 @@
     });
     window.CanvasManager.onBeforeRefit(() => interruptStroke(true));
     window.Zoom.onMultiFingerTap?.(onMultiFingerTap);
-    window.Zoom.onTapMissed?.(finishHeldStroke);
+    window.Zoom.onTapMissed?.(onTapMissed);
     window.Layers.init(document.getElementById('layerList'), showConfirmDialog);
     window.CanvasManager.onLayersChanged(() => {
       window.Layers.render();
@@ -677,8 +677,23 @@
       canvasArea.contains(e.target) && Boolean(window.Zoom.canJoinTap?.());
   }
 
+  // Such a touch, as { down, up }, in case it turns out to be drawing after all
+  let joined = null;
+
+  function onTapMissed() {
+    const touch = joined;
+    finishHeldStroke();
+    if (!touch) return;
+    onPointerDown(touch.down);
+    if (touch.up) onPointerUp(touch.up);
+  }
+
   function onPointerDown(e) {
-    if (paperChangeInFlight || joinsTap(e)) return;
+    if (paperChangeInFlight) return;
+    if (joinsTap(e)) {
+      joined = joined || { down: e, up: null };
+      return;
+    }
     if (state.isDrawing) {
       if (e.pointerId === state.activePointerId) return;
       const pen = e.pointerType === 'pen';
@@ -797,6 +812,7 @@
   }
 
   function onPointerUp(e) {
+    if (joined && e.pointerId === joined.down.pointerId) { joined.up = e; return; }
     if (!state.isDrawing || e.pointerId !== state.activePointerId) return;
     if (!paperMoved()) {
       const pos = window.CanvasManager.screenToCanvas(e.clientX, e.clientY);
@@ -815,6 +831,7 @@
 
   /** Its fingers were no tap, or something else needs the paper: keep it. */
   function finishHeldStroke() {
+    joined = null;
     if (!state.isDrawing || !stroke.held) return;
     finishActiveStroke();
     window.Zoom.cancelPinch?.();   // the finger still down must not undo it
@@ -845,6 +862,7 @@
 
   /** The OS took the pointer (palm rejection, gesture, alert). */
   function onPointerCancel(e) {
+    if (e.pointerId === joined?.down.pointerId) joined = null;
     if (!state.isDrawing || e.pointerId !== state.activePointerId) return;
     interruptStroke(false, e.timeStamp);
   }
@@ -862,6 +880,7 @@
 
   /** Abort the in-progress stroke and restore the layer to pre-stroke state. */
   function cancelActiveStroke() {
+    joined = null;
     const ctx = activeCtx();
     const tool = getActiveTool();
     // Let the tool reset its internal stroke state (any pixels it draws are
@@ -2286,7 +2305,7 @@
       // Saving replaces an older version there, but never a newer one
       return { id: record.date > snap.savedAt ? null : id, saved: false };
     } catch (error) {
-      return { id, saved: false };   // unknown: Gallery.save checks it again
+      return { id: null, saved: false };   // unknown: rather a second copy than the wrong one replaced
     }
   }
 

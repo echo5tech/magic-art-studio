@@ -293,6 +293,31 @@
     await waitFor(() => !cm.isStrokeActive() && cm.canUndo(), 'the rolled tap');
     assert(picture() === undone && undoCount() === 1 && !cm.canRedo(), 'Three rolled fingers redo and leave no dots');
 
+    // The same start, but the third finger draws, or lifts while the second one stays
+    for (const name of ['draws a line', 'only makes a dot']) {
+      fresh();
+      stroke([[.3, .6]]);
+      stroke(name === 'draws a line' ? [[.7, .6], [.7, .65], [.7, .7], [.7, .75], [.7, .8]] : [[.7, .6]]);
+      const both = inkBounds();
+      fresh();
+      $('#paperInvitation').hidden = true;
+      await window.testTouch('touchStart', [spot(.3, .6, 0)]);
+      await window.testTouch('touchStart', [spot(.3, .6, 0), spot(.5, .6, 1)]);
+      await window.testTouch('touchEnd', [spot(.3, .6, 0)]);
+      await window.testTouch('touchStart', [spot(.5, .6, 1), spot(.7, .6, 2)]);
+      assert(!cm.canUndo(), 'Test setup: the third finger joined in time');
+      if (name === 'draws a line') {
+        for (const y of [.65, .7, .75, .8]) await window.testTouch('touchMove', [spot(.5, .6, 1), spot(.7, y, 2)]);
+      }
+      await window.testTouch('touchEnd', [spot(.7, name === 'draws a line' ? .8 : .6, 2)]);   // lifts this one only
+      await waitFor(() => !cm.isStrokeActive() && undoCount() === 2, 'both strokes when the third finger ' + name);
+      await window.testTouch('touchEnd', []);
+      await wait(50);
+      const ink = inkBounds();
+      assert(undoCount() === 2 && Object.keys(both).every(side => Math.abs(both[side] - ink[side]) < .02),
+        'A third finger that ' + name + ' keeps its ink and the first dot', { both, ink });
+    }
+
     // ── Half a tap: the drawing finger lifts while the second one stays down ──
     const bare = () => { fresh(); $('#paperInvitation').hidden = true; };   // its cards would take the touch
     bare();

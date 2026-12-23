@@ -194,6 +194,28 @@ try {
       await startNew();
       assert.deepEqual(await art(), [flat], 'A flat picture is untouched after: ' + name);
     }
+    // My art can't be read while the desk is laid out
+    await openIt();
+    await page.addInitScript(() => {
+      const { get } = IDBObjectStore.prototype;
+      window.refuseArt = sessionStorage.getItem('refuse-art') === 'yes';
+      window.refusedArt = 0;
+      IDBObjectStore.prototype.get = function (...args) {
+        if (window.refuseArt && this.name === 'artworks') {
+          window.refusedArt++;
+          throw new DOMException('Not now', 'UnknownError');
+        }
+        return get.apply(this, args);
+      };
+    });
+    await page.evaluate(() => sessionStorage.setItem('refuse-art', 'yes'));
+    await page.reload();
+    await ready();
+    await page.waitForFunction(() => window.CanvasManager.isDirty());
+    assert(await page.evaluate(() => { sessionStorage.clear(); window.refuseArt = false; return window.refusedArt; }) > 0);
+    await startNew();
+    assert.deepEqual((await art()).find(({ id }) => id === 1), flat, 'A flat picture that could not be looked up is not replaced');
+    for (const { id } of await art()) if (id !== 1) await page.evaluate(id => window.Gallery.remove(id), id);
     // Drawn on, saved with layers, and then only the old version is left in My art
     await openIt();
     await page.evaluate(() => {

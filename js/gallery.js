@@ -966,8 +966,8 @@ window.Gallery = (function () {
       const fromFiles = copy && !(row && row.savedAt >= copy.savedAt);
       if (fromFiles) filesAhead.set(key, true);
       else filesAhead.delete(key);
-      // Unread, the database may still hold another picture: see putDesk
-      if (!err) seenDesks.add(key);
+      // The database may still hold another picture nobody was shown: see putDesk
+      if (!err && !(fromFiles && row)) seenDesks.add(key);
       return (fromFiles ? copy : row) || null;
     } finally {
       openDeskGate();

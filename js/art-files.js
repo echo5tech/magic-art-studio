@@ -22,6 +22,9 @@ window.ArtFiles = (function () {
   // Records reach 12-16 MB and each write copies its text across the native
   // bridge, so longer strings than this travel alone, one at a time.
   const PART_LENGTH = 65536;
+  // When a desk file couldn't be read, so nobody knows how new it is. Later than
+  // any date, which makes Gallery ask for that desk before trusting its own.
+  const UNKNOWN = '~';
 
   function folderOf(kind, name) {
     return kind + '/' + String(name).replace(/[^\w-]/g, '_');   // desk keys contain ':'
@@ -126,17 +129,21 @@ window.ArtFiles = (function () {
         // Nor may an unreadable desk pass for an empty one
         if (kind === 'desk' && gens.length) found.desk[folder.replace('_', ':')] = { gen: gens[0], prev: null, savedAt: '' };
         let newest = null;   // of those not known to be damaged
+        let refused = false;
         for (const gen of gens) {
           let file = null;
           try {
             file = await readHeader(dir, gen);
             if (!file) continue;
-          } catch { /* load() tries it again */ }
+          } catch { refused = true; }   // load() tries it again
           newest = newest || gen;
           if (!file) continue;
           // Whether it was in the Recycle Bin is unknown, so it comes back
           found[kind][file.key] = entryFor(kind, newest, null, { ...file.record, trashedAt: undefined });
           break;
+        }
+        if (kind === 'desk' && refused) {
+          for (const entry of Object.values(found.desk)) if (entry.gen === newest) entry.savedAt = UNKNOWN;
         }
       }
     }
@@ -263,13 +270,13 @@ window.ArtFiles = (function () {
         delete record.trashedAt;
         if (entry?.trashedAt) record.trashedAt = entry.trashedAt;
       }
-      if (kind === 'desk' && entry && !(record && entry.gen === found)) {
+      if (kind === 'desk' && entry && !(record && entry.gen === found && entry.savedAt === (record.savedAt || ''))) {
         await correctDesk(name, record && entryFor(kind, found, null, record));
       }
       return record;
     }
 
-    /** The index named a damaged desk file. Until it says what is really there,
+    /** The index named a damaged or unread desk file. Until it says what is really there,
         nobody would see that the picture in the database has no copy. */
     async function correctDesk(name, entry) {
       const desk = { ...index.desk };

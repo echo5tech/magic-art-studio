@@ -807,6 +807,59 @@
         'and the picture nobody was shown goes to My art', (await full(launch.gallery)).length);
     }
 
+    // The same, but the newer file can be read only at the second try
+    {
+      const device = makeDevice();
+      let launch = await device.start();
+      await launch.gallery.getAutosave();
+      device.fail = op => op === 'write';
+      await launch.gallery.putAutosave(desk('unseen'));
+      await settled(launch);
+      device.fail = null;
+      device.brokenDatabase = true;
+      launch = device.launch();
+      await outcome(launch.gallery.init());
+      await outcome(launch.gallery.getAutosave());
+      await launch.gallery.putAutosave(desk('shown'));
+      await settled(launch);
+      device.brokenDatabase = false;
+      let refusals = 1;
+      device.fail = (op, path) => op === 'read' && path.startsWith('desk/') && refusals-- > 0;
+      launch = await device.start();
+      device.fail = null;
+      assert((await launch.gallery.getAutosave())?.paperId === 'paper-shown', 'The newer file is read at the second try');
+      await launch.gallery.putAutosave(desk('mine'));
+      assert(same((await full(launch.gallery)).map(a => a.fullImage), [image('unseen')]) &&
+        (await launch.gallery.getAutosave()).paperId === 'paper-mine', 'and the older one in the database goes to My art');
+    }
+
+    // ── The index is lost and the newest desk file refuses to be read once ──
+    {
+      const device = makeDevice();
+      let launch = await device.start();
+      await launch.gallery.getAutosave();
+      await launch.gallery.putAutosave(desk('b'));
+      await settled(launch);
+      device.brokenDatabase = true;
+      launch = device.launch();
+      await outcome(launch.gallery.init());
+      await launch.gallery.getAutosave();
+      await launch.gallery.putAutosave(desk('c'));
+      await settled(launch);
+      device.brokenDatabase = false;
+      device.disk.delete('index.json');
+      const newest = [...device.disk.keys()].filter(path => /^desk\/.*\.json$/.test(path)).sort().at(-1);
+      let refusals = 1;
+      device.fail = (op, path) => op === 'read' && path === newest && refusals-- > 0;
+      launch = await device.start();
+      device.fail = null;
+      assert((await launch.gallery.getAutosave())?.paperId === 'paper-c', 'A desk file nobody could date is read before an older one is believed');
+      await settled(launch);
+      await launch.gallery.updateBook('book-1', { name: 'Ada' });
+      await settled(launch);
+      assert(device.indexed().desk.current.savedAt !== '~', 'and the index then has its date', device.indexed().desk);
+    }
+
     // ── A newer autosave overtakes ──
     {
       const device = makeDevice();
