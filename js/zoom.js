@@ -9,9 +9,10 @@ window.Zoom = (function () {
   let currentZoom = 1;
   let panX = 0;
   let panY = 0;
-  // View-fit factor set by CanvasManager when the canvas is larger than the
-  // available space (e.g. after rotating a phone). The rendered scale is
-  // baseScale * currentZoom; currentZoom stays the user-facing "100%".
+  // View-fit factor set by CanvasManager when the canvas is larger or smaller
+  // than the available space (e.g. after rotating or unfolding a phone); it may
+  // exceed 1. The rendered scale is baseScale * currentZoom; currentZoom stays
+  // the user-facing "100%".
   let baseScale = 1;
   let enabled = true;
   let pinchStartCb = null;
@@ -155,11 +156,17 @@ window.Zoom = (function () {
 
   /**
    * Set the view-fit factor (CanvasManager owns this). Direct, unanimated.
+   * It may exceed 1.
    */
   function setBaseScale(scale) {
-    baseScale = scale > 0 ? scale : 1;
+    const next = scale > 0 ? scale : 1;
+    // Pan is in screen px: scale it too, so the same bit of art stays centred
+    panX *= next / baseScale;
+    panY *= next / baseScale;
+    baseScale = next;
     endZoomAnimation();
     applyTransform();
+    if (isPinching) measureCentre();
   }
 
   /**
@@ -174,7 +181,20 @@ window.Zoom = (function () {
     }
   }
 
-  /** Register a callback fired when a two-finger gesture begins. */
+  /** Drop the gesture in progress: these fingers are a hand resting by a pen. */
+  function cancelPinch() {
+    isPinching = false;
+    if (tap) tap.cancelled = true;
+  }
+
+  /** True while the fingers now down could still turn out to be a tap. */
+  function isMultiFingerTapPending() {
+    return !!tap && tap.fingers > 1 && !tap.moved && !tap.cancelled &&
+      performance.now() - tap.start < TAP_MAX_MS;
+  }
+
+  /** Register a callback fired when a two-finger gesture begins. It returns
+      false to say these are not gesture fingers. */
   function onPinchStart(cb) {
     pinchStartCb = cb;
   }
@@ -279,14 +299,16 @@ window.Zoom = (function () {
     lastZoom = currentZoom;
     lastMidX = (touch1.clientX + touch2.clientX) / 2;
     lastMidY = (touch1.clientY + touch2.clientY) / 2;
+    measureCentre();
+    isPinching = true;
+  }
 
+  function measureCentre() {
     // Transform-origin (50% 50%) of the container box, in viewport coords.
     // .canvas-area is never transformed and shares the container's box.
     const areaRect = canvasArea.getBoundingClientRect();
     centerX = areaRect.left + areaRect.width / 2;
     centerY = areaRect.top + areaRect.height / 2;
-
-    isPinching = true;
   }
 
   /**
@@ -300,12 +322,12 @@ window.Zoom = (function () {
     if (touches.length >= 3) {
       // The third finger's pointerdown began a new stroke: abort that too
       e.preventDefault();
-      if (pinchStartCb) pinchStartCb();
+      if (pinchStartCb && pinchStartCb() === false) cancelPinch();
     } else if (touches.length === 2) {
       e.preventDefault();
       // A stroke may be in progress with the first finger — let the app
-      // abort it before the canvas starts moving under the ink.
-      if (pinchStartCb) pinchStartCb();
+      // end it before the canvas starts moving under the ink.
+      if (pinchStartCb && pinchStartCb() === false) { cancelPinch(); return; }
       if (!enabled) return;
       // Pinch is direct manipulation — never animated
       endZoomAnimation();
@@ -384,6 +406,8 @@ window.Zoom = (function () {
     getZoom,
     setBaseScale,
     setEnabled,
+    cancelPinch,
+    isMultiFingerTapPending,
     onPinchStart,
     onMultiFingerTap
   };
