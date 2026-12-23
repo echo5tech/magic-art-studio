@@ -278,6 +278,21 @@
     await waitFor(() => !cm.canUndo(), 'two-finger undo');
     assert(!inkBounds() && cm.getHistoryStats().redoCount === 1, 'A two-finger tap still undoes the last stroke and leaves no dot');
 
+    // ── Three fingers rolled across the paper: the first lifts before the last lands ──
+    fresh();
+    $('#paperInvitation').hidden = true;
+    stroke();
+    const undone = picture();
+    cm.undo();
+    await window.testTouch('touchStart', [spot(.3, .6, 0)]);
+    await window.testTouch('touchStart', [spot(.3, .6, 0), spot(.5, .6, 1)]);
+    await window.testTouch('touchEnd', [spot(.3, .6, 0)]);   // lifts this one only
+    await window.testTouch('touchStart', [spot(.5, .6, 1), spot(.7, .6, 2)]);
+    assert(!cm.canUndo() && cm.canRedo(), 'A third finger landing late neither draws nor keeps the first dot');
+    await window.testTouch('touchEnd', []);
+    await waitFor(() => !cm.isStrokeActive() && cm.canUndo(), 'the rolled tap');
+    assert(picture() === undone && undoCount() === 1 && !cm.canRedo(), 'Three rolled fingers redo and leave no dots');
+
     // ── Half a tap: the drawing finger lifts while the second one stays down ──
     const bare = () => { fresh(); $('#paperInvitation').hidden = true; };   // its cards would take the touch
     bare();
@@ -401,7 +416,10 @@
       assert(undoCount() === steps, 'and the second finger no longer undoes it');
     };
     await resizeTo(OUTER);
-    await keepsStroke('A new touch', () => stroke([[.2, .7], [.5, .7]], { id: 74 }), 2);
+    await keepsStroke('A new touch', async () => {
+      await wait(130);   // sooner, it might be the third finger of a tap
+      stroke([[.2, .7], [.5, .7]], { id: 74 });
+    }, 2);
     await keepsStroke('A pen', () => stroke([[.2, .7], [.5, .7]], { id: 80, kind: 'pen' }), 2);
     await keepsStroke('Choosing a tool', () => click('#tool-shape'));
     const color = $('#colorPicker').value;

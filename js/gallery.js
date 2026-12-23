@@ -477,20 +477,21 @@ window.Gallery = (function () {
     const lost = new Set([...missing.map(bookOf), ...newDesks.map(bookOfDesk)].filter((bookId) => !findBookById(bookId)));
     if (lost.size) await loadAndSeedBooks(database, [...lost].map(replacementBook));
 
+    // Whether the app was already given the picture of a slot
+    const wasShown = (key) => filesAhead.get(key) === true || seenDesks.has(key);
     for (const key of newDesks) {
+      const shown = wasShown(key);
       filesAhead.delete(key);
-      const settled = await keep('desk ' + key, () => files.loadAutosave(key), [AUTOSAVE_STORE, LOG_STORE], (tx, record) => {
+      const settled = await keep('desk ' + key, () => files.loadAutosave(key), [STORE_NAME, META_STORE, AUTOSAVE_STORE, LOG_STORE], (tx, record) => {
         // If the newest file is damaged this is an older one than the index says
-        if (!isNewDesk(key, record.savedAt || '')) return;
-        tx.objectStore(AUTOSAVE_STORE).put(record, key);
-        logDesk(tx, key, record);
+        if (isNewDesk(key, record.savedAt || '')) putDesk(tx, key, record, false, {});
       });
-      if (!settled) filesAhead.set(key, seenDesks.has(key));
+      if (!settled) filesAhead.set(key, shown);
     }
     if (index.unreadable) {
       // Any desk the database knows nothing about may be waiting in the files
       for (const key of BOOK_SLOTS.map(autosaveKeyFor)) {
-        if (!desks.has(key) && !log.has('desk:' + key)) filesAhead.set(key, seenDesks.has(key));
+        if (!desks.has(key) && !log.has('desk:' + key)) filesAhead.set(key, wasShown(key));
       }
     }
 
@@ -965,7 +966,8 @@ window.Gallery = (function () {
       const fromFiles = copy && !(row && row.savedAt >= copy.savedAt);
       if (fromFiles) filesAhead.set(key, true);
       else filesAhead.delete(key);
-      seenDesks.add(key);
+      // Unread, the database may still hold another picture: see putDesk
+      if (!err) seenDesks.add(key);
       return (fromFiles ? copy : row) || null;
     } finally {
       openDeskGate();

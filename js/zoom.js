@@ -202,6 +202,11 @@ window.Zoom = (function () {
       performance.now() - tap.start < TAP_MAX_MS;
   }
 
+  /** True while a finger landing now would still belong to the same tap. */
+  function canJoinTap() {
+    return !!tap && !tap.moved && !tap.cancelled && performance.now() - tap.start <= TAP_JOIN_MS;
+  }
+
   /** Register a callback fired when a two-finger gesture begins. It returns
       false to say these are not gesture fingers. */
   function onPinchStart(cb) {
@@ -282,7 +287,9 @@ window.Zoom = (function () {
     } else if (now - tap.start > TAP_JOIN_MS) {
       missTap();   // e.g. a resting finger, then another
     } else {
-      tap.fingers = Math.max(tap.fingers, count);
+      // Rolled across the paper, the first finger may lift before the last lands
+      const landed = touches.filter((t) => !tap.origins.some((o) => o.id === t.identifier)).length;
+      tap.fingers = Math.max(tap.fingers + landed, count);
       tap.origins = originsOf(touches);
     }
   }
@@ -301,6 +308,8 @@ window.Zoom = (function () {
   function trackTapEnd(e, touches) {
     if (!tap) return;
     if (e.type === 'touchcancel') missTap();
+    // The next finger to land may be given the same ID
+    tap.origins = tap.origins.filter((o) => touches.some((t) => t.identifier === o.id));
     if (touches.length) return;
     const { start, fingers, moved, cancelled } = tap;
     tap = null;
@@ -429,6 +438,7 @@ window.Zoom = (function () {
     setEnabled,
     cancelPinch,
     isMultiFingerTapPending,
+    canJoinTap,
     onPinchStart,
     onMultiFingerTap,
     onTapMissed

@@ -135,6 +135,85 @@ try {
     });
   }
 
+  // Pictures from before layers were stored must never be written over by the
+  // smaller copy on a phone's paper just because they were opened.
+  job('flat picture', async () => {
+    const { context, page, errors } = await session(390, 844, 'studio', false);
+    const ready = () => page.waitForFunction(() => !!window.CanvasManager?.getCanvas());
+    const store = (record) => page.evaluate(record => new Promise((resolve, reject) => {
+      if (!record.fullImage) {
+        const canvas = Object.assign(document.createElement('canvas'), { width: 910, height: 722 });
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#204080';
+        ctx.fillRect(100, 100, 500, 300);
+        record.fullImage = record.thumbnail = canvas.toDataURL();
+      }
+      const request = indexedDB.open('MagicArtStudio');
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const { fullImage, ...meta } = record;
+        const tx = request.result.transaction(['artworks', 'artmeta'], 'readwrite');
+        tx.objectStore('artworks').put(record);
+        tx.objectStore('artmeta').put(meta);
+        tx.oncomplete = () => { request.result.close(); resolve(record); };
+        tx.onabort = () => reject(tx.error);
+      };
+    }), record);
+    const art = () => page.evaluate(() => window.Gallery.getAll({ allBooks: true }));
+    // waitForFunction takes any promise for a yes
+    const until = async (probe) => {
+      for (const end = Date.now() + 10000; Date.now() < end; await page.waitForTimeout(50)) if (await page.evaluate(probe)) return;
+      assert.fail('Timed out: ' + probe);
+    };
+    const startNew = async () => {
+      await page.evaluate(() => document.getElementById('btn-new').click());
+      await page.locator('#confirmDialog.visible').waitFor();
+      await page.evaluate(() => document.getElementById('confirmOk').click());
+      await page.waitForFunction(() => !window.CanvasManager.isDirty());
+    };
+    const openIt = async () => {
+      await page.evaluate(() => document.getElementById('btn-gallery').click());
+      await page.locator('#galleryGrid .gallery-item__open').first().waitFor();
+      await page.evaluate(() => document.querySelector('#galleryGrid .gallery-item__open').click());
+      await page.waitForFunction(() => window.CanvasManager.isDirty());
+      await until(async () => (await window.Gallery.getAutosave())?.gallerySaved === true);
+    };
+    await ready();
+    const flat = await store({ id: 1, name: 'Old', date: '2026-01-01T00:00:00.000Z', bookId: 'book-1' });
+    for (const [name, leave] of [
+      ['reload', async () => { await page.reload(); await ready(); }],
+      ['art book', () => page.evaluate(async () => {
+        const other = window.Gallery.getBooks()[1] || await window.Gallery.addBook({ name: 'Bo' });
+        await window.Gallery.switchBook(other.id);
+        await window.Gallery.switchBook('book-1');
+      })],
+    ]) {
+      await openIt();
+      await leave();
+      await page.waitForFunction(() => window.CanvasManager.isDirty());
+      await startNew();
+      assert.deepEqual(await art(), [flat], 'A flat picture is untouched after: ' + name);
+    }
+    // Drawn on, saved with layers, and then only the old version is left in My art
+    await openIt();
+    await page.evaluate(() => {
+      window.CanvasManager.getActiveLayer().ctx.fillRect(0, 0, 90, 90);
+      window.CanvasManager.saveState();
+      document.getElementById('btn-save').click();
+    });
+    await until(async () => !!(await window.Gallery.getById(1)).project);
+    const drawn = (await art())[0].fullImage;
+    await store(flat);
+    await page.reload();
+    await ready();
+    await page.waitForFunction(() => window.CanvasManager.isDirty());
+    await startNew();
+    assert((await art()).some(({ fullImage }) => fullImage === drawn), 'A desk with newer layers is not taken for the old flat picture');
+    assert.deepEqual(errors, []);
+    await context.close();
+    console.log('flat pictures are kept as they were');
+  });
+
   // PWA & offline checks: run both online and after an offline SW reload.
   for (const offline of [false, true]) {
     job('pwa-offline' + (offline ? ' offline' : ''), async () => {

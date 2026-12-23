@@ -659,6 +659,9 @@
       await gallery.putAutosave(desk('a'));
       await settled(launch);
       const put = IDBObjectStore.prototype.put;
+      // Thrown inside a request's callback it only ends the transaction, as a full disk does
+      const full = event => { if (event.error?.name === 'QuotaExceededError') event.preventDefault(); };
+      window.addEventListener('error', full);
       IDBObjectStore.prototype.put = function (...args) {
         if (this.name === 'autosave' && this.transaction.db.name.startsWith(device.prefix)) throw new DOMException('Full', 'QuotaExceededError');
         return put.apply(this, args);
@@ -671,7 +674,10 @@
         assert((await gallery.getAutosave()).paperId === 'paper-b', 'A picture only the files could take is the one that comes back');
         launch = await device.start();
         assert((await launch.gallery.getAutosave()).paperId === 'paper-b', 'also at the next start, with the database still full');
-      } finally { IDBObjectStore.prototype.put = put; }
+      } finally {
+        IDBObjectStore.prototype.put = put;
+        window.removeEventListener('error', full);
+      }
       await launch.gallery.putAutosave(desk('c'));
       assert((await launch.gallery.getAutosave()).paperId === 'paper-c', 'Once the database takes pictures again it is read first');
       await launch.gallery.clearAutosave();
@@ -720,6 +726,85 @@
       launch = await device.start();
       const got = await outcome(launch.gallery.getAutosave());
       assert((got.value?.paperId ?? null) === (cleared ? null : 'paper-b'), 'An older file never replaces what the database knows' + (cleared ? ' was cleared' : ''), got.value?.paperId);
+    }
+
+    // ── A desk file is damaged, or only refuses to be read for a moment ──
+    for (const trouble of ['newest damaged', 'all damaged', 'newest refused']) {
+      const device = makeDevice();
+      let launch = await device.start();
+      await launch.gallery.getAutosave();
+      for (const seed of ['a', 'b']) {
+        await launch.gallery.putAutosave(desk(seed));
+        await settled(launch);
+      }
+      const files = [...device.disk.keys()].filter(path => /^desk\/.*\.json$/.test(path)).sort();
+      assert(files.length === 2, 'Test setup: two desk files', files);
+      await device.wipeDatabase();
+      if (trouble === 'newest refused') {
+        device.fail = (op, path) => op === 'read' && path === files[1];
+        launch = await device.start();
+        assert((await outcome(launch.gallery.getAutosave())).error, 'An older desk never passes for a newer one that can’t be read');
+        await outcome(launch.gallery.putAutosave(desk('c')));
+        device.fail = null;
+        launch = await device.start();
+        assert((await launch.gallery.getAutosave())?.paperId === 'paper-b', 'and the newer one is still there later');
+        continue;
+      }
+      files.slice(trouble === 'all damaged' ? 0 : 1).forEach(path => device.disk.set(path, 'garbage'));
+      launch = await device.start();
+      const found = await outcome(launch.gallery.getAutosave());
+      assert(!found.error && (found.value?.paperId ?? null) === (trouble === 'all damaged' ? null : 'paper-a'),
+        'Damage opens the version before, or an empty desk (' + trouble + ')', String(found.error || found.value?.paperId));
+      await launch.gallery.putAutosave(desk('c'));
+      await settled(launch);
+      launch = await device.start();
+      assert((await launch.gallery.getAutosave())?.paperId === 'paper-c' && !launch.toasts.length,
+        'and the desk works as usual again (' + trouble + ')', launch.toasts);
+    }
+
+    // ── The database has a good desk and its newest file is damaged ──
+    {
+      const device = makeDevice();
+      let launch = await device.start();
+      await launch.gallery.getAutosave();
+      await launch.gallery.putAutosave(desk('a'));
+      await settled(launch);
+      device.fail = op => op === 'write';
+      await launch.gallery.putAutosave(desk('b'));
+      await settled(launch);
+      device.fail = null;
+      clock = Math.max(clock, Date.now()) + 5000;
+      await launch.mirror.putAutosave('current', desk('c'));
+      device.disk.set([...device.disk.keys()].filter(path => /^desk\/.*\.json$/.test(path)).sort().at(-1), 'garbage');
+      launch = await device.start();
+      assert((await launch.gallery.getAutosave()).paperId === 'paper-b', 'Test setup: the database has the good one');
+      await waitFor(() => JSON.stringify([...device.disk]).includes('paper-b'), 'a new file for the good desk');
+      await settled(launch);
+      await device.wipeDatabase();
+      launch = await device.start();
+      assert((await launch.gallery.getAutosave())?.paperId === 'paper-b', 'A damaged desk file is replaced from the database');
+    }
+
+    // ── The database answers late and has a newer picture than the files showed ──
+    {
+      const device = makeDevice();
+      let launch = await device.start();
+      await launch.gallery.getAutosave();
+      await launch.gallery.putAutosave(desk('shown'));
+      await settled(launch);
+      device.fail = op => op === 'write';
+      await launch.gallery.putAutosave(desk('unseen'));
+      await settled(launch);
+      device.fail = null;
+      device.brokenDatabase = true;
+      launch = device.launch();
+      await outcome(launch.gallery.init());
+      assert((await launch.gallery.getAutosave())?.paperId === 'paper-shown', 'Without a database the desk comes from the files');
+      device.brokenDatabase = false;
+      await launch.gallery.putAutosave(desk('mine'));
+      assert((await launch.gallery.getAutosave()).paperId === 'paper-mine', 'What is drawn next is stored');
+      assert(same((await full(launch.gallery)).map(a => a.fullImage), [image('unseen')]),
+        'and the picture nobody was shown goes to My art', (await full(launch.gallery)).length);
     }
 
     // ── A newer autosave overtakes ──

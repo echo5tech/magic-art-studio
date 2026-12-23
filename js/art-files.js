@@ -125,13 +125,18 @@ window.ArtFiles = (function () {
         const gens = generations(await listFolder(dir));
         // Nor may an unreadable desk pass for an empty one
         if (kind === 'desk' && gens.length) found.desk[folder.replace('_', ':')] = { gen: gens[0], prev: null, savedAt: '' };
+        let newest = null;   // of those not known to be damaged
         for (const gen of gens) {
+          let file = null;
           try {
-            const { key, record } = await readHeader(dir, gen);
-            // Whether it was in the Recycle Bin is unknown, so it comes back
-            found[kind][key] = entryFor(kind, gen, null, { ...record, trashedAt: undefined });
-            break;
-          } catch { /* try an older one */ }
+            file = await readHeader(dir, gen);
+            if (!file) continue;
+          } catch { /* load() tries it again */ }
+          newest = newest || gen;
+          if (!file) continue;
+          // Whether it was in the Recycle Bin is unknown, so it comes back
+          found[kind][file.key] = entryFor(kind, newest, null, { ...file.record, trashedAt: undefined });
+          break;
         }
       }
     }
@@ -162,21 +167,27 @@ window.ArtFiles = (function () {
         .filter(Boolean).sort((a, b) => b - a);
     }
 
+    // Both give null for a damaged file, which stays damaged, and reject if it
+    // couldn't be read, which may work later.
     async function readHeader(dir, gen) {
-      const file = JSON.parse(await fs.read(dir + '/' + gen + '.json'));
-      if (file?.version !== VERSION || !file.record || !Array.isArray(file.parts)) throw new Error('Not a picture file');
-      return file;
+      const text = await fs.read(dir + '/' + gen + '.json');
+      try {
+        const file = JSON.parse(text);
+        if (file?.version === VERSION && file.record && Array.isArray(file.parts)) return file;
+      } catch { /* damaged */ }
+      return null;
     }
 
     async function readGeneration(dir, gen) {
-      const { record, parts } = await readHeader(dir, gen);
+      const file = await readHeader(dir, gen);
+      if (!file) return null;
       const texts = [];
-      for (let i = 0; i < parts.length; i++) {
+      for (let i = 0; i < file.parts.length; i++) {
         const text = await fs.read(dir + '/' + gen + '.' + i + '.txt');
-        if (typeof text !== 'string' || text.length !== parts[i]) throw new Error('Picture file is incomplete');
+        if (typeof text !== 'string' || text.length !== file.parts[i]) return null;
         texts.push(text);
       }
-      return join(record, texts);
+      return join(file.record, texts);
     }
 
     /** Remove some generations, each .json first: without it the rest is ignored. */
@@ -234,27 +245,39 @@ window.ArtFiles = (function () {
       await writeIndex({ [kind]: rest });
     }
 
-    /** The newest complete generation, or null when there are no files. Rejects
-        when there are some and none can be read. */
+    /** The newest complete generation, or null when there is none. Rejects if a
+        newer one than that can't be read now: an older one must not pass for it. */
     async function load(kind, name) {
       const entry = (await ready())[kind][name];
       const dir = folderOf(kind, name);
-      const gens = generations(await listFolder(dir));
-      for (const gen of gens) {
-        try {
-          const record = await readGeneration(dir, gen);
-          if (kind === 'art') {
-            // Binning and restoring only touch the index
-            delete record.trashedAt;
-            if (entry?.trashedAt) record.trashedAt = entry.trashedAt;
-          }
-          return record;
-        } catch (error) {
-          console.warn('Skipping a damaged picture file:', dir, gen, error);
-        }
+      let record = null;
+      let found = null;
+      for (const gen of generations(await listFolder(dir))) {
+        record = await readGeneration(dir, gen);
+        found = gen;
+        if (record) break;
+        console.warn('Skipping a damaged picture file:', dir, gen);
       }
-      if (gens.length) throw new Error('No readable file in ' + dir);
-      return null;
+      if (kind === 'art' && record) {
+        // Binning and restoring only touch the index
+        delete record.trashedAt;
+        if (entry?.trashedAt) record.trashedAt = entry.trashedAt;
+      }
+      if (kind === 'desk' && entry && !(record && entry.gen === found)) {
+        await correctDesk(name, record && entryFor(kind, found, null, record));
+      }
+      return record;
+    }
+
+    /** The index named a damaged desk file. Until it says what is really there,
+        nobody would see that the picture in the database has no copy. */
+    async function correctDesk(name, entry) {
+      const desk = { ...index.desk };
+      delete desk[name];
+      if (entry) desk[name] = entry;
+      try {
+        await writeIndex({ desk });
+      } catch { /* the next load tries again */ }
     }
 
     // ─── ArtMirror ───────────────────────────────────────────

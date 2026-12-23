@@ -657,7 +657,7 @@
     // Whatever comes next (a new stroke, a tool, a color, undo, New) must find
     // the last stroke finished. On window: other listeners stop some of these.
     for (const type of ['pointerdown', 'click', 'keydown']) {
-      window.addEventListener(type, finishHeldStroke, true);
+      window.addEventListener(type, (e) => { if (!joinsTap(e)) finishHeldStroke(); }, true);
     }
   }
 
@@ -670,8 +670,15 @@
   // or the first finger of a gesture
   const KEEP_STROKE_MS = 150;
 
+  /** Whether a touch lands so soon after the finger that lifted that the two
+      may be one tap: three fingers rolled across the paper mean redo. */
+  function joinsTap(e) {
+    return e.type === 'pointerdown' && e.pointerType === 'touch' && state.isDrawing && stroke.held &&
+      canvasArea.contains(e.target) && Boolean(window.Zoom.canJoinTap?.());
+  }
+
   function onPointerDown(e) {
-    if (paperChangeInFlight) return;
+    if (paperChangeInFlight || joinsTap(e)) return;
     if (state.isDrawing) {
       if (e.pointerId === state.activePointerId) return;
       const pen = e.pointerType === 'pen';
@@ -2185,11 +2192,14 @@
   let paper = makePaper();
   let gallerySave = null;   // in-flight gallery write; there is never more than one
 
-  function makePaper(galleryId, savedRevision, id) {
+  // `flatDate`: the date of its record if that has no layers. Opening such an
+  // old picture gives it some, so only the date tells whether it is the same.
+  function makePaper(galleryId, savedRevision, id, flatDate) {
     return {
       id: id || Date.now().toString(36) + '-' + Math.random().toString(36).slice(2),
       galleryId: galleryId ?? null,
-      savedRevision: savedRevision ?? NEVER_SAVED
+      savedRevision: savedRevision ?? NEVER_SAVED,
+      flatDate: flatDate ?? null
     };
   }
 
@@ -2202,6 +2212,7 @@
       fullImage, project, gallerySaved,
       paperId: paper.id,
       galleryId: paper.galleryId,
+      flatDate: paper.flatDate,
       savedAt: new Date().toISOString()
     };
   }
@@ -2222,13 +2233,14 @@
     const fullImage = cm.exportDataURL();
     // Nor may it replace a picture still waiting in the recovery slot
     const recovery = cm.isDirty() && !state.isDrawing && deskReady && !deskRescue
-      ? recoveryRecord(project, fullImage, true) : null;
+      ? { ...recoveryRecord(project, fullImage, true), flatDate: null } : null;
     const id = await window.Gallery.save(
       cm.getThumbnail(200), fullImage, 'Artwork ' + new Date().toLocaleDateString(),
       { id: target.galleryId, project, recovery }
     );
     target.galleryId = id;
     target.savedRevision = revision;
+    target.flatDate = null;   // the record has layers from now on
     if (recovery) autosavedRevision = revision;
     clearEarly(revision);
   }
@@ -2253,6 +2265,14 @@
     return content(a) === content(b);
   }
 
+  /** Whether a gallery record still holds what a desk noted as saved there. */
+  function holdsVersion(record, snap) {
+    if (!snap.gallerySaved) return false;
+    // Desks from before flatDate was noted have none: believe those
+    if (!record.project && snap.project) return snap.flatDate === undefined || snap.flatDate === record.date;
+    return sameArtwork(record, snap);
+  }
+
   /** Which gallery record a recovered picture belongs to, unless it has been
       deleted since, and whether that record already holds this version. Either
       may have come back as an older version than the other, so look. */
@@ -2262,7 +2282,7 @@
     try {
       const record = await window.Gallery.getById(id);
       if (!record) return { id: null, saved: false };
-      if (snap.gallerySaved && sameArtwork(record, snap)) return { id, saved: true };
+      if (holdsVersion(record, snap)) return { id, saved: true, flatDate: record.project ? null : record.date };
       // Saving replaces an older version there, but never a newer one
       return { id: record.date > snap.savedAt ? null : id, saved: false };
     } catch (error) {
@@ -2370,9 +2390,9 @@
       window.showToast('🖼️ This picture is already open!', 1800);
       return;
     }
-    let prepared;
+    let prepared, record;
     try {
-      const record = await window.Gallery.getById(artwork.id);
+      record = await window.Gallery.getById(artwork.id);
       if (!record) throw new Error('Artwork no longer exists');
       prepared = await prepareArtwork(record);
     } catch (error) {
@@ -2385,7 +2405,8 @@
       showArtwork(prepared);
       // If its layers couldn't be read, save edits as a new picture instead of
       // overwriting data a later version might still recover
-      paper = makePaper(prepared.complete ? artwork.id : null, window.CanvasManager.getRevision());
+      paper = makePaper(prepared.complete ? artwork.id : null, window.CanvasManager.getRevision(),
+        null, record.project ? null : record.date);
       closeModal('galleryModal');
       window.AudioManager.play('save');
       window.showToast(prepared.complete
@@ -2934,7 +2955,7 @@
       if (!untouched()) { deskRescue = { bookId, snap }; return; }
       showArtwork(prepared);
       paper = makePaper(link.id, link.saved ? cm.getRevision() : NEVER_SAVED,
-        prepared.complete ? snap.paperId : null);
+        prepared.complete ? snap.paperId : null, link.flatDate);
       if (prepared.complete) autosavedRevision = cm.getRevision();
       else deskRescue = { bookId, snap };   // its layers are only in the slot
     } catch (error) {
@@ -2961,7 +2982,7 @@
   async function keepCopy(snap, bookId) {
     if (snap.gallerySaved && snap.galleryId != null) {
       const record = await window.Gallery.getById(snap.galleryId);
-      if (record && sameArtwork(record, snap)) return;
+      if (record && holdsVersion(record, snap)) return;
     }
     // Always a new record: another version in My art is left as it is. The
     // slot learns of the copy in the same write, so no second one is made.
@@ -3066,7 +3087,8 @@
         }
       }
       paper = prepared
-        ? makePaper(link.id, link.saved ? cm.getRevision() : NEVER_SAVED, prepared.complete ? snap.paperId : null)
+        ? makePaper(link.id, link.saved ? cm.getRevision() : NEVER_SAVED,
+          prepared.complete ? snap.paperId : null, link.flatDate)
         : makePaper();
       // What didn't open, or only opened flat, is still whole in the slot
       deskRescue = failed || (prepared && !prepared.complete) ? { bookId: incomingBookId, snap } : null;
