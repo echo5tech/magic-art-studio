@@ -1,8 +1,8 @@
 import UIKit
 import XCTest
 
-/// Runs on an iPhone, an iPad and an iPhone Duo simulator. Needs the Xcode 27.3
-/// SDK for `XCUIHinge`; the app itself builds with Xcode 27.1.
+/// Runs on an iPhone, an iPad and an iPhone Duo simulator. Folding the Duo needs
+/// Xcode 27.3, so that part is only built with the HINGE condition.
 ///
 /// The tests look at pixels, because a canvas has no accessibility elements.
 @MainActor
@@ -12,8 +12,10 @@ final class DrawingTests: XCTestCase {
     override func setUp() async throws {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
-        // The outer display is a phone. The inner one gets its own test.
+        // The outer display is a phone. The inner one gets its own pictures.
+        #if HINGE
         XCUIDevice.shared.hinge?.angle = 0
+        #endif
     }
 
     /// The promise the app makes to a child: the picture is still there.
@@ -52,6 +54,7 @@ final class DrawingTests: XCTestCase {
         openPaper()
         if try paperPixels().inkShare < 0.02 { scribble() }
 
+        #if HINGE
         if let hinge = XCUIDevice.shared.hinge {
             let poses: [(String, CGFloat)] = [("outer", 0), ("inner", .pi)]
             for (name, angle) in poses {
@@ -65,17 +68,18 @@ final class DrawingTests: XCTestCase {
             rotate(.landscapeLeft)
             attach("duo-inner-rotated")
             rotate(.portrait)
-        } else {
-            rotate(.landscapeLeft)
-            let size = app.windows.firstMatch.frame.size
-            attach("landscape")
-            if UIDevice.current.userInterfaceIdiom == .pad {
-                XCTAssertGreaterThan(size.width, size.height, "The iPad app must rotate")
-            } else {
-                XCTAssertGreaterThan(size.height, size.width, "The iPhone app must stay in portrait")
-            }
-            rotate(.portrait)
+            return
         }
+        #endif
+        rotate(.landscapeLeft)
+        let size = app.windows.firstMatch.frame.size
+        attach("landscape")
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            XCTAssertGreaterThan(size.width, size.height, "The iPad app must rotate")
+        } else {
+            XCTAssertGreaterThan(size.height, size.width, "The iPhone app must stay in portrait")
+        }
+        rotate(.portrait)
         attach("portrait-again")
     }
 

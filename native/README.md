@@ -38,7 +38,7 @@ Set `CAP_TELEMETRY_DISABLED=1` to stop the Capacitor command from reporting its
 use. The app itself never reports anything.
 
 On a Mac, open `ios/App/App.xcodeproj` with Xcode 27.1 or later after
-`npm run sync`. The UI tests need Xcode 27.3. Do not let Xcode convert the
+`npm run sync`. Do not let Xcode convert the
 project to another format: `cap sync` would then fail without saying so.
 
 To raise the version, change both `MARKETING_VERSION = 1.0.0;` lines of the app
@@ -69,6 +69,9 @@ is killed between the two moves, `<name>` is missing until the next save, and
 reading it gives the whole `.bak`, which is the previous version.
 Writing itself is not atomic, so write to a temporary name and rename.
 
+**Text menu.** Selecting text offers Look Up, Search Web and Share, which lead out
+of the app without the grown-ups check. `CapacitorView.swift` removes them.
+
 **Age range.** Some places require apps to ask iOS for the user's age range.
 `checkAgeRange()` in `js/native.js` does so at launch, only where iOS says it is
 required, and drops the answer. It uses `@capawesome/capacitor-age-signals`,
@@ -81,9 +84,14 @@ plugin problem.
 ## Continuous integration
 
 `.github/workflows/ios.yml` runs on every pull request without secrets. It
-builds for the simulator with Xcode 27.3, runs the UI tests on an iPhone, a
+builds for the simulator with Xcode 27.2, runs the UI tests on an iPhone, a
 13-inch iPad and an iPhone Duo, and stores the pictures as the artifact
-`ios-screenshots-<commit>`. The Duo is folded and unfolded with `XCUIHinge`.
+`ios-screenshots-<commit>`.
+
+The tests do not unfold the Duo yet. That needs `XCUIHinge` from Xcode 27.3, and
+GitHub's runners have only its release candidate, without simulators for it. Once
+they do, change `DEVELOPER_DIR` in the workflow and add
+`SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) HINGE'` to its build command.
 
 ## First release: steps at Apple
 

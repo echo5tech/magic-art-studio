@@ -22,8 +22,9 @@ jobs:
       run:
         shell: bash
     env:
-      # 27.3 is the first Xcode whose tests can fold the iPhone Duo (XCUIHinge)
-      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+      # The newest one the runner also has simulators for. See native/README.md
+      # for what 27.3 will add.
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,7 +46,7 @@ jobs:
             ARCHS=arm64 CODE_SIGN_IDENTITY=-
           native/ci/check-app.sh "$RUNNER_TEMP/derived-data/Build/Products/Debug-iphonesimulator/App.app"
       # These are the sizes the App Store asks pictures of: iPhone 18 Pro
-      # (1206x2622), 13-inch iPad (2064x2752) and both displays of the Duo.
+      # (1206x2622), 13-inch iPad (2064x2752) and the Duo.
       # One at a time: each needs most of the runner's memory. A failure on one
       # device must not hide the others.
       - name: iPhone
@@ -56,7 +57,7 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 20
         run: native/ci/simulator-test.sh 'iPad Pro 13-inch (M5)' ipad
-      - name: iPhone Duo, both displays
+      - name: iPhone Duo
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 25
         run: native/ci/simulator-test.sh 'iPhone Duo' duo
