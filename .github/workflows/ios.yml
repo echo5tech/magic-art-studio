@@ -44,12 +44,14 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/derived-data" \
             ARCHS=arm64 CODE_SIGN_IDENTITY=-
           native/ci/check-app.sh "$RUNNER_TEMP/derived-data/Build/Products/Debug-iphonesimulator/App.app"
+      # These are the sizes the App Store asks pictures of: iPhone 18 Pro
+      # (1206x2622), 13-inch iPad (2064x2752) and both displays of the Duo.
       # One at a time: each needs most of the runner's memory. A failure on one
       # device must not hide the others.
       - name: iPhone
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 20
-        run: native/ci/simulator-test.sh 'iPhone 18 Pro Max' iphone
+        run: native/ci/simulator-test.sh 'iPhone 18 Pro' iphone
       - name: iPad, 13-inch
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 20

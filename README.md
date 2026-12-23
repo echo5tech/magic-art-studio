@@ -34,17 +34,23 @@ studio.css            Current "art desk" layout and theme
 sw.js                 Service worker and offline cache
 manifest.json         PWA manifest
 privacy.html          Privacy policy
+support.html          Help and contact page
 js/
   app.js              App state, UI wiring, and input handling
   canvas-manager.js   Canvas engine: layers, undo/redo, symmetry, export
   gallery.js          IndexedDB gallery and autosave
+  art-files.js        Copy of all art as files, for the iOS app
+  native.js           The only code that talks to the iOS app
+  parent-gate.js      Grown-ups check before sharing, photos and settings
   layers.js           Layers panel
   templates.js        Coloring pages
   stickers.js, audio.js, zoom.js
   tools/              One file per drawing tool
 icons/                App icons
+fonts/                Nunito, bundled
+native/               iOS app: Capacitor shell, build and release scripts
 tests/                Browser regression checks
-docs/                 Design review, roadmap, and screenshots
+docs/                 Design notes, roadmap, App Store listing, and screenshots
 firebase.json         Hosting configuration
 ```
 
@@ -71,6 +77,12 @@ npx --yes agent-browser open 'http://localhost:4173/?mode=kids'
 npx --yes agent-browser wait '#mainCanvas'
 npx --yes agent-browser eval --stdin < tests/art-desk.browser.js
 ```
+
+To run every check the way GitHub does, see [tests/ci/README.md](tests/ci/README.md).
+
+## iPhone and iPad app
+
+See [native/README.md](native/README.md) for building and releasing, and [docs/app-store/LISTING.md](docs/app-store/LISTING.md) for the store listing.
 
 ## Deployment
 
