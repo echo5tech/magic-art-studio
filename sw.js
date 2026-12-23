@@ -35,6 +35,7 @@ const ASSETS = [
   './icons/apple-touch-icon.png',
   './icons/icon-maskable-192.png',
   './icons/icon-maskable-512.png',
+  './js/native.js',
   './js/app.js',
   './js/pwa.js',
   './js/audio.js',

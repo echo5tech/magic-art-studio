@@ -125,6 +125,7 @@ try {
     [1366, 900, 'wave3-artbook-studio', 'studio'],
     [390, 844, 'wave3-artbook-studio', 'kids'],
     [1366, 900, 'art-files', 'studio'],
+    [390, 844, 'native-bridge', 'kids'],
   ]) {
     job(name + ' ' + width + ' ' + mode, async () => {
       const { context, page, errors } = await session(width, height, mode, false);

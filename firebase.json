@@ -21,7 +21,8 @@
       "CLOUD_SYNC.md",
       "STORE_PACKAGING.md",
       "tests/**",
-      "docs/**"
+      "docs/**",
+      "native/**"
     ],
     "cleanUrls": true,
     "trailingSlash": false,

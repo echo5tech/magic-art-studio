@@ -13,3 +13,13 @@ firebase-debug.*.log
 
 # Dependencies (none currently, but just in case)
 node_modules/
+
+# Native app: generated web folder and build output
+native/www/
+native/build/
+
+# Signing files never belong in the repository
+*.p12
+*.p8
+*.cer
+*.mobileprovision
