@@ -1,6 +1,6 @@
 # Cloud Sync — Architecture, Privacy & Deployment Guide (v24+)
 
-Magic Art Studio supports optional, parent-enabled cloud backup powered by **Firebase Authentication**, **Cloud Firestore**, and **Cloud Storage for Firebase**. Cloud sync is **off by default**: out of the box, the app remains 100% local-first with zero Firebase network traffic and zero external Firebase scripts loaded.
+Rainbow Attic supports optional, parent-enabled cloud backup powered by **Firebase Authentication**, **Cloud Firestore**, and **Cloud Storage for Firebase**. Cloud sync is **off by default**: out of the box, the app remains 100% local-first with zero Firebase network traffic and zero external Firebase scripts loaded.
 
 ---
 
@@ -21,7 +21,7 @@ Magic Art Studio supports optional, parent-enabled cloud backup powered by **Fir
 
 ## 2. Kids-Privacy-First Opt-In Design (COPPA & Store Compliance)
 
-Magic Art Studio is designed for young children (including ages 3–6 / Apple's **Kids Category: 5 and under**). Cloud backup is built around strict opt-in boundaries:
+Rainbow Attic is designed for young children (including ages 3–6 / Apple's **Kids Category: 5 and under**). Cloud backup is built around strict opt-in boundaries:
 
 1. **Zero network footprint by default.** Until a grown-up explicitly opts in and supplies a valid Firebase configuration, `js/cloud.js` makes **no network requests** and does **not** import any external Firebase SDK scripts.
 2. **Parental gate ≠ verifiable parental consent.**
@@ -58,7 +58,7 @@ Magic Art Studio is designed for young children (including ages 3–6 / Apple's 
 
 ## 4. Client Configuration & Enabling Sync
 
-Magic Art Studio stays vanilla JS with no bundler. `js/cloud.js` is loaded alongside the other scripts in `index.html`, but remains completely inert until configured and enabled.
+Rainbow Attic stays vanilla JS with no bundler. `js/cloud.js` is loaded alongside the other scripts in `index.html`, but remains completely inert until configured and enabled.
 
 ### Providing Firebase Config
 

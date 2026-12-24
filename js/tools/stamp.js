@@ -1,5 +1,5 @@
 /**
- * Stamp / Sticker Tool — Magic Art Studio
+ * Stamp / Sticker Tool — Rainbow Attic
  *
  * Tap empty paper to place a sticker, scaled by `state.size`. Tap a sticker to
  * select it, or drag it to move it. The selected sticker has handles to copy,

@@ -1,5 +1,5 @@
 /**
- * Magic Art Studio — Service Worker
+ * Rainbow Attic — Service Worker
  * Enables offline support and PWA installation.
  *
  * Strategy:

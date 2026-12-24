@@ -1,10 +1,10 @@
-# Magic Art Studio
+# Rainbow Attic
 
 A playful drawing app for kids that runs in the browser, installs like an app, and works offline.
 
 **Live app:** https://magic-art-studio.web.app
 
-![Magic Art Studio on desktop](docs/art-desk-desktop.png)
+![Rainbow Attic on desktop](docs/art-desk-desktop.png)
 
 ## Features
 

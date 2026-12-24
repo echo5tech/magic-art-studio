@@ -107,9 +107,33 @@ final class DrawingTests: XCTestCase {
             for tool in [eraser, crayon, eraser, crayon] {
                 tool.tap()
                 let isChosen = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: tool)
-                XCTAssertEqual(XCTWaiter().wait(for: [isChosen], timeout: 5), .completed, "\(name): tapping \(tool.label) did nothing")
+                // Long, because a busy Duo simulator can take 5 seconds to answer once
+                XCTAssertEqual(XCTWaiter().wait(for: [isChosen], timeout: 30), .completed, "\(name): tapping \(tool.label) did nothing")
             }
         }
+    }
+
+    /// The name under the icon. Whether iOS shortens it is only in the picture.
+    func testNameOnTheHomeScreen() throws {
+        openPaper()
+        if DuoTurn.isDuo {
+            // Up to Xcode 27.2 the home button does nothing on a folded Duo
+            // simulator. Closing the app shows the home screen for the picture.
+            app.terminate()
+            pause(5)
+            attachScreens("home-screen")
+            throw XCTSkip("Only a picture on the Duo: its simulator has no working home button")
+        }
+        XCUIDevice.shared.press(.home)
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let icon = home.icons["Rainbow Attic"].firstMatch
+        XCTAssertTrue(icon.waitForExistence(timeout: 20), "No icon with the app's name")
+        for _ in 0..<4 where !icon.isHittable {
+            home.swipeLeft()
+            pause(1)
+        }
+        attach("home-screen")
+        XCTAssertTrue(icon.isHittable, "The icon is not on the home screen")
     }
 
     // MARK: - Steps
@@ -167,12 +191,16 @@ final class DrawingTests: XCTestCase {
     }
 
     /// One picture for each display that is on, and where iOS says its clock and
-    /// camera are.
+    /// camera are. The app must be running.
     private func attach(_ name: String) {
         let areas = XCTAttachment(string: "\(app.windows.firstMatch.frame.size) \(app.webViews.firstMatch.identifier)")
         areas.name = "\(name)-areas"
         areas.lifetime = .keepAlways
         add(areas)
+        attachScreens(name)
+    }
+
+    private func attachScreens(_ name: String) {
         let screens = XCUIScreen.screens
         for (index, screen) in screens.enumerated() {
             let attachment = XCTAttachment(screenshot: screen.screenshot())

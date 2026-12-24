@@ -1,5 +1,5 @@
 /**
- * Grown-ups Check — Magic Art Studio
+ * Grown-ups Check — Rainbow Attic
  *
  * One multiplication question in front of everything that leaves the drawing
  * desk: the Grown-ups corner, sharing, photos and printing. It is the same for

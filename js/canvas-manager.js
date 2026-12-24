@@ -1,5 +1,5 @@
 /**
- * Canvas Manager — Core engine for Magic Art Studio
+ * Canvas Manager — Core engine for Rainbow Attic
  *
  * v2: true layer engine.
  *  - The visible #mainCanvas is a *display* canvas: it receives pointer

@@ -1,5 +1,5 @@
 /**
- * Kaleidoscope Brush Tool — Magic Art Studio
+ * Kaleidoscope Brush Tool — Rainbow Attic
  *
  * Mandala-style symmetric drawing: every stroke is repeated rotated around
  * the canvas center in N wedges, each with a mirrored twin — so one wiggle

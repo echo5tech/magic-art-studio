@@ -1,5 +1,5 @@
 /**
- * Shape Tool — Magic Art Studio
+ * Shape Tool — Rainbow Attic
  *
  * Draw geometric shapes (circle, square, triangle, star, heart) by
  * click-dragging on the canvas.  Supports filled and stroked modes,
