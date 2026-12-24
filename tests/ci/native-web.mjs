@@ -288,7 +288,7 @@ try {
       await app.emptyWebStorage();
       if (which === 'drawing already') {
         app.slow.reads = /art\/desk/;
-        app.slow.delay = 1500;
+        app.slow.delay = 5000;   // time to draw first, also on a slow machine
         await app.start();
         await line(.45);
         const mine = await picture();
@@ -328,7 +328,7 @@ try {
       const slowly = async (y) => {
         await app.emptyWebStorage();
         app.slow.reads = /art\/art\//;
-        app.slow.delay = 3000;
+        app.slow.delay = 5000;   // three pictures: still going when we look, also on a slow machine
         await app.start();
         await line(y);
         await page.waitForTimeout(8400);
