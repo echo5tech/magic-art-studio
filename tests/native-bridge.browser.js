@@ -20,13 +20,14 @@
   const web = window.NativeBridge;
   assert(web && web.isNative === false, 'A browser is not native');
   assert(web.fs === null, 'A browser has no native file system');
-  same(Object.keys(web).sort(), ['call', 'checkAgeRange', 'fs', 'haptic', 'isNative', 'pickPhoto', 'setDarkChrome', 'sharePNG'], 'The bridge has exactly the agreed shape');
+  same(Object.keys(web).sort(), ['call', 'checkAgeRange', 'fs', 'haptic', 'isNative', 'pickPhoto', 'setDarkChrome', 'sharePNG', 'takenAreas'], 'The bridge has exactly the agreed shape');
   assert(await rejection(web.call('Haptics', 'impact', {})), 'call rejects in a browser');
   assert(await rejection(web.sharePNG(new Blob(['x']), 'Art')), 'sharePNG rejects in a browser');
   assert(await rejection(web.pickPhoto()), 'pickPhoto rejects in a browser');
   assert(web.haptic('light') === undefined && web.haptic('success') === undefined, 'haptic does nothing in a browser');
   assert(await web.checkAgeRange() === undefined, 'The age range check does nothing in a browser');
   assert(web.setDarkChrome(true) === undefined, 'setDarkChrome does nothing in a browser');
+  same(await web.takenAreas(), [], 'A browser reports nothing over the page');
   const firstLocalScript = document.querySelector('script[src]');
   assert(new URL(firstLocalScript.src).pathname === '/js/native.js', 'native.js loads before every other script');
 
@@ -88,6 +89,7 @@
       PhotoPicker: { pick: (options) => device.photoResult(options) },
       Haptics: { impact: () => {}, notification: () => {} },
       SystemBars: { setStyle: () => {} },
+      ScreenAreas: { taken: () => device.areasResult() },
       AgeSignals: {
         getRegulatoryRequirements: () => device.ageResult(),
         requestAgeRange: () => ({ status: 'SHARED', ageRange: { lowerBound: 13, upperBound: 15 } }),
@@ -248,6 +250,15 @@
     same(device.calls.length - callsBefore, 2, 'Nothing is done with the age range: no file, no other call');
     device.ageResult = async () => { throw fail('UNAVAILABLE', 'This method is not available on this device.'); };
     assert(await rejection(bridge.checkAgeRange()) === null, 'An iOS without the check is fine');
+
+    // ─── Clock and camera ─────────────────────────────────
+    const clock = [{ x: 550, y: 27, width: 92, height: 39 }];
+    device.areasResult = async () => ({ areas: clock });
+    same(await bridge.takenAreas(), clock, 'What iOS covers comes through as it is');
+    device.areasResult = async () => ({});
+    same(await bridge.takenAreas(), [], 'An answer without areas means nothing is covered');
+    device.areasResult = async () => { throw fail('UNAVAILABLE', 'No window yet'); };
+    same(await bridge.takenAreas(), [], 'No answer from iOS means nothing is known, not an error');
 
     // ─── Haptics and status bar ───────────────────────────
     bridge.haptic('light');

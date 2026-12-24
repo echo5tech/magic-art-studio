@@ -299,12 +299,19 @@
       stroke([[.3, .6]]);
       stroke(name === 'draws a line' ? [[.7, .6], [.7, .65], [.7, .7], [.7, .75], [.7, .8]] : [[.7, .6]]);
       const both = inkBounds();
-      fresh();
-      $('#paperInvitation').hidden = true;
-      await window.testTouch('touchStart', [spot(.3, .6, 0)]);
-      await window.testTouch('touchStart', [spot(.3, .6, 0), spot(.5, .6, 1)]);
-      await window.testTouch('touchEnd', [spot(.3, .6, 0)]);
-      await window.testTouch('touchStart', [spot(.5, .6, 1), spot(.7, .6, 2)]);
+      // On a busy computer the third finger can land after the tap is over: try again
+      for (let attempt = 0; attempt < 8; attempt++) {
+        fresh();
+        $('#paperInvitation').hidden = true;
+        await window.testTouch('touchStart', [spot(.3, .6, 0)]);
+        await window.testTouch('touchStart', [spot(.3, .6, 0), spot(.5, .6, 1)]);
+        await window.testTouch('touchEnd', [spot(.3, .6, 0)]);
+        await window.testTouch('touchStart', [spot(.5, .6, 1), spot(.7, .6, 2)]);
+        if (!cm.canUndo()) break;
+        await window.testTouch('touchEnd', []);
+        await waitFor(() => !cm.isStrokeActive(), 'the late fingers to lift');
+        await wait(400);
+      }
       assert(!cm.canUndo(), 'Test setup: the third finger joined in time');
       if (name === 'draws a line') {
         for (const y of [.65, .7, .75, .8]) await window.testTouch('touchMove', [spot(.5, .6, 1), spot(.7, y, 2)]);
