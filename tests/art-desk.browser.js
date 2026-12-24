@@ -152,8 +152,8 @@
   click('#galleryClose');
 
   click('#btn-new');
-  assert($('#confirmDialog').classList.contains('visible'), 'New picture asks before replacing existing work');
-  click('#confirmCancel');
+  assert($('#paperModal').classList.contains('visible') && !$('#paperKeepNote').hidden, 'New picture asks for paper and says the old one is kept');
+  click('#paperClose');
   assert(picture() === beforeIdea, 'Cancel keeps every pixel intact');
   // An already saved picture needs no archive, so give it one unsaved edit.
   draw([[.3,.75], [.45,.9], [.45,.9]]);
@@ -163,13 +163,13 @@
   try {
     Gallery.save = () => Promise.reject(new Error('Simulated storage full'));
     click('#btn-new');
-    click('#confirmOk');
+    click('#paperScreen');
     await wait(50);
     assert(picture() === edited && cm.isDirty(), 'Failed archive keeps current artwork intact');
   } finally { Gallery.save = originalSave; }
   const beforeArchive = (await Gallery.getAll()).length;
   click('#btn-new');
-  click('#confirmOk');
+  click('#paperScreen');
   await wait(400);
   const archived = await Gallery.getAll();
   assert(archived.length === beforeArchive && archived.some(art => art.fullImage === edited),

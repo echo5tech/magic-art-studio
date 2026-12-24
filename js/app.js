@@ -223,6 +223,9 @@
     panelOverlay = document.getElementById('panelOverlay');
     panelTitle = document.getElementById('panelTitle');
 
+    // Before the first paper is cut, so that it fits the space beside the tools
+    setupScreenEdges();
+
     // Initialize the layered canvas engine
     const cm = window.CanvasManager.init(canvasContainer);
     mainCanvas = cm.canvas;
@@ -252,6 +255,10 @@
       return true;
     });
     window.CanvasManager.onBeforeRefit(() => interruptStroke(true));
+    window.CanvasManager.onPaperMoved((dx, dy) => {
+      window.Tools?.Shape?.movePaper(dx, dy);
+      moveTextPlacement(dx, dy);
+    });
     window.Zoom.onMultiFingerTap?.(onMultiFingerTap);
     window.Zoom.onTapMissed?.(onTapMissed);
     window.Layers.init(document.getElementById('layerList'), showConfirmDialog);
@@ -1052,6 +1059,78 @@
     return parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-' + side)) || 0;
   }
 
+  // ─── Screen edges ────────────────────────────────────────
+  // Folded, or open on its side, an iPhone Duo has its clock and camera in a
+  // column down one edge, with room for an app's tools in the rest of it. Open
+  // and upright, the clock leaves most of the top row free. CSS knows only how
+  // wide such an edge is; iOS tells the app which part of it is taken.
+  const EDGE_MIN = 70;        // px; every other device has narrower edges, or two alike
+  const DOCK_MIN = 7 * 44;    // seven tools a small finger can hit
+
+  /** The longest part of 0..length that none of the [start, end] spans touch. */
+  function longestGap(spans, length) {
+    let best = [0, 0], from = 0;
+    for (const [start, end] of [...spans].sort((a, b) => a[0] - b[0]).concat([[length, length]])) {
+      if (start - from > best[1] - best[0]) best = [from, start];
+      from = Math.max(from, end);
+    }
+    return best;
+  }
+
+  /** @param {Array<{x,y,width,height}>} taken what iOS says it covers, in page px */
+  function layoutScreenEdges(taken) {
+    const [top, right, bottom, left] = ['top', 'right', 'bottom', 'left'].map(safeInset);
+    const width = window.innerWidth, height = window.innerHeight;
+    const { classList, style } = document.body;
+
+    let side = right >= EDGE_MIN && left < 20 ? 'right' : left >= EDGE_MIN && right < 20 ? 'left' : '';
+    let gap = [0, 0];
+    if (side) {
+      const from = side === 'right' ? width - right : 0, to = side === 'right' ? width : left;
+      // Only what stands in the column: a bar across the whole screen says nothing about it
+      const told = taken.filter((r) => r.width < 2 * (to - from) && r.x < to && r.x + r.width > from)
+        .map((r) => [r.y - 4, r.y + r.height + 4]);
+      // Folded and on its side the camera is at the top or the bottom of the column,
+      // depending on the way it was turned. Upright, the clock is always below it.
+      const known = height > 500 ? [[0, 152]] : told.length ? [] : [[0, 64], [height - 64, height]];
+      gap = longestGap([[0, 8], ...known, ...told, [height - Math.max(bottom, 8), height]], height);
+      if (gap[1] - gap[0] < DOCK_MIN) side = '';   // no room, as with a big Live Activity
+    }
+    classList.toggle('rail', !!side);
+    classList.toggle('rail-left', side === 'left');
+    classList.toggle('rail-right', side === 'right');
+    style.setProperty('--rail-top', Math.ceil(gap[0]) + 'px');
+    style.setProperty('--rail-bottom', Math.ceil(height - gap[1]) + 'px');
+
+    const inTopRow = taken.filter((r) => r.width < width / 2 && r.y < top && r.y + r.height > 0);
+    const clock = Math.min(width - 150, ...inTopRow.map((r) => r.x - 8));
+    const topline = top >= EDGE_MIN && left < 20 && right < 20 && clock >= 450;
+    classList.toggle('topline', topline);
+    style.setProperty('--clock-w', Math.ceil(width - clock) + 'px');
+    layoutVariantPopover();
+  }
+
+  function setupScreenEdges() {
+    let asked = 0;
+    const update = () => {
+      const ask = ++asked;
+      layoutScreenEdges([]);
+      window.NativeBridge?.takenAreas().then((areas) => {
+        if (ask === asked && areas.length) layoutScreenEdges(areas);
+      });
+    };
+    // The edges can change without the size of the page, and later than it
+    for (const axis of ['x', 'y']) {
+      const probe = document.createElement('div');
+      probe.className = 'edge-probe edge-probe--' + axis;
+      document.body.appendChild(probe);
+      if (typeof ResizeObserver !== 'undefined') new ResizeObserver(update).observe(probe);
+    }
+    window.addEventListener('resize', update);
+    window.addEventListener('takenareaschange', update);
+    update();
+  }
+
   /** Open the variant popover anchored under a family button. */
   function openVariantPopover(familyId, anchorBtn) {
     const pop = document.getElementById('toolVariantPopover');
@@ -1101,8 +1180,10 @@
     // offsetWidth is the untransformed width (popIn animates scale).
     const r = anchorBtn.getBoundingClientRect();
     const pw = pop.offsetWidth;
-    const horizontalDock = window.matchMedia('(max-width: 767px) and (min-height: 501px)').matches;
-    let left = horizontalDock ? r.left + r.width / 2 - pw / 2 : r.right + 12;
+    const horizontalDock = !document.body.classList.contains('rail')
+      && window.matchMedia('(max-width: 767px) and (min-height: 501px)').matches;
+    let left = horizontalDock ? r.left + r.width / 2 - pw / 2
+      : document.body.classList.contains('rail-right') ? r.left - 12 - pw : r.right + 12;
     left = Math.max(minLeft, Math.min(left, maxRight - pw));
     const top = horizontalDock ? r.top - pop.offsetHeight - 12 : Math.min(r.top, window.innerHeight - safeInset('bottom') - pop.offsetHeight - margin);
     pop.style.left = Math.round(left) + 'px';
@@ -1310,15 +1391,18 @@
     });
 
     document.getElementById('btn-new')?.addEventListener('click', () => {
-      startFreshPaper('📄', 'Keep this picture and start a new one?', () => {
-        window.CanvasManager.clearCanvas();
-        syncColoringControls();
-        paper = makePaper();
-        // Not a picture still waiting there to be recovered
-        if (deskReady && !deskRescue) window.Gallery.clearAutosave().catch(() => {});
-        window.AudioManager.play('clear');
-        window.showToast('🎨 A fresh page, a new adventure!', 1800);
-        updateUndoRedoState();
+      if (paperChangeInFlight || isConfirmOpen()) return;
+      interruptStroke(true);
+      document.getElementById('paperKeepNote').hidden = !window.CanvasManager.isDirty();
+      closeActionPopover?.();   // focus returns to a button that can be seen
+      openModal('paperModal');
+      window.AudioManager.play('click');
+    });
+    document.querySelectorAll('#paperModal [data-paper]').forEach((button) => {
+      button.addEventListener('click', () => {
+        closeModal('paperModal');
+        const [width, height] = button.dataset.paper.split(':').map(Number);
+        startNewPaper(width / height);   // NaN for "My screen"
       });
     });
 
@@ -1895,6 +1979,20 @@
     });
   }
 
+  /** Keep this picture in My art and lay out fresh paper. shape: width / height. */
+  function startNewPaper(shape) {
+    replacePaper(() => {
+      window.CanvasManager.clearCanvas(shape);
+      syncColoringControls();
+      paper = makePaper();
+      // Not a picture still waiting there to be recovered
+      if (deskReady && !deskRescue) window.Gallery.clearAutosave().catch(() => {});
+      window.AudioManager.play('clear');
+      window.showToast('🎨 A fresh page, a new adventure!', 1800);
+      updateUndoRedoState();
+    });
+  }
+
   // ─── Text Tool ───────────────────────────────────────────
   let textPlacement = { x: 0, y: 0, width: 1, height: 1 };   // and the paper's size
 
@@ -1910,6 +2008,15 @@
 
     input.value = '';
     input.focus();
+  }
+
+  /** Paper was added around the picture: the spot moved along with it. */
+  function moveTextPlacement(dx, dy) {
+    const cm = window.CanvasManager;
+    textPlacement = {
+      x: textPlacement.x + dx, y: textPlacement.y + dy, width: cm.getWidth(), height: cm.getHeight()
+    };
+    positionTextPopup();
   }
 
   /** Keep the open popup by its spot on the paper and in sight. */
@@ -2053,6 +2160,14 @@
 
     document.getElementById('templateModal')?.addEventListener('click', (e) => {
       if (e.target === e.currentTarget) closeModal('templateModal');
+    });
+
+    document.getElementById('paperClose')?.addEventListener('click', () => {
+      closeModal('paperModal');
+    });
+
+    document.getElementById('paperModal')?.addEventListener('click', (e) => {
+      if (e.target === e.currentTarget) closeModal('paperModal');
     });
 
     setupShapePanel();
@@ -2650,6 +2765,7 @@
           document.getElementById('textPopup')?.classList.remove('visible');
           closeModal('galleryModal');
           closeModal('templateModal');
+          closeModal('paperModal');
           closeModal('grownupsModal');
           if (closeActionPopover) closeActionPopover();
           if (isOverlayPanel()) closePanel();

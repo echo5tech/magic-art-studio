@@ -48,6 +48,7 @@ window.CanvasManager = (function () {
   const MAX_LAYER_PIXELS = 36 * 1e6;      // one 8K screen
   const MAX_PROJECT_PIXELS = 100 * 1e6;   // all layers together
   const PNG_PREFIX = 'data:image/png;base64,';
+  const WHITE = 0xFFFFFFFF;               // one opaque white pixel
 
   // ── Outline layer ──────────────────────────────────────────
   // A coloring page's line art, kept apart from the paint layers so no tool can
@@ -128,6 +129,23 @@ window.CanvasManager = (function () {
   let refitFrame = null;
   let beforeRefitCb = null;
 
+  // ── Paper shape ────────────────────────────────────────────
+  // The paper follows the screen, or keeps a chosen shape (width / height).
+  const MIN_SIDE = 220;
+  let paperShape = null;       // null = follows the screen
+  // Turning the device adds blank paper around a picture that no longer fills
+  // the screen. `home` is the picture without that addition: its corner in
+  // device px, its size in logical px. Null when nothing was added. The addition
+  // only becomes part of the picture (saved, shared) once something is on it.
+  let home = null;
+  const WELL_FILLED = 0.85;    // share of the space a picture may leave as it is
+  const MAX_GROWN_PIXELS = 8 * 1e6;    // device px; more makes strokes lag on tablets
+  const MAX_GROWN_TOTAL = 24 * 1e6;    // the same for all layers together
+  let settle = null;           // resize(), once the size has stopped changing
+  let followLater = false;     // a stroke was in the way
+  let followedWidth = 0;       // window width the paper last followed
+  let paperMovedCb = null;
+
   // ═══════════════════════════════════════════════════════════
   // Init / resize
   // ═══════════════════════════════════════════════════════════
@@ -157,15 +175,16 @@ window.CanvasManager = (function () {
 
     composite();
     isInitialized = true;
+    followedWidth = window.innerWidth;
 
     // The view follows every size change at once, or an unfolding screen shows
     // the picture jumping. Rebuilding blank paper waits for the size to settle.
-    const debouncedResize = debounce(resize, 200);
+    settle = debounce(resize, 200);
     window.addEventListener('resize', () => {
       if (refitFrame === null) {
         refitFrame = requestAnimationFrame(() => { refitFrame = null; refitView(); });
       }
-      debouncedResize();
+      settle();
     });
     // The container also changes size WITHOUT a window resize: mode switch
     // (toolbar height), bottom bar appearing, panel rail width changes.
@@ -175,7 +194,7 @@ window.CanvasManager = (function () {
     if (typeof ResizeObserver !== 'undefined') {
       new ResizeObserver(() => {
         refitView();
-        debouncedResize();
+        settle();
       }).observe(container);
     }
     // Handles are sized in screen px and depend on the mode, so zooming (inline
@@ -194,14 +213,26 @@ window.CanvasManager = (function () {
   }
 
   function computeSize() {
+    home = null;
     // client metrics, NOT getBoundingClientRect: the container carries the
     // zoom/pan CSS transform, and a transformed rect would bake the current
     // zoom factor into the canvas dimensions.
     const padding = fitPadding();
-    // Floor 220 (was 300): on short viewports a taller floor just forces
+    // The floor stays low: on short viewports a taller one just forces
     // letterboxing that shrinks the visible paper instead of protecting it.
-    canvasWidth = Math.max(220, Math.min(Math.floor(canvasContainer.clientWidth - padding * 2), 4000));
-    canvasHeight = Math.max(220, Math.min(Math.floor(canvasContainer.clientHeight - padding * 2), 4000));
+    const side = (n) => Math.max(MIN_SIDE, Math.min(Math.floor(n), MAX_SIDE));
+    let width = side(canvasContainer.clientWidth - padding * 2);
+    let height = side(canvasContainer.clientHeight - padding * 2);
+    if (paperShape !== null) {
+      // As much paper as the screen would give, so a chosen shape has about the
+      // same detail and brush size whichever way the device is held
+      const tall = Math.sqrt(width * height / paperShape);
+      const grow = Math.max(1, MIN_SIDE / Math.min(tall, tall * paperShape));
+      width = side(tall * grow * paperShape);
+      height = side(tall * grow);
+    }
+    canvasWidth = width;
+    canvasHeight = height;
   }
 
   /** The view scale that fits the paper to its space, or 0 if there is none. */
@@ -251,15 +282,15 @@ window.CanvasManager = (function () {
   function resize() {
     if (!canvasContainer || !displayCanvas) return;
 
-    // Once the user has drawn, the artwork's logical size is FIXED for the
-    // session: a viewport change (URL bar collapse, keyboard, rotation) only
-    // re-fits the view. Rebuilding here used to wipe undo history, crop
-    // content, and — worse — recreate layer contexts without their dpr
-    // scale, landing every subsequent stroke at 1/dpr of the touch point.
+    // Once the user has drawn, a viewport change (URL bar collapse, keyboard,
+    // rotation) must never rebuild the paper: that would wipe the picture and
+    // its undo history. The view is fitted again, and blank paper may be added.
     if (contentDirty || strokeActive || canUndo() || canRedo()) {
       refitView();
+      followSpace();
       return;
     }
+    followedWidth = window.innerWidth;
 
     const oldW = canvasWidth, oldH = canvasHeight;
     const oldDpr = dpr;
@@ -291,6 +322,191 @@ window.CanvasManager = (function () {
     layers.forEach((l) => baselines.set(l.id, layerSnapshot(l)));
 
     updateFitScale();
+    composite();
+    notifyLayersChanged();
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  // Paper that follows the screen
+  // ═══════════════════════════════════════════════════════════
+
+  /** Register cb(dx, dy) for when everything on the paper has moved by that many
+      logical px, because paper was added or taken away on the left or top. */
+  function onPaperMoved(cb) {
+    paperMovedCb = cb;
+  }
+
+  function isTyping() {
+    const field = document.activeElement;
+    return !!field && (field.tagName === 'TEXTAREA' || (field.tagName === 'INPUT' &&
+      !/^(range|checkbox|radio|color|file|button)$/.test(field.type)));
+  }
+
+  /** Give a picture that no longer suits the screen blank paper on the sides
+      that stay empty, or take it away again. The picture itself is never
+      cropped, stretched or changed. */
+  function followSpace() {
+    if (paperShape !== null) return;
+    if (strokeActive || heldSticker) { followLater = true; return; }
+    followLater = false;
+    // A keyboard takes height only. The paper must not change behind it.
+    if (isTyping() && window.innerWidth === followedWidth) return;
+    followedWidth = window.innerWidth;
+    settleHome();
+    const next = paperForSpace();
+    if (!next || (next.width === canvasWidth && next.height === canvasHeight)) return;
+    try {
+      reshapePaper(next.width, next.height);
+    } catch (error) {
+      console.warn('The paper keeps its shape:', error);   // e.g. out of memory
+    }
+  }
+
+  /** The size the paper should have now, or null if there is no space. */
+  function paperForSpace() {
+    const padding = fitPadding();
+    const spaceW = canvasContainer.clientWidth - padding * 2;
+    const spaceH = canvasContainer.clientHeight - padding * 2;
+    if (spaceW <= 0 || spaceH <= 0) return null;
+    const fit = (w, h) => Math.min(spaceW / w, spaceH / h, MAX_FIT);
+    const share = (w, h) => (w * h * fit(w, h) ** 2) / (spaceW * spaceH);
+
+    const { width, height } = home || { width: canvasWidth, height: canvasHeight };
+    if (share(width, height) >= WELL_FILLED) return { width, height };
+    // A browser bar that slides away is no reason to do it all again
+    if (home && share(canvasWidth, canvasHeight) > 0.97) return { width: canvasWidth, height: canvasHeight };
+
+    const scale = fit(width, height);
+    let growX = Math.max(1, Math.min(spaceW / scale, MAX_SIDE) / width);
+    let growY = Math.max(1, Math.min(spaceH / scale, MAX_SIDE) / height);
+    const pixels = Math.min(MAX_GROWN_PIXELS, MAX_GROWN_TOTAL / (layers.length + (outlineLayer ? 1 : 0)));
+    const room = Math.max(1, pixels / (width * height * dpr * dpr));
+    if (growX * growY > room) {
+      const part = Math.log(room) / Math.log(growX * growY);
+      growX **= part;
+      growY **= part;
+    }
+    return {
+      width: Math.max(width, Math.floor(width * growX)),
+      height: Math.max(height, Math.floor(height * growY))
+    };
+  }
+
+  /** The picture without added paper, in device px. */
+  function homeRect() {
+    return home
+      ? { x: home.x, y: home.y, width: Math.floor(home.width * dpr), height: Math.floor(home.height * dpr) }
+      : { x: 0, y: 0, width: layers[0].canvas.width, height: layers[0].canvas.height };
+  }
+
+  /** Added paper that has been used belongs to the picture from then on. */
+  function settleHome() {
+    if (!home || !isAddedPaperUsed()) return;
+    home = null;
+    for (const layer of [...layers, outlineLayer]) if (layer) layer.encoded = null;
+  }
+
+  /** Whether anything lies on the added paper, or could be back there after an
+      undo or redo. */
+  function isAddedPaperUsed() {
+    const { x, y, width, height } = homeRect();
+    const right = x + width, bottom = y + height;
+    const { width: paperW, height: paperH } = layers[0].canvas;
+    const strips = [
+      [0, 0, paperW, y], [0, bottom, paperW, paperH - bottom],
+      [0, y, x, height], [right, y, paperW - right, height]
+    ].filter(([, , w, h]) => w > 0 && h > 0);
+    const isUsed = ({ ctx, isBackground }) => strips.some((strip) => {
+      const blank = isBackground ? WHITE : 0;
+      return new Uint32Array(ctx.getImageData(...strip).data.buffer).some((pixel) => pixel !== blank);
+    });
+    const isOut = (s) => s.x * dpr < x || s.x * dpr > right || s.y * dpr < y || s.y * dpr > bottom;
+    return stickers.some(isOut) ||
+      [...undoStack, ...redoStack].some((entry) => (entry.stickers
+        ? entry.before.some(isOut) || entry.after.some(isOut)
+        : entry.tiles.some((t) => t.tx < x || t.ty < y || t.tx + t.tw > right || t.ty + t.th > bottom))) ||
+      layers.some(isUsed) || (!!outlineLayer && isUsed(outlineLayer));
+  }
+
+  /** The pixels on paper of another size, moved by (dx, dy) device px. */
+  function movePixels(source, width, height, dx, dy, blank) {
+    const moved = new ImageData(width, height);
+    const to = new Uint32Array(moved.data.buffer);
+    const from = new Uint32Array(source.data.buffer);
+    if (blank) to.fill(blank);
+    const left = Math.max(0, -dx), right = Math.min(source.width, width - dx);
+    for (let y = Math.max(0, -dy); y < Math.min(source.height, height - dy); y++) {
+      to.set(from.subarray(y * source.width + left, y * source.width + right), (y + dy) * width + left + dx);
+    }
+    return moved;
+  }
+
+  /** Change the paper's size around the picture, which stays in the middle, with
+      its layers, stickers and undo steps. Not a change to the picture, so the
+      revision stays. Throws before anything has changed. */
+  function reshapePaper(width, height) {
+    const old = homeRect();
+    const size = home || { width: canvasWidth, height: canvasHeight };
+    const paperW = Math.floor(width * dpr), paperH = Math.floor(height * dpr);
+    const x = Math.floor((paperW - old.width) / 2), y = Math.floor((paperH - old.height) / 2);
+    const dx = x - old.x, dy = y - old.y;
+
+    const moveLayer = (layer, blank) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = paperW;
+      canvas.height = paperH;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) throw new Error('Not enough memory for more paper');
+      ctx.putImageData(movePixels(layerSnapshot(layer), paperW, paperH, dx, dy, blank), 0, 0);
+      return { canvas, ctx };
+    };
+    const moved = layers.map((layer) => {
+      const blank = layer.isBackground ? WHITE : 0;
+      const baseline = baselineFor(layer);
+      return {
+        layer, ...moveLayer(layer, blank),
+        baseline: baseline && movePixels(baseline, paperW, paperH, dx, dy, blank)
+      };
+    });
+    const movedOutline = outlineLayer && moveLayer(outlineLayer, 0);
+
+    // Nothing below fails: the paper changes as a whole or not at all
+    releaseStrokeBuffer();
+    clearRegionClip();
+    const isWhole = width === size.width && height === size.height;
+    home = isWhole ? null : { x, y, width: size.width, height: size.height };
+    canvasWidth = width;
+    canvasHeight = height;
+    for (const { layer, canvas, ctx, baseline } of moved) {
+      setupLayerCtx(ctx);
+      layer.canvas.width = layer.canvas.height = 0;   // frees its pixels now
+      layer.canvas = canvas;
+      layer.ctx = ctx;
+      baselines.set(layer.id, baseline || layerSnapshot(layer));
+    }
+    if (outlineLayer) {
+      outlineLayer = { ...outlineLayer, ...movedOutline, mask: wallMaskOf(movedOutline.ctx) };
+    }
+    if (dirtyHint) dirtyAnywhere = true;
+
+    const lists = new Map();   // undo entries share sticker lists
+    const moveList = (list) => {
+      if (!lists.has(list)) lists.set(list, list.map((s) => ({ ...s, x: s.x + dx / dpr, y: s.y + dy / dpr })));
+      return lists.get(list);
+    };
+    stickers = moveList(stickers);
+    for (const entry of [...undoStack, ...redoStack]) {
+      if (entry.stickers) {
+        entry.before = moveList(entry.before);
+        entry.after = moveList(entry.after);
+      } else {
+        for (const tile of entry.tiles) { tile.tx += dx; tile.ty += dy; }
+      }
+    }
+
+    applyDisplaySize();
+    updateFitScale();
+    if (paperMovedCb) paperMovedCb(dx / dpr, dy / dpr);
     composite();
     notifyLayersChanged();
   }
@@ -481,8 +697,11 @@ window.CanvasManager = (function () {
     notifyLayersChanged();
   }
 
-  /** Reset to a single white background layer (New Drawing / gallery load). */
-  function resetToSingleLayer() {
+  /** Reset to a single white background layer (New Drawing / gallery load).
+      shape: width / height of the paper, or nothing for paper that follows the
+      screen. */
+  function resetToSingleLayer(shape) {
+    paperShape = readShape(shape);
     layers = [];
     baselines.clear();
     resetHistory();
@@ -512,6 +731,11 @@ window.CanvasManager = (function () {
 
     composite();
     notifyLayersChanged();
+  }
+
+  /** A usable paper shape, or null. */
+  function readShape(shape) {
+    return Number.isFinite(shape) && shape >= 0.2 && shape <= 5 ? shape : null;
   }
 
   function onLayersChanged(cb) {
@@ -943,10 +1167,11 @@ window.CanvasManager = (function () {
     }
   }
 
-  /** PNG of one layer. Cached, so a save only re-encodes layers that changed. */
+  /** PNG of one layer, without unused added paper. Cached, so a save only
+      re-encodes layers that changed. */
   function encodeLayer(layer) {
     if (layer.encoded && !strokeActive) return layer.encoded;
-    const image = layer.canvas.toDataURL('image/png');
+    const image = (home ? cropToHome(layer.canvas) : layer.canvas).toDataURL('image/png');
     if (!image.startsWith(PNG_PREFIX)) throw new Error('Layer could not be encoded');
     if (!strokeActive) layer.encoded = image;
     return image;
@@ -955,12 +1180,14 @@ window.CanvasManager = (function () {
   /** Storable copy of the whole layer stack. Synchronous, so it can never mix
       two states of the picture. Throws rather than return a partial project. */
   function snapshotProject() {
-    const { width: pixelWidth, height: pixelHeight } = layers[0].canvas;
+    settleHome();
+    const { x: homeX, y: homeY, width: pixelWidth, height: pixelHeight } = homeRect();
+    const { width, height } = home || { width: canvasWidth, height: canvasHeight };
     assertProjectSize(pixelWidth, pixelHeight, layers.length + (outlineLayer ? 1 : 0));
     return {
       version: PROJECT_VERSION,
-      width: canvasWidth,
-      height: canvasHeight,
+      width,
+      height,
       dpr,
       pixelWidth,
       pixelHeight,
@@ -983,9 +1210,15 @@ window.CanvasManager = (function () {
       } : {}),
       // Optional field: left out when empty, like projects from before stickers
       ...(stickers.length ? {
-        stickers: stickers.map(({ emoji, x, y, size, opacity, svgId, rotation }) => (
-          { emoji, x, y, size, opacity, ...stickerExtras(svgId, rotation) }))
-      } : {})
+        stickers: stickers.map(({ emoji, x, y, size, opacity, svgId, rotation }) => ({
+          emoji,
+          x: home ? clamp(x - homeX / dpr, 0, width) : x,
+          y: home ? clamp(y - homeY / dpr, 0, height) : y,
+          size, opacity, ...stickerExtras(svgId, rotation)
+        }))
+      } : {}),
+      // Optional field: left out for paper that follows the screen
+      ...(paperShape !== null ? { paperShape } : {})
     };
   }
 
@@ -1095,7 +1328,8 @@ window.CanvasManager = (function () {
     }
     return {
       width, height, dpr: scale, activeLayer, layers: prepared, stickers: preparedStickers,
-      outline: preparedOutline, magicLines: !!outline && outline.magicLines === true
+      outline: preparedOutline, magicLines: !!outline && outline.magicLines === true,
+      paperShape: readShape(project.paperShape)
     };
   }
 
@@ -1105,6 +1339,8 @@ window.CanvasManager = (function () {
     clearRegionClip();
     outlineLayer = prepared.outline || null;
     magicLines = !!prepared.magicLines;
+    paperShape = prepared.paperShape;
+    home = null;
     canvasWidth = prepared.width;
     canvasHeight = prepared.height;
     dpr = prepared.dpr;
@@ -1122,6 +1358,7 @@ window.CanvasManager = (function () {
     markChanged();
     composite();
     notifyLayersChanged();
+    followSpace();
   }
 
   // ═══════════════════════════════════════════════════════════
@@ -1177,6 +1414,7 @@ window.CanvasManager = (function () {
       rafId = null;
     }
     composite();
+    if (followLater) settle();   // after the caller has recorded the stroke
   }
 
   // ═══════════════════════════════════════════════════════════
@@ -1843,10 +2081,11 @@ window.CanvasManager = (function () {
   // ═══════════════════════════════════════════════════════════
 
   /** Full reset: single white layer, empty history. */
-  function clearCanvas() {
-    resetToSingleLayer();
+  function clearCanvas(shape) {
+    resetToSingleLayer(shape);
   }
 
+  /** Everything visible on one canvas, without unused added paper. */
   function flatten() {
     const flat = document.createElement('canvas');
     flat.width = canvasWidth * dpr;
@@ -1862,7 +2101,17 @@ window.CanvasManager = (function () {
     fctx.globalAlpha = 1;
     drawOutline(fctx);
     drawStickers(fctx, stickers);
-    return flat;
+    settleHome();
+    return home ? cropToHome(flat) : flat;
+  }
+
+  function cropToHome(canvas) {
+    const { x, y, width, height } = homeRect();
+    const cropped = document.createElement('canvas');
+    cropped.width = width;
+    cropped.height = height;
+    cropped.getContext('2d').drawImage(canvas, -x, -y);
+    return cropped;
   }
 
   function exportPNG() {
@@ -1879,9 +2128,10 @@ window.CanvasManager = (function () {
     maxSize = maxSize || 200;
     const flat = flatten();
     const thumb = document.createElement('canvas');
-    const scale = Math.min(maxSize / canvasWidth, maxSize / canvasHeight);
-    thumb.width = Math.max(1, Math.floor(canvasWidth * scale));
-    thumb.height = Math.max(1, Math.floor(canvasHeight * scale));
+    const { width, height } = home || { width: canvasWidth, height: canvasHeight };
+    const scale = Math.min(maxSize / width, maxSize / height);
+    thumb.width = Math.max(1, Math.floor(width * scale));
+    thumb.height = Math.max(1, Math.floor(height * scale));
     thumb.getContext('2d').drawImage(flat, 0, 0, thumb.width, thumb.height);
     return thumb.toDataURL('image/png', 0.7);
   }
@@ -1955,6 +2205,7 @@ window.CanvasManager = (function () {
     init,
     resize,
     onBeforeRefit,
+    onPaperMoved,
     // canvas/coords
     getCanvas,
     getCtx,

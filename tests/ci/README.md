@@ -12,9 +12,9 @@ On a fresh Linux runner, add `--with-deps` to the browser install command.
 
 The build stages tracked files under `tests/ci/site/` using the current Firebase Hosting exclusions. Add new files to Git before testing. Review the public file allowlist in `build.mjs` when introducing new asset types. The generated site and test dependencies are excluded from Hosting.
 
-Playwright serves that directory on loopback and simulates Firebase clean URL redirects. Fresh desktop and phone-sized Chromium sessions reload offline before running the art desk checks. Separate sessions test editable projects, movable stickers and crash recovery both online and offline. The drawing safety suite folds and unfolds the screen, sends real touches and reloads mid-drawing; it only runs through `browser.mjs`.
+Playwright serves that directory on loopback and simulates Firebase clean URL redirects. Fresh desktop and phone-sized Chromium sessions reload offline before running the art desk checks. Separate sessions test editable projects, movable stickers and crash recovery both online and offline. The drawing safety suite folds and unfolds the screen, sends real touches and reloads mid-drawing; it only runs through `browser.mjs`. So does `paper-shape`, which turns the screen around a drawing and tries every shape of paper.
 
-`safe-area.mjs` emulates device insets (status bar, side camera column, home indicator) at iPhone, iPhone Duo and iPad sizes and checks that controls and paper stay clear of them. Without insets the paper must keep its recorded sizes. `SHOTS=<folder> node safe-area.mjs` also saves a picture of every screen.
+`safe-area.mjs` emulates device insets (status bar, side camera column, home indicator) at iPhone, iPhone Duo and iPad sizes and checks that controls and paper stay clear of them. Without insets the paper must keep its recorded sizes. On a Duo the tools must be in the clock's column, clear of whatever iOS reports there. `ONLY=duo-outer node safe-area.mjs` checks just the layouts with that name. `SHOTS=<folder> node safe-area.mjs` also saves a picture of every screen.
 
 `native-web.mjs` builds the iOS app's web folder, checks what may go in, and runs the app from it under its Content-Security-Policy. It also empties the web storage and checks that the art comes back from the app's files.
 

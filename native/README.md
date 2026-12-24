@@ -61,6 +61,11 @@ permission and shows only the library. Neither ready-made option was good enough
 - The web file input always adds "Take Photo" on a device with a camera, and an
   app can only replace that menu from iOS 18.4. This app starts at 18.2.
 
+**Clock and camera.** On an iPhone Duo they stand in a column that is free for an
+app's tools otherwise. CSS safe areas give only the width of that column, so
+`ScreenAreasPlugin.swift` tells the page what iOS covers in it, and
+`layoutScreenEdges()` in `js/app.js` puts the tools in the rest.
+
 **Saved art.** Art files are in `Library/art`, which iOS keeps and includes in
 device backups. The Filesystem plugin replaces a file by deleting the old one
 first, so a kill at that moment would lose both. `js/native.js` renames the old

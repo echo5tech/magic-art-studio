@@ -283,6 +283,7 @@
     const saved = picture();
     const art = await saveNewArtwork();
     click('#btn-new');
+    click('#paperScreen');
     await confirmUntil(() => !cm.isDirty(), 'New did not provide a blank sheet');
     check(picture() === blank, 'New gives completely blank paper');
 

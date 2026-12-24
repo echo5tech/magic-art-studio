@@ -27,8 +27,8 @@ const origin = 'http://127.0.0.1:' + server.address().port;
 let browser;
 try {
   browser = await chromium.launch();
-  async function session(width, height, mode, offline) {
-    const context = await browser.newContext({ viewport: { width, height }, hasTouch: width < 500 });
+  async function session(width, height, mode, offline, options) {
+    const context = await browser.newContext({ viewport: { width, height }, hasTouch: width < 500, ...options });
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -135,6 +135,17 @@ try {
     });
   }
 
+  // Turning needs real viewport changes too, and device pixels that don't divide evenly
+  for (const [width, height, mode, deviceScaleFactor] of [[466, 678, 'kids', 1], [402, 874, 'kids', 3], [412, 915, 'studio', 2.625], [820, 1180, 'studio', 2]]) {
+    job('paper-shape ' + width + ' ' + mode, async () => {
+      const { context, page, errors } = await session(width, height, mode, false, { deviceScaleFactor });
+      await page.exposeFunction('testViewport', (width, height) => page.setViewportSize({ width, height }));
+      await run(page, 'paper-shape');
+      assert.deepEqual(errors, []);
+      await context.close();
+    });
+  }
+
   // Pictures from before layers were stored must never be written over by the
   // smaller copy on a phone's paper just because they were opened.
   job('flat picture', async () => {
@@ -167,8 +178,8 @@ try {
     };
     const startNew = async () => {
       await page.evaluate(() => document.getElementById('btn-new').click());
-      await page.locator('#confirmDialog.visible').waitFor();
-      await page.evaluate(() => document.getElementById('confirmOk').click());
+      await page.locator('#paperModal.visible').waitFor();
+      await page.evaluate(() => document.getElementById('paperScreen').click());
       await page.waitForFunction(() => !window.CanvasManager.isDirty());
     };
     const openIt = async () => {

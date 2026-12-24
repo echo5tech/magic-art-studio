@@ -27,6 +27,9 @@ const CASES = [
   ['duo-half-right', 475, 669, [0, 84, 34, 0]],
   ['duo-half-left', 475, 669, [0, 0, 34, 84]],
   ['duo-half-tall', 334, 951, [82, 0, 34, 0]],
+  // Folded and on its side: the column stays on the camera's side
+  ['duo-outer-land', 678, 466, [0, 84, 21, 0]],
+  ['duo-outer-land-mirrored', 678, 466, [0, 0, 21, 84]],
   // The website also runs sideways on phones, and the app on any iPad
   ['iphone-land', 874, 402, [0, 62, 21, 62]],
   ['ipad-land', 1376, 1032, [32, 0, 20, 0]],
@@ -41,7 +44,7 @@ const BASELINE = [
 ];
 
 /** Runs in the page: problems with the visible controls inside `scope`. */
-function inspect({ scope, insets, minTarget }) {
+function inspect({ scope, insets, minTarget, duo }) {
   const [top, right, bottom, left] = insets;
   const problems = [];
   const label = e => (e.id ? '#' + e.id : '.' + String(e.className).split(' ')[0] + '[' + (e.getAttribute('aria-label') || e.textContent.trim()).replace(/\s+/g, ' ').slice(0, 20) + ']');
@@ -58,9 +61,12 @@ function inspect({ scope, insets, minTarget }) {
     const r = e.getBoundingClientRect();
     // What scrolling and clipping ancestors leave visible
     const v = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
-    let scrolls = false;
+    let scrolls = false, escapes = getComputedStyle(e).position === 'absolute';
     for (let p = e.parentElement; p; p = p.parentElement) {
       const s = getComputedStyle(p);
+      // An absolute box is not clipped by what lies between it and its containing block
+      if (escapes && s.position === 'static') continue;
+      escapes = s.position === 'absolute';
       if (s.overflowX !== 'visible' || s.overflowY !== 'visible') {
         const q = p.getBoundingClientRect();
         if (/auto|scroll/.test(s.overflowY) && p.scrollHeight > p.clientHeight + 1 && !p.matches('.toolbar__tools')) scrolls = true;
@@ -74,7 +80,9 @@ function inspect({ scope, insets, minTarget }) {
     if (cut > 1 && !scrolls) problems.push(label(e) + ' is clipped by ' + cut.toFixed(1) + 'px');
     if (v.right - v.left < 1 || v.bottom - v.top < 1) continue; // scrolled away
     const into = Math.max(top - v.top, left - v.left, v.right - (innerWidth - right), v.bottom - (innerHeight - bottom));
-    if (into > 0.5) problems.push(label(e) + ' is ' + into.toFixed(1) + 'px inside an inset');
+    // On a Duo the tools, and upright the header, share the clock's edge: see edgeProblems
+    const shares = duo && (e.closest('.rail .tool-dock') || e.closest('.topline .toolbar'));
+    if (into > 0.5 && !(shares && v.bottom <= innerHeight - bottom)) problems.push(label(e) + ' is ' + into.toFixed(1) + 'px inside an inset');
     if (minTarget) {
       // Small visuals widen their tap area with an absolute pseudo-element
       const grow = Math.max(0, ...['::before', '::after'].map(p => {
@@ -109,6 +117,29 @@ function inView(selector) {
   return r.bottom <= innerHeight && [r.top + 2, r.bottom - 2].every(y => e.contains(document.elementFromPoint(r.left + r.width / 2, y)));
 }
 
+/** Runs in the page: controls that lie under the clock or the camera, and tools that
+    are not in the column beside them. `taken` is what iOS covers: [x, y, right, bottom]. */
+function edgeProblems({ taken, rail, topline }) {
+  const problems = [];
+  const classes = document.body.classList;
+  if (classes.contains('rail') !== !!rail || (rail && !classes.contains('rail-' + rail))) problems.push('the tools are not in the ' + (rail || 'usual place'));
+  if (classes.contains('topline') !== !!topline) problems.push('the header is on the wrong line');
+  for (const e of document.querySelectorAll('.toolbar button, .toolbar .brand-copy, .tool-dock button, .pocket-palette button, .desk-footer button')) {
+    const r = e.getBoundingClientRect();
+    if (!r.width || !e.checkVisibility({ visibilityProperty: true })) continue;
+    for (const [x, y, right, bottom] of taken) {
+      if (r.left < right && r.right > x && r.top < bottom && r.bottom > y) problems.push((e.id || e.className) + ' is under the clock or camera');
+    }
+  }
+  if (rail) {
+    const tools = [...document.querySelectorAll('.tool-dock .dock-tool')].map(e => e.getBoundingClientRect());
+    if (tools.some(r => r.bottom > innerHeight || r.top < 0) || tools.at(-1).bottom - tools[0].top < 300) problems.push('the tools do not fit');
+  }
+  return problems;
+}
+const DUO_CLOCK = { 'duo-outer': [382, 0, 466, 150], 'duo-inner-land': [867, 25, 951, 98], 'duo-inner-land-mirrored': [0, 25, 84, 98],
+  'duo-inner-port': [540, 20, 669, 70], 'duo-half-right': [391, 25, 475, 98], 'duo-half-left': [0, 25, 84, 98] };
+
 const DESK = '.toolbar, .tool-dock, .desk-footer, .pocket-palette, .zoom-controls, .panel-collapse-btn, .studio-scrub-rail, .side-panel, .canvas-area';
 // Everything that opens over the desk
 const click = id => page => page.evaluate(id => document.getElementById(id).click(), id);
@@ -133,6 +164,7 @@ const SURFACES = [
   ['gallery', click('btn-gallery'), '#galleryModal', click('galleryClose')],
   ['grownups', show('grownupsModal'), '#grownupsModal', hide('grownupsModal')],
   ['gate', page => page.evaluate(() => { window.ParentGate.request(); }), '#parentGate, .parent-gate', click('parentGateCancel')],
+  ['paper', show('paperModal'), '#paperModal', hide('paperModal')],
   ['confirm', show('confirmDialog'), '#confirmDialog', hide('confirmDialog')],
   ['welcome', show('welcomeOverlay'), '#welcomeOverlay', hide('welcomeOverlay')],
   ['mixer', page => page.evaluate(() => window.PaintMixer.open('#9173C9', () => {})), '#paintMixerModal',
@@ -193,6 +225,8 @@ const settle = (page, refit = false) => page.evaluate(async refit => {
 }, refit);
 
 const failures = [];
+// ONLY=<text> checks the layouts whose name contains it, such as duo-outer
+const only = process.env.ONLY;
 const report = (label, problems) => problems.forEach(problem => failures.push(label + ': ' + problem));
 
 function paperProblems(p, width, height, [top, right, bottom, left]) {
@@ -205,7 +239,7 @@ function paperProblems(p, width, height, [top, right, bottom, left]) {
 
 const jobs = [];
 for (const mode of ['kids', 'studio']) {
-  for (const [width, height, paperWidth, paperHeight] of BASELINE) {
+  for (const [width, height, paperWidth, paperHeight] of only ? [] : BASELINE) {
     jobs.push(async () => {
       const label = `${width}x${height} ${mode} without insets`;
       const { context, page } = await open(width, height, [0, 0, 0, 0], mode);
@@ -218,7 +252,7 @@ for (const mode of ['kids', 'studio']) {
       await context.close();
     });
   }
-  for (const [name, width, height, insets] of CASES) {
+  for (const [name, width, height, insets] of CASES.filter(([name]) => !only || name.includes(only))) {
     const overlay = width < 768 || height <= 500;
     jobs.push(async () => {
       const label = `${name} ${width}x${height} ${mode}`;
@@ -230,7 +264,12 @@ for (const mode of ['kids', 'studio']) {
         await page.screenshot({ path: `${shots}/${name}-${mode}${suffix}.png` });
       };
       report(label, paperProblems(await page.evaluate(paper), width, height, insets));
-      report(label, await page.evaluate(inspect, { scope: DESK, insets, minTarget }));
+      report(label, await page.evaluate(inspect, { scope: DESK, insets, minTarget, duo: name.startsWith('duo') }));
+      report(label, await page.evaluate(edgeProblems, {
+        taken: DUO_CLOCK[name] ? [DUO_CLOCK[name]] : [],
+        rail: insets[1] === 84 ? 'right' : insets[3] === 84 ? 'left' : '',
+        topline: name === 'duo-inner-port',
+      }));
       await shot('');
       for (const [surface, show, scope, close, { when, onScreen } = {}] of SURFACES) {
         if (when === 'overlay' && !overlay) continue;
@@ -238,7 +277,7 @@ for (const mode of ['kids', 'studio']) {
         if (when === 'studio-docked' && overlay) continue;
         await show(page);
         await settle(page, surface === 'collapsed');
-        report(label + ' ' + surface, await page.evaluate(inspect, { scope, insets, minTarget }));
+        report(label + ' ' + surface, await page.evaluate(inspect, { scope, insets, minTarget, duo: name.startsWith('duo') }));
         if (onScreen && !await page.evaluate(inView, onScreen)) report(label + ' ' + surface, [onScreen + ' is not in view']);
         await shot('-' + surface);
         await close(page);
@@ -277,15 +316,55 @@ for (const [width, height] of [[667, 375], [874, 402], [956, 440], [568, 320]]) 
 // Insets can arrive after the page has loaded, and change on a fold
 jobs.push(async () => {
   const { context, page, cdp } = await open(951, 669, [0, 0, 0, 0], 'kids');
-  const before = await page.evaluate(paper);
   for (const insets of [[0, 84, 34, 0], [0, 0, 34, 84]]) {
     await setInsets(cdp, insets);
     await settle(page, true);
     const p = await page.evaluate(paper);
     report('late insets', paperProblems(p, 951, 669, insets));
-    if (p.width >= before.width) report('late insets', ['the paper did not refit']);
+    if (!await page.evaluate(side => document.body.classList.contains('rail-' + side), insets[1] ? 'right' : 'left')) report('late insets', ['the tools did not move']);
   }
   await context.close();
+});
+
+// iOS says where the clock and camera are: the tools take what is left of the column
+jobs.push(async () => {
+  const cases = [
+    // size, insets, what iOS reports, column, first and last tool stay between
+    ['live activity', 466, 678, [0, 84, 34, 0], [[388, 12, 70, 210]], 'right', 222, 644],
+    ['camera below', 678, 466, [0, 84, 21, 0], [[600, 400, 60, 60]], 'right', 8, 400],
+    ['camera above', 678, 466, [0, 0, 21, 84], [[18, 6, 60, 60]], 'left', 66, 445],
+    ['no room', 466, 678, [0, 84, 34, 0], [[388, 12, 70, 420]], '', 0, 678],
+    ['bar over the screen', 466, 678, [0, 84, 34, 0], [[0, 0, 466, 30]], 'right', 152, 644],
+    ['clock above', 669, 951, [82, 0, 34, 0], [[500, 20, 160, 50]], 'top', 0, 951],
+    ['camera in the header', 669, 951, [82, 0, 34, 0], [[300, 20, 60, 60]], '', 0, 951],
+  ];
+  for (const [name, width, height, insets, areas, place, from, to] of cases) {
+    const context = await browser.newContext({ viewport: { width, height }, serviceWorkers: 'block', reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    await page.addInitScript(areas => {
+      window.Capacitor = {
+        isNativePlatform: () => true,
+        nativePromise: async plugin => {
+          if (plugin === 'ScreenAreas') return { areas: areas.map(([x, y, width, height]) => ({ x, y, width, height })) };
+          throw Object.assign(new Error('missing'), { code: 'OS-PLUG-FILE-0008' });
+        },
+      };
+    }, areas);
+    await setInsets(await context.newCDPSession(page), insets);
+    await page.goto(origin + '/?mode=kids');
+    await page.waitForFunction(() => !!window.CanvasManager?.getCanvas());
+    await settle(page, true);
+    report(name, await page.evaluate(edgeProblems, {
+      taken: areas.filter(area => area[2] < width / 2 && place).map(([x, y, w, h]) => [x, y, x + w, y + h]),
+      rail: place === 'top' ? '' : place, topline: place === 'top',
+    }));
+    const [top, bottom] = await page.evaluate(() => {
+      const tools = [...document.querySelectorAll('.tool-dock .dock-tool')].map(e => e.getBoundingClientRect());
+      return [tools[0].top, tools.at(-1).bottom];
+    });
+    if (top < from || bottom > to) report(name, [`the tools are from ${top} to ${bottom}`]);
+    await context.close();
+  }
 });
 
 // Long presses and drags must not lift pictures, buttons or links off the page

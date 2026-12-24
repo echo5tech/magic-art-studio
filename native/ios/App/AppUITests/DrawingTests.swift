@@ -64,23 +64,43 @@ final class DrawingTests: XCTestCase {
                 XCTAssertTrue(app.wait(for: .runningForeground, timeout: 60), "The app was lost on the \(name) display")
                 attach("duo-\(name)")
             }
-            // Open, the Duo ignores the portrait lock of iPhone apps
             rotate(.landscapeLeft)
             attach("duo-inner-rotated")
             rotate(.portrait)
             return
         }
         #endif
-        rotate(.landscapeLeft)
-        let size = app.windows.firstMatch.frame.size
-        attach("landscape")
-        if UIDevice.current.userInterfaceIdiom == .pad {
-            XCTAssertGreaterThan(size.width, size.height, "The iPad app must rotate")
-        } else {
-            XCTAssertGreaterThan(size.height, size.width, "The iPhone app must stay in portrait")
+        // Both ways: the camera of a folded Duo goes to the bottom or to the top
+        for (name, orientation) in [("landscape", UIDeviceOrientation.landscapeLeft), ("landscape-other-way", .landscapeRight)] {
+            rotate(orientation)
+            let size = app.windows.firstMatch.frame.size
+            attach(name)
+            XCTAssertGreaterThan(size.width, size.height, "The app must turn with the device")
         }
         rotate(.portrait)
+        let size = app.windows.firstMatch.frame.size
         attach("portrait-again")
+        XCTAssertGreaterThan(size.height, size.width, "The app must turn back")
+    }
+
+    /// A folded Duo has its clock in a column on the right. The tools share it, so
+    /// iOS must let touches there through to the app.
+    func testToolsBesideTheClockCanBeTapped() throws {
+        openPaper()
+        let window = app.windows.firstMatch.frame
+        let crayon = app.buttons["Crayon"].firstMatch
+        XCTAssertTrue(crayon.waitForExistence(timeout: 20))
+        try XCTSkipUnless(window.width > 440 && window.width < 500, "Only a folded Duo has this column")
+        XCTAssertGreaterThan(crayon.frame.minX, window.width - 90, "The tools are not in the column")
+        let brush = app.buttons["Brush"].firstMatch
+        for tool in [crayon, brush, crayon] {
+            let before = XCUIScreen.main.screenshot()
+            tool.tap()
+            pause(1)
+            let after = XCUIScreen.main.screenshot()
+            XCTAssertGreaterThan(try column(before).difference(from: column(after)), 0.02, "Tapping \(tool.label) did nothing")
+        }
+        attach("crayon-chosen")
     }
 
     // MARK: - Steps
@@ -132,8 +152,20 @@ final class DrawingTests: XCTestCase {
         XCTFail("The screen stayed black")
     }
 
-    /// One picture for each display that is on.
+    /// The right fifth of the screen.
+    private func column(_ screenshot: XCUIScreenshot) throws -> Pixels {
+        let image = try XCTUnwrap(screenshot.image.cgImage)
+        let area = CGRect(x: image.width * 4 / 5, y: 0, width: image.width / 5, height: image.height)
+        return Pixels(try XCTUnwrap(image.cropping(to: area)))
+    }
+
+    /// One picture for each display that is on, and where iOS says its clock and
+    /// camera are.
     private func attach(_ name: String) {
+        let areas = XCTAttachment(string: "\(app.windows.firstMatch.frame.size) \(app.webViews.firstMatch.identifier)")
+        areas.name = "\(name)-areas"
+        areas.lifetime = .keepAlways
+        add(areas)
         let screens = XCUIScreen.screens
         for (index, screen) in screens.enumerated() {
             let attachment = XCTAttachment(screenshot: screen.screenshot())

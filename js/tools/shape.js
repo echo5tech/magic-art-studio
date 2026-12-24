@@ -500,6 +500,11 @@ window.Tools.Shape = (() => {
       };
     },
 
+    /** Everything on the paper moved by (dx, dy) logical px, this shape too. */
+    movePaper(dx, dy) {
+      if (pendingShape) pendingShape = { ...pendingShape, cx: pendingShape.cx + dx, cy: pendingShape.cy + dy };
+    },
+
     // ── Pointer handlers ──────────────────────────────────────────
 
     onPointerDown(ctx, x, y, state) {

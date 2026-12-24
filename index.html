@@ -11,7 +11,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <title>Magic Art Studio ✨</title>
   <link rel="stylesheet" href="styles.css?v=19">
-  <link rel="stylesheet" href="studio.css?v=11">
+  <link rel="stylesheet" href="studio.css?v=12">
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-title" content="Art Studio">
@@ -401,6 +401,45 @@
       </div>
     </div>
 
+    <!-- ===== New Paper Modal ===== -->
+    <div class="modal-overlay" id="paperModal" role="dialog" aria-modal="true" aria-labelledby="paperTitle">
+      <div class="modal paper-modal">
+        <div class="modal__header">
+          <h2 class="modal__title" id="paperTitle"><span aria-hidden="true">📄</span> Pick your paper</h2>
+          <button class="modal__close" id="paperClose" aria-label="Keep drawing">✕</button>
+        </div>
+        <div class="modal__body">
+          <p class="paper-note" id="paperKeepNote" hidden><span aria-hidden="true">💾</span> We’ll keep this picture in My art.</p>
+          <div class="paper-choices">
+            <button type="button" class="template-item paper-choice" id="paperScreen" data-paper="screen">
+              <span class="paper-choice__space" aria-hidden="true"><svg viewBox="0 0 80 80"><rect class="paper-choice__device" x="6" y="16" width="68" height="48" rx="8"/><rect class="paper-choice__paper" x="12" y="22" width="56" height="36" rx="3"/><path class="paper-choice__arrows" d="M20 38v-8h9M60 42v8h-9M21 31l9 7M59 49l-9-7"/></svg></span>
+              <span class="template-item__label">My screen</span>
+            </button>
+            <button type="button" class="template-item paper-choice" data-paper="1:1">
+              <span class="paper-choice__space" aria-hidden="true"><span class="paper-choice__sheet" style="width:66px;height:66px"></span></span>
+              <span class="template-item__label">Square</span>
+            </button>
+            <button type="button" class="template-item paper-choice" data-paper="3:4">
+              <span class="paper-choice__space" aria-hidden="true"><span class="paper-choice__sheet" style="width:57px;height:76px"></span></span>
+              <span class="template-item__label">Tall</span>
+            </button>
+            <button type="button" class="template-item paper-choice" data-paper="4:3">
+              <span class="paper-choice__space" aria-hidden="true"><span class="paper-choice__sheet" style="width:76px;height:57px"></span></span>
+              <span class="template-item__label">Wide</span>
+            </button>
+            <button type="button" class="template-item paper-choice studio-only" data-paper="9:16">
+              <span class="paper-choice__space" aria-hidden="true"><span class="paper-choice__sheet" style="width:50px;height:88px"></span></span>
+              <span class="template-item__label">Extra tall</span>
+            </button>
+            <button type="button" class="template-item paper-choice studio-only" data-paper="16:9">
+              <span class="paper-choice__space" aria-hidden="true"><span class="paper-choice__sheet" style="width:88px;height:50px"></span></span>
+              <span class="template-item__label">Extra wide</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- ===== Template Modal ===== -->
     <div class="modal-overlay" id="templateModal" role="dialog" aria-modal="true" aria-labelledby="templateTitle">
       <div class="modal">
@@ -485,7 +524,7 @@
 
   <!-- Scripts -->
   <script src="js/native.js?v=1"></script>
-  <script src="js/canvas-manager.js?v=17"></script>
+  <script src="js/canvas-manager.js?v=18"></script>
   <script src="js/stickers.js?v=6"></script>
   <script src="js/tools/paintbrush.js?v=6"></script>
   <script src="js/tools/pencil.js?v=6"></script>
@@ -500,7 +539,7 @@
   <script src="js/tools/eraser.js?v=6"></script>
   <script src="js/tools/fill.js?v=6"></script>
   <script src="js/tools/eyedropper.js?v=2"></script>
-  <script src="js/tools/shape.js?v=7"></script>
+  <script src="js/tools/shape.js?v=8"></script>
   <script src="js/tools/spray.js?v=4"></script>
   <script src="js/tools/glow-brush.js?v=4"></script>
   <script src="js/tools/text.js?v=3"></script>
@@ -515,7 +554,7 @@
   <script src="js/paint-mixer.js?v=1"></script>
   <script src="js/starter-cards.js?v=1"></script>
   <script src="js/parent-gate.js?v=1"></script>
-  <script src="js/app.js?v=33"></script>
+  <script src="js/app.js?v=34"></script>
   <script src="js/pwa.js?v=2"></script>
 </body>
 </html>
