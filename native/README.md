@@ -93,6 +93,9 @@ builds for the simulator with Xcode 27.2, runs the UI tests on an iPhone, a
 13-inch iPad and an iPhone Duo, and stores the pictures as the artifact
 `ios-screenshots-<commit>`.
 
+XCTest cannot turn a Duo simulator in Xcode 27.2, so `DuoTurn.swift` does it in
+the way Xcode's own Duo controls do. That is private to Apple: tests only.
+
 The tests do not unfold the Duo yet. That needs `XCUIHinge` from Xcode 27.3, and
 GitHub's runners have only its release candidate, without simulators for it. Once
 they do, change `DEVELOPER_DIR` in the workflow and add

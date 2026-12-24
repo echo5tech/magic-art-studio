@@ -1092,7 +1092,7 @@
         .map((r) => [r.y - 4, r.y + r.height + 4]);
       // Folded and on its side the camera is at the top or the bottom of the column,
       // depending on the way it was turned. Upright, the clock is always below it.
-      const known = height > 500 ? [[0, 152]] : told.length ? [] : [[0, 64], [height - 64, height]];
+      const known = height > 500 ? [[0, 178]] : told.length ? [] : [[0, 64], [height - 64, height]];
       gap = longestGap([[0, 8], ...known, ...told, [height - Math.max(bottom, 8), height]], height);
       if (gap[1] - gap[0] < DOCK_MIN) side = '';   // no room, as with a big Live Activity
     }

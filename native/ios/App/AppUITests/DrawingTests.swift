@@ -11,7 +11,7 @@ final class DrawingTests: XCTestCase {
 
     override func setUp() async throws {
         continueAfterFailure = false
-        XCUIDevice.shared.orientation = .portrait
+        try turn(.portrait)
         // The outer display is a phone. The inner one gets its own pictures.
         #if HINGE
         XCUIDevice.shared.hinge?.angle = 0
@@ -64,44 +64,47 @@ final class DrawingTests: XCTestCase {
                 XCTAssertTrue(app.wait(for: .runningForeground, timeout: 60), "The app was lost on the \(name) display")
                 attach("duo-\(name)")
             }
-            rotate(.landscapeLeft)
+            try rotate(.landscapeLeft)
             attach("duo-inner-rotated")
-            rotate(.portrait)
+            try rotate(.portrait)
             return
         }
         #endif
         // Both ways: the camera of a folded Duo goes to the bottom or to the top
         for (name, orientation) in [("landscape", UIDeviceOrientation.landscapeLeft), ("landscape-other-way", .landscapeRight)] {
-            rotate(orientation)
+            try rotate(orientation)
             let size = app.windows.firstMatch.frame.size
             attach(name)
             XCTAssertGreaterThan(size.width, size.height, "The app must turn with the device")
         }
-        rotate(.portrait)
+        try rotate(.portrait)
         let size = app.windows.firstMatch.frame.size
         attach("portrait-again")
         XCTAssertGreaterThan(size.height, size.width, "The app must turn back")
     }
 
-    /// A folded Duo has its clock in a column on the right. The tools share it, so
-    /// iOS must let touches there through to the app.
+    /// A folded Duo has its clock and camera in a column on the right, upright and
+    /// on its side. The tools share it, so iOS must let touches there through.
     func testToolsBesideTheClockCanBeTapped() throws {
+        try XCTSkipUnless(DuoTurn.isDuo, "Only a folded Duo has this column")
         openPaper()
-        let window = app.windows.firstMatch.frame
-        let crayon = app.buttons["Crayon"].firstMatch
+        // WebKit shows a button that can stay pressed as a switch
+        let crayon = app.switches["Crayon"].firstMatch
+        let eraser = app.switches["Eraser"].firstMatch
         XCTAssertTrue(crayon.waitForExistence(timeout: 20))
-        try XCTSkipUnless(window.width > 440 && window.width < 500, "Only a folded Duo has this column")
-        XCTAssertGreaterThan(crayon.frame.minX, window.width - 90, "The tools are not in the column")
-        // Neither opens a panel, which would lie over the tools
-        let eraser = app.buttons["Eraser"].firstMatch
-        for tool in [crayon, eraser, crayon] {
-            let before = XCUIScreen.main.screenshot()
-            tool.tap()
-            pause(1)
-            let after = XCUIScreen.main.screenshot()
-            XCTAssertGreaterThan(try column(before).difference(from: column(after)), 0.01, "Tapping \(tool.label) did nothing")
+        for (name, orientation) in [("upright", UIDeviceOrientation.portrait), ("side", .landscapeLeft), ("other-side", .landscapeRight)] {
+            try rotate(orientation)
+            attach("tools-\(name)")
+            let window = app.windows.firstMatch.frame
+            XCTAssertEqual(window.width > window.height, orientation != .portrait, "\(name): the app did not turn")
+            XCTAssertGreaterThan(crayon.frame.minX, window.width - 90, "\(name): the tools are not in the column")
+            // Neither opens a panel, which would lie over the tools
+            for tool in [eraser, crayon, eraser, crayon] {
+                tool.tap()
+                let isChosen = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: tool)
+                XCTAssertEqual(XCTWaiter().wait(for: [isChosen], timeout: 5), .completed, "\(name): tapping \(tool.label) did nothing")
+            }
         }
-        attach("crayon-chosen")
     }
 
     // MARK: - Steps
@@ -132,9 +135,14 @@ final class DrawingTests: XCTestCase {
         pause(1)
     }
 
-    private func rotate(_ orientation: UIDeviceOrientation) {
+    private func turn(_ orientation: UIDeviceOrientation) throws {
         XCUIDevice.shared.orientation = orientation
-        pause(3)
+        if DuoTurn.isDuo { try DuoTurn.turn(to: orientation) }
+    }
+
+    private func rotate(_ orientation: UIDeviceOrientation) throws {
+        try turn(orientation)
+        pause(DuoTurn.isDuo ? 5 : 3)
     }
 
     private func pause(_ seconds: TimeInterval) {
@@ -151,13 +159,6 @@ final class DrawingTests: XCTestCase {
             pause(5)
         }
         XCTFail("The screen stayed black")
-    }
-
-    /// The right fifth of the screen.
-    private func column(_ screenshot: XCUIScreenshot) throws -> Pixels {
-        let image = try XCTUnwrap(screenshot.image.cgImage)
-        let area = CGRect(x: image.width * 4 / 5, y: 0, width: image.width / 5, height: image.height)
-        return Pixels(try XCTUnwrap(image.cropping(to: area)))
     }
 
     /// One picture for each display that is on, and where iOS says its clock and

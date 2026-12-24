@@ -22,6 +22,15 @@ final class ArtBridgeViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(PhotoPickerPlugin())
         bridge?.registerPluginInstance(ScreenAreasPlugin())
     }
+
+    /// During a turn iOS can still give the areas of the way the device was held
+    /// before, so they are read again when it is done.
+    override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+            (self?.webView as? ArtWebView)?.noteTakenAreas()
+        }
+    }
 }
 
 /// Selected text would offer Look Up, Search Web and Share. They lead out of the
@@ -55,7 +64,7 @@ final class ArtWebView: WKWebView {
         noteTakenAreas()
     }
 
-    private func noteTakenAreas() {
+    func noteTakenAreas() {
         let areas = takenAreas()
         guard areas != lastTakenAreas else { return }
         lastTakenAreas = areas
