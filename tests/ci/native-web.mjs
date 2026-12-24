@@ -270,10 +270,12 @@ try {
       let olderDesk;
       await app.start();
       for (const y of [.3, .6]) {
-        const before = json('art', 1);
+        const before = [json('art', 1), json('desk', 'current')];
         await line(y);
         await app.click('btn-save');
-        await app.until(() => json('art', 1) !== before && files.get(json('desk', 'current'))?.includes('"gallerySaved":true'), 'A version was not written');
+        // The desk is written after the picture, and the previous one says it is saved too
+        await app.until(() => json('art', 1) !== before[0] && json('desk', 'current') !== before[1] &&
+          files.get(json('desk', 'current'))?.includes('"gallerySaved":true'), 'A version was not written');
         olderDesk = olderDesk || new Map([...files].filter(([path]) => path.startsWith('art/desk/')));
         versions.push(await picture());
       }
