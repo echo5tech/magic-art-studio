@@ -138,6 +138,9 @@ window.CanvasManager = (function () {
   // device px, its size in logical px. Null when nothing was added. The addition
   // only becomes part of the picture (saved, shared) once something is on it.
   let home = null;
+  // Stickers the picture's edge had already cut off when paper was added. They
+  // stay cut off, as drawn lines do, until they are changed (a new object).
+  let cutStickers = new WeakSet();
   const WELL_FILLED = 0.85;    // share of the space a picture may leave as it is
   const MAX_GROWN_PIXELS = 8 * 1e6;    // device px; more makes strokes lag on tablets
   const MAX_GROWN_TOTAL = 24 * 1e6;    // the same for all layers together
@@ -404,6 +407,18 @@ window.CanvasManager = (function () {
     if (!home || !isAddedPaperUsed()) return;
     home = null;
     for (const layer of [...layers, outlineLayer]) if (layer) layer.encoded = null;
+    if (stickers.some((s) => cutStickers.has(s))) composite();   // whole again
+  }
+
+  /** Whether a sticker reaches past a rectangle in device px. */
+  function reachesOut(s, { x, y, width, height }) {
+    const b = stickerBox(s, 0);
+    const cos = Math.cos(s.rotation || 0), sin = Math.sin(s.rotation || 0);
+    return [[b.left, b.top], [b.right, b.top], [b.left, b.bottom], [b.right, b.bottom]].some(([cx, cy]) => {
+      const px = (s.x + (cx - s.x) * cos - (cy - s.y) * sin) * dpr;
+      const py = (s.y + (cx - s.x) * sin + (cy - s.y) * cos) * dpr;
+      return px < x || px > x + width || py < y || py > y + height;
+    });
   }
 
   /** Whether anything lies on the added paper, or could be back there after an
@@ -420,7 +435,7 @@ window.CanvasManager = (function () {
       const blank = isBackground ? WHITE : 0;
       return new Uint32Array(ctx.getImageData(...strip).data.buffer).some((pixel) => pixel !== blank);
     });
-    const isOut = (s) => s.x * dpr < x || s.x * dpr > right || s.y * dpr < y || s.y * dpr > bottom;
+    const isOut = (s) => !cutStickers.has(s) && reachesOut(s, { x, y, width, height });
     return stickers.some(isOut) ||
       [...undoStack, ...redoStack].some((entry) => (entry.stickers
         ? entry.before.some(isOut) || entry.after.some(isOut)
@@ -473,6 +488,7 @@ window.CanvasManager = (function () {
     // Nothing below fails: the paper changes as a whole or not at all
     releaseStrokeBuffer();
     clearRegionClip();
+    const hadHome = !!home;
     const isWhole = width === size.width && height === size.height;
     home = isWhole ? null : { x, y, width: size.width, height: size.height };
     canvasWidth = width;
@@ -490,8 +506,14 @@ window.CanvasManager = (function () {
     if (dirtyHint) dirtyAnywhere = true;
 
     const lists = new Map();   // undo entries share sticker lists
+    const cut = new WeakSet();
+    const moveSticker = (s) => {
+      const moved = { ...s, x: s.x + dx / dpr, y: s.y + dy / dpr };
+      if (hadHome ? cutStickers.has(s) : reachesOut(s, old)) cut.add(moved);
+      return moved;
+    };
     const moveList = (list) => {
-      if (!lists.has(list)) lists.set(list, list.map((s) => ({ ...s, x: s.x + dx / dpr, y: s.y + dy / dpr })));
+      if (!lists.has(list)) lists.set(list, list.map(moveSticker));
       return lists.get(list);
     };
     stickers = moveList(stickers);
@@ -503,6 +525,7 @@ window.CanvasManager = (function () {
         for (const tile of entry.tiles) { tile.tx += dx; tile.ty += dy; }
       }
     }
+    cutStickers = cut;
 
     applyDisplaySize();
     updateFitScale();
@@ -932,6 +955,12 @@ window.CanvasManager = (function () {
     ctx.fillStyle = '#000000';
     for (const s of list) {
       ctx.save();
+      if (home && cutStickers.has(s)) {
+        const { x, y, width, height } = homeRect();
+        ctx.beginPath();
+        ctx.rect(x / dpr, y / dpr, width / dpr, height / dpr);
+        ctx.clip();
+      }
       ctx.translate(s.x, s.y);
       if (s.rotation) ctx.rotate(s.rotation);
       ctx.globalAlpha = s.opacity;
@@ -2087,6 +2116,7 @@ window.CanvasManager = (function () {
 
   /** Everything visible on one canvas, without unused added paper. */
   function flatten() {
+    settleHome();
     const flat = document.createElement('canvas');
     flat.width = canvasWidth * dpr;
     flat.height = canvasHeight * dpr;
@@ -2101,7 +2131,6 @@ window.CanvasManager = (function () {
     fctx.globalAlpha = 1;
     drawOutline(fctx);
     drawStickers(fctx, stickers);
-    settleHome();
     return home ? cropToHome(flat) : flat;
   }
 

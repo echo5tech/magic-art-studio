@@ -169,6 +169,38 @@
   await turn(TALL);
   assert(placed === 3 && cm.snapshotProject().stickers.length === 3 && size()[0] >= wide[0], 'A sticker on the added paper keeps it');
 
+  // ── Stickers over the edge ───────────────────────────────
+  await fresh();
+  await turn(TALL);
+  click('#family-make');
+  click('#stickerGrid .sticker-item');
+  stroke([.98, .5]);   // cut off by the edge of the paper
+  const cut = picture();
+  await turn(WIDE);
+  assert(picture() === cut, 'A sticker that was cut off by the edge stays cut off when turned');
+  /** Sticker ink right beside the picture's old edge, as shown on the screen. */
+  const shownBeyond = () => {
+    const dpr = cm.getDPR(), edge = Math.round((cm.getWidth() + tall[0]) / 2 * dpr) + 2;
+    const { data } = canvas.getContext('2d').getImageData(edge, 0, Math.round(12 * dpr), canvas.height);
+    return new Uint32Array(data.buffer).reduce((n, pixel) => n + isInk(pixel), 0);
+  };
+  cm.deselectSticker();
+  await wait(60);
+  assert(shownBeyond() === 0, 'on the screen as well as in the saved picture', shownBeyond());
+  await turn(TALL);
+  assert(same(size(), tall) && picture() === cut, 'and turning back brings the same paper');
+  await turn(WIDE);
+  const reaching = cm.stickerAt((cm.getWidth() + tall[0]) / 2 - tall[0] * .02, cm.getHeight() / 2, 10);
+  assert(reaching, 'Test setup: the sticker is where it was');
+  cm.holdSticker({ ...reaching, size: reaching.size * 1.1 });
+  cm.releaseSticker(true);
+  cm.deselectSticker();
+  const whole = picture();
+  await wait(60);
+  assert(whole !== cut && shownBeyond() > 0, 'Changing it makes it whole');
+  await turn(TALL);
+  assert(size()[0] >= wide[0] && picture() === whole, 'and keeps the paper that it reaches onto', size());
+
   if (studio) {
     await fresh();
     await turn(TALL);
