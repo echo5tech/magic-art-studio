@@ -8,15 +8,15 @@ import assert from 'node:assert/strict';
 import { parentGateChecks } from './parent-gate.mjs';
 
 process.chdir(import.meta.dirname);
-const types = { '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.html': 'text/html', '.png': 'image/png', '.woff2': 'font/woff2' };
+const types = { '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.html': 'text/html', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2' };
 const assets = new Set(readdirSync('site', { recursive: true }).filter(f => types[extname(f)]));
 const server = createServer((req, res) => {
   // Firebase Hosting clean URLs redirect explicit HTML paths.
   const path = new URL(req.url, 'http://localhost').pathname;
-  if (/^\/(index|privacy|support)\.html$/.test(path)) {
+  if (/^\/(index|privacy|support|beta)\.html$/.test(path)) {
     return res.writeHead(301, { Location: path === '/index.html' ? '/' : path.slice(0, -5) }).end();
   }
-  const name = path === '/privacy' || path === '/support' ? path.slice(1) + '.html' : path.slice(1) || 'index.html';
+  const name = /^\/(privacy|support|beta)$/.test(path) ? path.slice(1) + '.html' : path.slice(1) || 'index.html';
   if (!assets.has(name)) return res.writeHead(404).end();
   res.writeHead(200, { 'Content-Type': types[extname(name)] });
   res.end(readFileSync('site/' + name));
@@ -102,6 +102,42 @@ try {
       await context.close();
     });
   }
+
+  // The page that invites testers is for grown-ups; the app must not lead to it.
+  job('beta page', async () => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    page.on('request', request => { if (!request.url().startsWith(origin + '/')) errors.push(request.url()); });
+    page.on('response', response => { if (response.status() >= 400) errors.push(response.status() + ' ' + response.url()); });
+    await page.goto(origin + '/beta');
+    assert.match(await page.locator('h1').innerText(), /Help test/);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'The page fits a phone');
+    const painted = () => page.evaluate(() => {
+      const paper = document.getElementById('paper');
+      const { data, width } = paper.getContext('2d').getImageData(0, 0, paper.width, paper.height);
+      const count = { left: 0, right: 0 };
+      for (let i = 3; i < data.length; i += 4) if (data[i]) count[(i >> 2) % width < width / 2 ? 'left' : 'right']++;
+      return count;
+    });
+    assert((await painted()).left > 0, 'The paper starts with a drawing');
+    await page.click('#clear');
+    assert.deepEqual(await painted(), { left: 0, right: 0 });
+    await page.locator('#paper').scrollIntoViewIfNeeded();
+    const box = await page.locator('#paper').boundingBox();
+    await page.mouse.move(box.x + box.width * .6, box.y + box.height * .5);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * .8, box.y + box.height * .7, { steps: 5 });
+    await page.mouse.up();
+    const { left, right } = await painted();
+    assert(right > 0 && Math.abs(left - right) < right * .1, 'A line is copied to the other side: ' + JSON.stringify({ left, right }));
+    assert.deepEqual(errors, []);
+    await page.goto(origin + '/?mode=kids');
+    assert(!/beta/.test(await page.content()), 'The app does not mention the beta page');
+    await context.close();
+    console.log('beta page draws on both sides');
+  });
 
   // A slow launch must show neither a page that is not laid out nor, over a
   // drawing that is about to come back, the cards for empty paper.

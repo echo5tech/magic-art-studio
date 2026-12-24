@@ -19,10 +19,10 @@ const server = createServer((req, res) => {
     return res.writeHead(200, { 'Content-Type': types['.js'], 'Cache-Control': 'no-store' }).end(worker);
   }
   // Firebase Hosting clean URLs redirect explicit HTML paths.
-  if (/^\/(index|privacy|support)\.html$/.test(path)) {
+  if (/^\/(index|privacy|support|beta)\.html$/.test(path)) {
     return res.writeHead(301, { Location: path === '/index.html' ? '/' : path.slice(0, -5) }).end();
   }
-  const name = path === '/privacy' || path === '/support' ? path.slice(1) + '.html' : path.slice(1) || 'index.html';
+  const name = /^\/(privacy|support|beta)$/.test(path) ? path.slice(1) + '.html' : path.slice(1) || 'index.html';
   if (!assets.has(name)) return res.writeHead(404).end();
   res.writeHead(200, { 'Content-Type': types[extname(name)] });
   res.end(readFileSync('site/' + name));

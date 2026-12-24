@@ -13,7 +13,7 @@ const tracked = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).sp
 const files = tracked.filter(file => file && !file.split('/').some(part => part.startsWith('.'))
   && !config.ignore.some(pattern => matchesGlob(file, pattern)));
 for (const file of files) {
-  assert.match(file, /^(?:index\.html|privacy\.html|support\.html|manifest\.json|sw\.js|(?:styles|studio)\.css|js\/.+\.js|icons\/.+\.png|fonts\/(?:.+\.woff2|OFL\.txt))$/, 'Review unexpected public file: ' + file);
+  assert.match(file, /^(?:index\.html|privacy\.html|support\.html|beta\.html|manifest\.json|sw\.js|(?:styles|studio)\.css|js\/.+\.js|icons\/.+\.png|images\/beta-[a-z]+\.(?:png|webp)|fonts\/(?:.+\.woff2|OFL\.txt))$/, 'Review unexpected public file: ' + file);
   assert(lstatSync(file).isFile(), file);
   if (file.endsWith('.js')) execFileSync(process.execPath, ['--check', file]);
   mkdirSync(dirname(output + '/' + file), { recursive: true });
