@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="robots" content="noindex">
+  <title>Join the beta — Rainbow Attic</title>
+  <meta name="description" content="A calm drawing app for children around 5 and under. Families with an iPhone or iPad are wanted to try it early.">
+  <meta property="og:title" content="Help test Rainbow Attic, a drawing app for little kids">
+  <meta property="og:description" content="No ads, no accounts, works offline. Families with an iPhone or iPad are wanted.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://magic-art-studio.web.app/beta">
+  <meta property="og:image" content="https://magic-art-studio.web.app/images/beta-share.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A rainbow butterfly drawn on attic-shaped paper, next to the name Rainbow Attic">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="icons/icon-192.png">
+  <style>
+    @font-face {
+      font-family: 'Nunito';
+      src: url('fonts/nunito-latin.woff2') format('woff2');
+      font-weight: 200 1000;
+      font-display: swap;
+    }
+    :root {
+      --wall: #E8E1F4;
+      --floor: #FDFCF9;
+      --ink: #35294F;
+      --ink-soft: #5C5078;
+      --beam: #7A5DB4;
+      --green: #51775F;
+      --green-edge: #3C5B48;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Nunito', ui-rounded, system-ui, sans-serif;
+      font-size: 1.125rem;
+      line-height: 1.55;
+      color: var(--ink);
+      background: var(--floor);
+    }
+    a { color: var(--ink); font-weight: 700; text-underline-offset: 0.18em; }
+    :focus-visible { outline: 3px solid var(--beam); outline-offset: 4px; border-radius: 6px; }
+    h1, h2 { line-height: 1.1; letter-spacing: -0.02em; text-wrap: balance; font-weight: 850; }
+    h2 { font-size: clamp(1.75rem, 1.3rem + 1.8vw, 2.5rem); }
+    .wrap { width: min(100% - 2.5rem, 70rem); margin-inline: auto; }
+
+    /* The attic: words on the wall, paper under the roof. */
+    .attic { background: var(--wall); }
+    .attic .wrap {
+      display: grid;
+      gap: 2.5rem;
+      padding-block: 1.5rem 3.5rem;
+    }
+    .name { display: flex; align-items: center; gap: 0.7rem; font-weight: 800; font-size: 1.2rem; }
+    .name img { width: 2.75rem; height: 2.75rem; border-radius: 0.65rem; }
+    .pitch { align-self: center; }
+    h1 { font-size: clamp(2.5rem, 1.7rem + 3.4vw, 4.1rem); }
+    .lead { margin-top: 1.1rem; font-size: 1.25rem; max-width: 32rem; }
+    .join { margin-top: 1.75rem; }
+    .button {
+      display: inline-block;
+      padding: 0.9rem 1.6rem;
+      border-radius: 1.1rem;
+      background: var(--green);
+      box-shadow: inset 0 -4px 0 var(--green-edge);
+      color: #fff;
+      font-size: 1.2rem;
+      font-weight: 800;
+      text-decoration: none;
+    }
+    .button:hover { background: #48705A; }
+    .button:active { box-shadow: none; transform: translateY(2px); }
+    .needs { margin-top: 0.8rem; color: var(--ink-soft); font-size: 1.05rem; }
+
+    .sheet { margin: 0 auto; width: min(100%, 31rem); }
+    .gable { position: relative; aspect-ratio: 1 / 1.02; }
+    .gable canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      background: #fff;
+      clip-path: polygon(50% 3%, 96% 36%, 96% 100%, 4% 100%, 4% 36%);
+      cursor: crosshair;
+      touch-action: none;
+    }
+    .gable svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+    .sheet figcaption {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 1rem;
+      padding: 0.8rem 4% 0;
+      font-size: 1.05rem;
+      line-height: 1.35;
+    }
+    .sheet button {
+      flex: none;
+      min-height: 2.75rem;
+      padding: 0 0.25rem;
+      border: 0;
+      background: none;
+      color: var(--ink);
+      font: inherit;
+      font-weight: 800;
+      text-decoration: underline;
+      text-underline-offset: 0.18em;
+      cursor: pointer;
+    }
+
+    .inside { padding-block: 4.5rem 1rem; }
+    .inside p { max-width: 40rem; margin-top: 1rem; }
+    .screens { position: relative; margin-top: 2.5rem; }
+    .screens img { display: block; height: auto; }
+    .ipad { width: 100%; border: 0.6rem solid var(--ink); border-radius: 1.6rem; }
+    .iphone { width: 52%; margin: -3.5rem 0 0 auto; border: 0.4rem solid var(--ink); border-radius: 1.8rem; position: relative; }
+    .aside { color: var(--ink-soft); font-size: 1rem; }
+
+    .ask { padding-block: 4.5rem; display: grid; gap: 3.5rem; }
+    .questions { list-style: none; margin-top: 1.5rem; }
+    .questions li {
+      font-size: clamp(1.35rem, 1.1rem + 1vw, 1.75rem);
+      font-weight: 750;
+      line-height: 1.25;
+      padding-left: 1.1rem;
+      border-left: 0.4rem solid var(--mark);
+      border-radius: 0.2rem;
+      margin-bottom: 1.1rem;
+    }
+    .ask p { margin-top: 1rem; max-width: 34rem; }
+    .steps { margin-top: 1.5rem; padding-left: 1.5rem; }
+    .steps li { padding-left: 0.4rem; margin-bottom: 0.9rem; max-width: 32rem; }
+    .steps li::marker { font-weight: 850; }
+
+    footer { background: var(--wall); }
+    footer .wrap { padding-block: 2rem 2.5rem; display: flex; flex-wrap: wrap; gap: 0.75rem 2rem; }
+
+    @media (min-width: 56rem) {
+      .attic .wrap { grid-template-columns: 1.05fr 1fr; gap: 1rem 4rem; padding-bottom: 4rem; }
+      .name { grid-column: 1 / -1; }
+      .screens { padding-right: 9rem; }
+      .iphone { position: absolute; right: 0; bottom: -3rem; width: 17rem; margin: 0; }
+      .inside { padding-bottom: 5rem; }
+      .ask { grid-template-columns: 1.05fr 1fr; gap: 4rem; }
+    }
+  </style>
+</head>
+<body>
+  <header class="attic">
+    <div class="wrap">
+      <p class="name"><img src="images/beta-icon.webp" alt="" width="44" height="44">Rainbow Attic</p>
+      <div class="pitch">
+        <h1>Help test a drawing app for little kids</h1>
+        <p class="lead">I made Rainbow Attic for children around 5 and under. Before it opens on the App Store, I need families to try it and tell me what works.</p>
+        <p class="join"><a class="button" href="https://testflight.apple.com/join/Ynn21hu9">Join the beta</a></p>
+        <p class="needs">Free, for iPhone and iPad with iOS or iPadOS 18.2 or later.</p>
+      </div>
+      <figure class="sheet">
+        <div class="gable">
+          <canvas id="paper" role="img" aria-label="Paper under an attic roof with a rainbow butterfly on it. Drawing on one side is copied to the other."></canvas>
+          <svg viewBox="0 0 100 102" aria-hidden="true"><path d="M1.5 38 50 3 98.5 38" fill="none" stroke="#7A5DB4" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        <figcaption><span>Try the magic mirror. Draw on the paper.</span><button type="button" id="clear">Clear</button></figcaption>
+      </figure>
+    </div>
+  </header>
+
+  <main>
+    <section class="inside wrap">
+      <h2>Open it and start drawing</h2>
+      <p>There are crayons, paint, rainbow and sparkle brushes, stickers and 35 coloring pages. There are no ads, no accounts and nothing to buy. It works offline, and drawings stay on your device.</p>
+      <div class="screens">
+        <img class="ipad" src="images/beta-ipad.webp" width="1600" height="1118" alt="The app on a wide screen: a crayon rainbow over a small house, with tools on the left and colors on the right.">
+        <img class="iphone" src="images/beta-iphone.webp" width="720" height="1565" loading="lazy" alt="The app on a phone: a rocket coloring page, partly colored in.">
+      </div>
+    </section>
+
+    <div class="ask wrap">
+      <section>
+        <h2>Hand it over for ten minutes</h2>
+        <p>Try not to help. Then tell me:</p>
+        <ul class="questions">
+          <li style="--mark:#E98283">Where did they get stuck?</li>
+          <li style="--mark:#EDCE6A">What did they love, or ignore?</li>
+          <li style="--mark:#7BA9D2">Did anything break?</li>
+        </ul>
+        <p>Honest answers help most, even “they were bored in two minutes.”</p>
+        <p>Send a screenshot through TestFlight, or email <a href="mailto:tommy@saturnhq.net?subject=Rainbow%20Attic%20beta">tommy@saturnhq.net</a>. Please leave out your child’s name.</p>
+      </section>
+      <section>
+        <h2>How to join</h2>
+        <ol class="steps">
+          <li>Install <a href="https://apps.apple.com/app/testflight/id899247664">TestFlight</a>, Apple’s free app for trying apps early.</li>
+          <li>On the same iPhone or iPad, come back to this page and tap the join button.</li>
+          <li>Accept, install Rainbow Attic, and hand it to your child.</li>
+        </ol>
+        <p class="aside">TestFlight tells me when the app crashes and how much it is used. I only see a drawing if you send me a screenshot of it.</p>
+        <p>On Android or a computer? <a href="./">Draw in your browser</a> instead.</p>
+      </section>
+    </div>
+  </main>
+
+  <footer>
+    <div class="wrap"><a href="support">Help</a><a href="privacy">Privacy</a></div>
+  </footer>
+
+  <script>
+    // Paper with the app's rainbow brush and magic mirror. Points are kept as
+    // fractions of the paper's size, so a resize can redraw them.
+    (() => {
+      const paper = document.getElementById('paper');
+      const ctx = paper.getContext('2d');
+      const curve = (a, b, c, d) => Array.from({ length: 49 }, (_, i) => {
+        const t = i / 48, u = 1 - t;
+        return [0, 1].map(k => u*u*u*a[k] + 3*u*u*t*b[k] + 3*u*t*t*c[k] + t*t*t*d[k]);
+      });
+      const ring = (x, y, r) => Array.from({ length: 37 }, (_, i) =>
+        [x + r * Math.sin(i * Math.PI / 18), y - r * Math.cos(i * Math.PI / 18)]);
+      const butterfly = [
+        [[.5, .45], [.5, .72]],
+        [...curve([.52, .52], [.58, .24], [.9, .3], [.88, .48]), ...curve([.88, .48], [.86, .6], [.66, .62], [.52, .58])],
+        [...curve([.52, .6], [.66, .6], [.84, .7], [.78, .81]), ...curve([.78, .81], [.7, .93], [.57, .78], [.52, .65])],
+        curve([.505, .45], [.51, .36], [.56, .28], [.6, .34]),
+        ring(.75, .46, .05), ring(.69, .74, .032),
+      ];
+      let strokes = [];
+      let current = null;
+      let intro = 0;
+
+      function segment(points, i) {
+        const size = paper.width;
+        ctx.lineWidth = size * .018;
+        ctx.lineCap = 'round';
+        const [a, b] = [points[i - 1], points[i]];
+        points.hue = (points.hue ?? 0) + Math.hypot(b[0] - a[0], b[1] - a[1]) * 900;
+        ctx.strokeStyle = `hsl(${points.hue % 360} 80% 55%)`;
+        for (const flip of [false, true]) {
+          const x = v => (flip ? 1 - v : v) * size;
+          ctx.beginPath();
+          ctx.moveTo(x(a[0]), a[1] * paper.height);
+          ctx.lineTo(x(b[0]), b[1] * paper.height);
+          ctx.stroke();
+        }
+      }
+      function drawAll() {
+        const box = paper.getBoundingClientRect();
+        const scale = Math.min(devicePixelRatio || 1, 2);
+        paper.width = Math.round(box.width * scale);
+        paper.height = Math.round(box.height * scale);
+        for (const points of strokes) {
+          points.hue = 0;
+          for (let i = 1; i < points.length; i++) segment(points, i);
+        }
+      }
+      function finishIntro() {
+        if (!intro) return;
+        cancelAnimationFrame(intro);
+        intro = 0;
+        strokes = butterfly.slice();
+        drawAll();
+      }
+      function playIntro() {
+        const queue = butterfly.map(points => points.slice());
+        const step = () => {
+          for (let n = 0; n < 3 && queue.length; n++) {
+            let live = strokes[strokes.length - 1];
+            if (!live || live.done) strokes.push(live = [queue[0].shift()]);
+            live.push(queue[0].shift());
+            segment(live, live.length - 1);
+            if (!queue[0].length) { live.done = true; queue.shift(); }
+          }
+          intro = queue.length ? requestAnimationFrame(step) : 0;
+        };
+        intro = requestAnimationFrame(step);
+      }
+      const at = e => {
+        const box = paper.getBoundingClientRect();
+        return [(e.clientX - box.left) / box.width, (e.clientY - box.top) / box.height];
+      };
+      paper.addEventListener('pointerdown', e => {
+        if (!e.isPrimary || e.button) return;
+        finishIntro();
+        paper.setPointerCapture(e.pointerId);
+        const p = at(e);
+        current = [p, [p[0] + .0001, p[1]]];
+        strokes.push(current);
+        segment(current, 1);
+      });
+      paper.addEventListener('pointermove', e => {
+        if (!current || !e.isPrimary) return;
+        for (const move of e.getCoalescedEvents?.() ?? [e]) {
+          current.push(at(move));
+          segment(current, current.length - 1);
+        }
+      });
+      for (const type of ['pointerup', 'pointercancel']) {
+        paper.addEventListener(type, e => { if (e.isPrimary) current = null; });
+      }
+      document.getElementById('clear').addEventListener('click', () => {
+        finishIntro();
+        strokes = [];
+        drawAll();
+      });
+      new ResizeObserver(() => { finishIntro(); drawAll(); }).observe(paper);
+
+      drawAll();
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        strokes = butterfly.slice();
+        drawAll();
+      } else {
+        requestAnimationFrame(() => requestAnimationFrame(playIntro));
+      }
+    })();
+  </script>
+</body>
+</html>

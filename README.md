@@ -35,6 +35,8 @@ sw.js                 Service worker and offline cache
 manifest.json         PWA manifest
 privacy.html          Privacy policy
 support.html          Help and contact page
+beta.html             Invitation for testers; the app itself never links to it
+images/               Pictures for beta.html
 js/
   app.js              App state, UI wiring, and input handling
   canvas-manager.js   Canvas engine: layers, undo/redo, symmetry, export
