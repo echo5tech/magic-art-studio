@@ -112,6 +112,21 @@ final class DrawingTests: XCTestCase {
         }
     }
 
+    /// The name under the icon. Whether iOS shortens it is only in the picture.
+    func testNameOnTheHomeScreen() throws {
+        openPaper()
+        XCUIDevice.shared.press(.home)
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let icon = home.icons["Rainbow Attic"].firstMatch
+        XCTAssertTrue(icon.waitForExistence(timeout: 20), "No icon with the app's name")
+        for _ in 0..<4 where !icon.isHittable {
+            home.swipeLeft()
+            pause(1)
+        }
+        attach("home-screen")
+        XCTAssertTrue(icon.isHittable, "The icon is not on the home screen")
+    }
+
     // MARK: - Steps
 
     private func openPaper() {

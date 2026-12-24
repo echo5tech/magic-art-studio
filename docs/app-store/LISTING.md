@@ -9,7 +9,7 @@ answer.
 
 | Field | Value |
 |---|---|
-| Name (30 at most) | Magic Art Studio |
+| Name (30 at most) | Rainbow Attic |
 | Subtitle (30 at most) | Draw, color and make magic |
 | Bundle ID | `net.saturnhq.artstudio` (permanent) |
 | Primary language | English (U.S.) |
@@ -21,8 +21,9 @@ answer.
 | Marketing URL | https://magic-art-studio.web.app |
 | Copyright | **Decide**: the year and your legal name |
 
-The name has not been checked against other apps or trademarks. App Store Connect
-says at once whether it is free in the store. A trademark search is separate.
+App Store Connect accepted the name on December 24, 2026. "Magic Art Studio", the
+first choice, was taken. The US trademark register had no "Rainbow Attic" that day;
+other countries have not been searched, and this was not a lawyer's search.
 
 Both URLs must show the new pages before the review, so the website has to be
 deployed first.
@@ -35,7 +36,7 @@ A calm place to draw, color and play with stickers. Works without internet, and 
 
 ### Description (4,000 at most)
 
-Magic Art Studio is a calm drawing studio for young children. Open it and draw. There is nothing to sign up for, nothing to buy, and no ads.
+Rainbow Attic is a calm drawing studio for young children. Open it and draw. There is nothing to sign up for, nothing to buy, and no ads.
 
 MADE FOR SMALL HANDS
 • Big, friendly tools: paintbrush, crayon, fill, shapes, stickers and eraser
@@ -68,7 +69,7 @@ For iPhone, iPad and iPhone Duo.
 ### Keywords (100 at most)
 
 ```text
-drawing,coloring,paint,doodle,sketch,crayon,sticker,kids,preschool,toddler,offline,rainbow,book
+drawing,coloring,paint,doodle,sketch,crayon,sticker,kids,preschool,toddler,offline,art,studio,book
 ```
 
 ### What's new
@@ -101,7 +102,7 @@ be 4+.
 
 ## Notes for the reviewer
 
-> Magic Art Studio is a drawing app for children aged 5 and under. No account or
+> Rainbow Attic is a drawing app for children aged 5 and under. No account or
 > sign-in is needed, and the whole app works in airplane mode from the first launch.
 >
 > To try it: tap "Free draw" and draw with a finger. Try Magic for the rainbow

@@ -1,5 +1,5 @@
 /**
- * Calligraphy Pen Tool — Magic Art Studio
+ * Calligraphy Pen Tool — Rainbow Attic
  *
  * A flat ink nib held at a fixed 45° angle. Each movement fills the
  * parallelogram swept by the nib between the previous and current point,

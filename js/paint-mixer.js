@@ -1,5 +1,5 @@
 /**
- * Paint Puddle Mixer — Tactile RYB pigment mixing modal for MagicArt.
+ * Paint Puddle Mixer — Tactile RYB pigment mixing modal for Rainbow Attic.
  * Self-contained classic-script IIFE exposing window.PaintMixer.
  * Zero external URLs, zero ESM imports/exports, guarded localStorage.
  */

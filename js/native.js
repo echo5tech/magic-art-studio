@@ -135,7 +135,7 @@ window.NativeBridge = (function () {
     // Cleared now rather than after sharing: another app may still be reading
     // the copy when the share sheet has already closed
     await clearShared();
-    const name = String(title || '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'Magic-Art';
+    const name = String(title || '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'Rainbow-Attic';
     const { uri } = await call('Filesystem', 'writeFile', {
       path: `${SHARE_FOLDER.path}/${name}.png`,
       directory: SHARE_FOLDER.directory,
@@ -143,7 +143,7 @@ window.NativeBridge = (function () {
       recursive: true,
     });
     try {
-      await call('Share', 'share', { title: title || 'Magic Art', files: [uri] });
+      await call('Share', 'share', { title: title || 'Rainbow Attic', files: [uri] });
     } catch (error) {
       // The plugin has no code for this, only its message
       if (/cancel/i.test(error?.message || '')) throw new DOMException('Sharing was cancelled', 'AbortError');

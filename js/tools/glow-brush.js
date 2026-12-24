@@ -1,5 +1,5 @@
 /**
- * Glow Brush Tool — Magic Art Studio
+ * Glow Brush Tool — Rainbow Attic
  *
  * Produces neon / glowing strokes by rendering three layered passes
  * with increasing brightness and decreasing width, combined with

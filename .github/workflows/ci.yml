@@ -1,4 +1,4 @@
-name: Magic Art Studio CI
+name: Rainbow Attic CI
 
 on:
   pull_request:

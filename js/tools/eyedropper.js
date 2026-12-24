@@ -1,5 +1,5 @@
 /**
- * Eyedropper Tool — Magic Art Studio
+ * Eyedropper Tool — Rainbow Attic
  *
  * Samples the composite canvas color under the pointer. The host app
  * registers an onPick callback; it receives the sampled hex color with a

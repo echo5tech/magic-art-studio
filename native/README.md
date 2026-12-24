@@ -111,7 +111,7 @@ enough. Do this in a folder outside the repository.
    ```sh
    umask 077
    openssl genrsa -out distribution.key 2048
-   openssl req -new -key distribution.key -out distribution.csr -subj "/CN=Magic Art Studio distribution"
+   openssl req -new -key distribution.key -out distribution.csr -subj "/CN=Rainbow Attic distribution"
    ```
 
 2. **Certificate.** On [Certificates](https://developer.apple.com/account/resources/certificates/list)

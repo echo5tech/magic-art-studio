@@ -1,5 +1,5 @@
 /**
- * Watercolor Brush Tool — Magic Art Studio
+ * Watercolor Brush Tool — Rainbow Attic
  *
  * Soft, translucent strokes that build up like wet paint. Renders
  * low-alpha radial-gradient stamps with slight positional jitter along the

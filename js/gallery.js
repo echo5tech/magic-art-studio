@@ -223,7 +223,7 @@ window.Gallery = (function () {
         clearTimeout(timer);
         timer = setTimeout(() => {
           giveUp();
-          toast('Close the other Magic Art window to see your saved pictures', 5000);
+          toast('Close the other Rainbow Attic window to see your saved pictures', 5000);
         }, BLOCKED_WAIT);
       };
 

@@ -34,10 +34,21 @@
   }
 
   const TALL = [innerWidth, innerHeight], WIDE = [innerHeight, innerWidth];
-  const turn = async ([width, height], settle = 320) => {
+  // The paper follows 200 ms after the last change of size, which can come late
+  // on a busy computer. This timer starts again with each change, like the
+  // app's own, so it always goes off after it.
+  let settled = () => {}, timer;
+  const changed = () => { clearTimeout(timer); timer = setTimeout(() => settled(), 320); };
+  window.addEventListener('resize', changed);
+  new ResizeObserver(changed).observe(document.querySelector('#canvasContainer'));
+  const frame = () => new Promise(requestAnimationFrame);
+  const turn = async ([width, height], settle) => {
     await window.testViewport(width, height);
     await waitFor(() => innerWidth === width && innerHeight === height, `viewport ${width}x${height}`);
-    await wait(settle);   // the paper follows 200 ms after the last change
+    if (settle !== undefined) return wait(settle);
+    await frame();
+    await frame();   // by now the app has heard of the new size
+    await new Promise(resolve => { settled = resolve; changed(); });
   };
   const picture = () => cm.exportDataURL();
   const size = () => [cm.getWidth(), cm.getHeight()];

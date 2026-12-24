@@ -1,5 +1,5 @@
 /**
- * Text Tool — Magic Art Studio
+ * Text Tool — Rainbow Attic
  *
  * Tapping the canvas dispatches a custom 'text-tool-click' event that
  * the host UI can listen for to show a text-input dialog.  The host

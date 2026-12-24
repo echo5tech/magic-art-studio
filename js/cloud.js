@@ -1,5 +1,5 @@
 /**
- * Cloud — Optional, parent-controlled cloud backup for Magic Art Studio
+ * Cloud — Optional, parent-controlled cloud backup for Rainbow Attic
  *
  * Kids-first zero-network default:
  *  - When disabled or unconfigured, makes ZERO network requests and loads ZERO external scripts.

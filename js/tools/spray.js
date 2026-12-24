@@ -1,5 +1,5 @@
 /**
- * Spray Paint Tool — Magic Art Studio
+ * Spray Paint Tool — Rainbow Attic
  *
  * Airbrush-style tool that scatters tiny randomised dots within a
  * circular radius.  Density naturally increases the longer the pointer

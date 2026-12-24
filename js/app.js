@@ -1,5 +1,5 @@
 /**
- * App.js — Main entry point for Magic Art Studio
+ * App.js — Main entry point for Rainbow Attic
  * Wires up tools, modes, panels, modals, layers, and event handling.
  *
  * v2 highlights:
@@ -354,7 +354,7 @@
     // canvas was first sized — re-fit so it isn't clipped.
     requestAnimationFrame(() => window.CanvasManager.resize());
 
-    console.log('✨ Magic Art Studio v2 initialized!');
+    console.log('✨ Rainbow Attic v2 initialized!');
   }
 
   function initAudioOnce() {
@@ -2499,7 +2499,7 @@
     if (!await window.ParentGate.request('share this drawing')) return;
 
     const native = window.NativeBridge?.isNative;
-    const title = 'My Magic Art Studio Drawing!';
+    const title = 'My Rainbow Attic Drawing!';
     let blob = null;
     try {
       blob = await encoding;
@@ -2510,7 +2510,7 @@
       if (native) {
         await window.NativeBridge.sharePNG(blob, title);
       } else if (navigator.share) {
-        const file = new File([blob], 'magic-art-studio.png', { type: 'image/png' });
+        const file = new File([blob], 'rainbow-attic.png', { type: 'image/png' });
         await navigator.share({ title, files: [file] });
       } else {
         downloadArtwork(blob);
@@ -2531,7 +2531,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `magic-art-${Date.now()}.png`;
+    a.download = `rainbow-attic-${Date.now()}.png`;
     a.click();
     // Safari reads the file after the click returns
     setTimeout(() => URL.revokeObjectURL(url), 60000);

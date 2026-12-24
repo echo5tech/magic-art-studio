@@ -1,4 +1,4 @@
-# Packaging Magic Art Studio for iOS and Android
+# Packaging Rainbow Attic for iOS and Android
 
 Updated December 23, 2026. Product priorities are in [the next-level roadmap](docs/NEXT-LEVEL-ROADMAP.md).
 
