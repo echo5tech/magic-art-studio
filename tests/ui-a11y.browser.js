@@ -278,19 +278,12 @@
   const layoutOrPaint = (name) => [...(keyframes.get(name)?.cssRules || [])]
     .flatMap((frame) => [...frame.style])
     .filter((property) => !['transform', 'opacity', 'animation-timing-function'].includes(property));
-  check(keyframes.has('holdFill') && layoutOrPaint('holdFill').length === 0,
-    'The press-and-hold fill animates only transform and opacity', keyframes.has('holdFill') ? layoutOrPaint('holdFill') : 'no holdFill');
-  const hold = $('#btn-grownups');
-  check(meaningful(buttonName(hold)), 'The grown-ups button has an accessible name');
-  const animated = () => [null, '::before', '::after']
-    .flatMap((pseudo) => getComputedStyle(hold, pseudo).animationName.split(',').map((n) => n.trim()))
+  const grownups = $('#btn-grownups');
+  check(meaningful(buttonName(grownups)), 'The grown-ups button has an accessible name');
+  const animated = [null, '::before', '::after']
+    .flatMap((pseudo) => getComputedStyle(grownups, pseudo).animationName.split(',').map((n) => n.trim()))
     .flatMap(layoutOrPaint);
-  const atRest = animated();
-  hold.classList.add('holding');
-  const whileHeld = animated();
-  hold.classList.remove('holding');
-  check(![...atRest, ...whileHeld].some((p) => p.startsWith('background')),
-    'The grown-ups button has no background animation', [...atRest, ...whileHeld]);
+  check(!animated.some((p) => p.startsWith('background')), 'The grown-ups button has no background animation', animated);
 
   // ── Interaction ──────────────────────────────────────────
   const tool = (key) => document.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
@@ -536,6 +529,9 @@
     await openWelcome();
     $('#welcomeGrownups').focus();
     click('#welcomeGrownups');
+    const [a, b] = $('#parentGateQuestion').textContent.match(/\d+/g);
+    for (const digit of String(a * b)) click(`[data-gate-digit="${digit}"]`);
+    click('#parentGateOk');
     await wait(400);
     const modal = $('#grownupsModal');
     must(modal.classList.contains('visible'), 'The grown-ups modal did not open over the welcome picker');

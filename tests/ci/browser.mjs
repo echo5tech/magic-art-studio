@@ -1,20 +1,22 @@
 import { chromium } from 'playwright';
 import { createServer } from 'node:http';
 import { readFileSync, readdirSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { extname } from 'node:path';
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
+import { parentGateChecks } from './parent-gate.mjs';
 
 process.chdir(import.meta.dirname);
-const types = { '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.html': 'text/html', '.png': 'image/png' };
+const types = { '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.html': 'text/html', '.png': 'image/png', '.woff2': 'font/woff2' };
 const assets = new Set(readdirSync('site', { recursive: true }).filter(f => types[extname(f)]));
 const server = createServer((req, res) => {
   // Firebase Hosting clean URLs redirect explicit HTML paths.
   const path = new URL(req.url, 'http://localhost').pathname;
-  if (path === '/index.html' || path === '/privacy.html') {
-    return res.writeHead(301, { Location: path === '/index.html' ? '/' : '/privacy' }).end();
+  if (/^\/(index|privacy|support)\.html$/.test(path)) {
+    return res.writeHead(301, { Location: path === '/index.html' ? '/' : path.slice(0, -5) }).end();
   }
-  const name = path === '/privacy' ? 'privacy.html' : path.slice(1) || 'index.html';
+  const name = path === '/privacy' || path === '/support' ? path.slice(1) + '.html' : path.slice(1) || 'index.html';
   if (!assets.has(name)) return res.writeHead(404).end();
   res.writeHead(200, { 'Content-Type': types[extname(name)] });
   res.end(readFileSync('site/' + name));
@@ -33,7 +35,12 @@ try {
     context.on('response', r => {
       if (r.url().startsWith(origin + '/') && r.status() >= 400) errors.push(r.status() + ' ' + r.url());
     });
-    await context.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort());
+    await context.route('**/*', route => {
+      const url = route.request().url();
+      if (url.startsWith(origin + '/')) return route.continue();
+      errors.push('Request to another host: ' + url);
+      return route.abort();
+    });
     await page.goto(origin + '/?mode=' + mode);
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
     if (offline) await context.setOffline(true);
@@ -47,20 +54,29 @@ try {
     return result;
   }
 
+  // Every job opens its own context, so jobs never share storage. They run
+  // concurrently; `alone` jobs measure time and run after the others finish.
+  const jobs = [];
+  const job = (label, run, alone = false) => jobs.push({ label, run, alone });
+
   for (const [width, height] of [[1366, 900], [390, 844]]) {
-    const { context, page, errors } = await session(width, height, 'kids', true);
-    const response = await page.reload();
-    assert(response.fromServiceWorker(), 'Offline page must be served by service worker');
-    await page.waitForFunction(() => !!window.CanvasManager?.getCanvas());
-    assert.equal(await page.evaluate(() => navigator.onLine), false);
-    await run(page, 'art-desk');
-    await page.goto(origin + '/privacy');
-    assert((await page.locator('h1').innerText()).includes('Privacy Policy'));
-    await page.goto(origin + '/index.html');
-    await page.waitForFunction(() => !!window.CanvasManager?.getCanvas());
-    assert.deepEqual(errors, []);
-    console.log(width, 'offline canvas initialized');
-    await context.close();
+    job('art-desk offline ' + width, async () => {
+      const { context, page, errors } = await session(width, height, 'kids', true);
+      const response = await page.reload();
+      assert(response.fromServiceWorker(), 'Offline page must be served by service worker');
+      await page.waitForFunction(() => !!window.CanvasManager?.getCanvas());
+      assert.equal(await page.evaluate(() => navigator.onLine), false);
+      await run(page, 'art-desk');
+      await page.goto(origin + '/privacy');
+      assert((await page.locator('h1').innerText()).includes('Privacy Policy'));
+      await page.goto(origin + '/support');
+      assert((await page.locator('h1').innerText()).includes('Help'));
+      await page.goto(origin + '/index.html');
+      await page.waitForFunction(() => !!window.CanvasManager?.getCanvas());
+      assert.deepEqual(errors, []);
+      console.log(width, 'offline canvas initialized');
+      await context.close();
+    });
   }
 
   // Each suite needs fresh IndexedDB. Both recovery phases share one tab.
@@ -70,32 +86,169 @@ try {
     ['editable-recovery', 'studio', false],
     ['editable-recovery', 'studio', true],
   ]) {
-    const { context, page, errors } = await session(1366, 900, mode, offline);
-    const result = await run(page, name);
-    if (name === 'editable-recovery') {
-      assert.equal(result.phase, 1);
-      const response = await page.reload();
-      if (offline) assert(response.fromServiceWorker());
-      await page.waitForSelector('#mainCanvas');
-      const restored = await run(page, name);
-      assert.equal(restored.phase, 2);
-      assert.equal(restored.online, !offline);
+    job(name + (offline ? ' offline' : ''), async () => {
+      const { context, page, errors } = await session(1366, 900, mode, offline);
+      const result = await run(page, name);
+      if (name === 'editable-recovery') {
+        assert.equal(result.phase, 1);
+        const response = await page.reload();
+        if (offline) assert(response.fromServiceWorker());
+        await page.waitForSelector('#mainCanvas');
+        const restored = await run(page, name);
+        assert.equal(restored.phase, 2);
+        assert.equal(restored.online, !offline);
+      }
+      assert.deepEqual(errors, []);
+      await context.close();
+    });
+  }
+
+  // Folding needs real viewport changes and real touches, and recovery needs reloads.
+  for (const mode of ['kids', 'studio']) {
+    job('desk-safety ' + mode, async () => {
+      const { context, page, errors } = await session(466, 678, mode, false);
+      const cdp = await context.newCDPSession(page);
+      await page.exposeFunction('testViewport', (width, height) => page.setViewportSize({ width, height }));
+      await page.exposeFunction('testTouch', (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints }));
+      // A child who draws before the app has finished looking for the last drawing
+      await page.addInitScript(() => addEventListener('DOMContentLoaded', () => {
+        if (sessionStorage.getItem('magicart-test:draw-early') !== 'yes') return;
+        const canvas = document.getElementById('mainCanvas');
+        const { left, top } = canvas.getBoundingClientRect();
+        for (const type of ['pointerdown', 'pointermove', 'pointerup']) {
+          canvas.dispatchEvent(new PointerEvent(type, {
+            bubbles: true, pointerId: 5, pointerType: 'touch', pressure: .7,
+            clientX: left + (type === 'pointerdown' ? 40 : 160), clientY: top + 60
+          }));
+        }
+        window.testDrewEarly = window.CanvasManager.isDirty();
+      }));
+      let result = await run(page, 'desk-safety');
+      for (let phase = 0; result.next === 'reload'; phase++) {
+        assert(phase < 6, 'desk-safety keeps asking for reloads');
+        await page.reload();
+        await page.waitForSelector('#mainCanvas');
+        result = await run(page, 'desk-safety');
+      }
+      assert.deepEqual(errors, []);
+      await context.close();
+    });
+  }
+
+  // Pictures from before layers were stored must never be written over by the
+  // smaller copy on a phone's paper just because they were opened.
+  job('flat picture', async () => {
+    const { context, page, errors } = await session(390, 844, 'studio', false);
+    const ready = () => page.waitForFunction(() => !!window.CanvasManager?.getCanvas());
+    const store = (record) => page.evaluate(record => new Promise((resolve, reject) => {
+      if (!record.fullImage) {
+        const canvas = Object.assign(document.createElement('canvas'), { width: 910, height: 722 });
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#204080';
+        ctx.fillRect(100, 100, 500, 300);
+        record.fullImage = record.thumbnail = canvas.toDataURL();
+      }
+      const request = indexedDB.open('MagicArtStudio');
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const { fullImage, ...meta } = record;
+        const tx = request.result.transaction(['artworks', 'artmeta'], 'readwrite');
+        tx.objectStore('artworks').put(record);
+        tx.objectStore('artmeta').put(meta);
+        tx.oncomplete = () => { request.result.close(); resolve(record); };
+        tx.onabort = () => reject(tx.error);
+      };
+    }), record);
+    const art = () => page.evaluate(() => window.Gallery.getAll({ allBooks: true }));
+    // waitForFunction takes any promise for a yes
+    const until = async (probe) => {
+      for (const end = Date.now() + 10000; Date.now() < end; await page.waitForTimeout(50)) if (await page.evaluate(probe)) return;
+      assert.fail('Timed out: ' + probe);
+    };
+    const startNew = async () => {
+      await page.evaluate(() => document.getElementById('btn-new').click());
+      await page.locator('#confirmDialog.visible').waitFor();
+      await page.evaluate(() => document.getElementById('confirmOk').click());
+      await page.waitForFunction(() => !window.CanvasManager.isDirty());
+    };
+    const openIt = async () => {
+      await page.evaluate(() => document.getElementById('btn-gallery').click());
+      await page.locator('#galleryGrid .gallery-item__open').first().waitFor();
+      await page.evaluate(() => document.querySelector('#galleryGrid .gallery-item__open').click());
+      await page.waitForFunction(() => window.CanvasManager.isDirty());
+      await until(async () => (await window.Gallery.getAutosave())?.gallerySaved === true);
+    };
+    await ready();
+    const flat = await store({ id: 1, name: 'Old', date: '2026-01-01T00:00:00.000Z', bookId: 'book-1' });
+    for (const [name, leave] of [
+      ['reload', async () => { await page.reload(); await ready(); }],
+      ['art book', () => page.evaluate(async () => {
+        const other = window.Gallery.getBooks()[1] || await window.Gallery.addBook({ name: 'Bo' });
+        await window.Gallery.switchBook(other.id);
+        await window.Gallery.switchBook('book-1');
+      })],
+    ]) {
+      await openIt();
+      await leave();
+      await page.waitForFunction(() => window.CanvasManager.isDirty());
+      await startNew();
+      assert.deepEqual(await art(), [flat], 'A flat picture is untouched after: ' + name);
     }
+    // My art can't be read while the desk is laid out
+    await openIt();
+    await page.addInitScript(() => {
+      const { get } = IDBObjectStore.prototype;
+      window.refuseArt = sessionStorage.getItem('refuse-art') === 'yes';
+      window.refusedArt = 0;
+      IDBObjectStore.prototype.get = function (...args) {
+        if (window.refuseArt && this.name === 'artworks') {
+          window.refusedArt++;
+          throw new DOMException('Not now', 'UnknownError');
+        }
+        return get.apply(this, args);
+      };
+    });
+    await page.evaluate(() => sessionStorage.setItem('refuse-art', 'yes'));
+    await page.reload();
+    await ready();
+    await page.waitForFunction(() => window.CanvasManager.isDirty());
+    assert(await page.evaluate(() => { sessionStorage.clear(); window.refuseArt = false; return window.refusedArt; }) > 0);
+    await startNew();
+    assert.deepEqual((await art()).find(({ id }) => id === 1), flat, 'A flat picture that could not be looked up is not replaced');
+    for (const { id } of await art()) if (id !== 1) await page.evaluate(id => window.Gallery.remove(id), id);
+    // Drawn on, saved with layers, and then only the old version is left in My art
+    await openIt();
+    await page.evaluate(() => {
+      window.CanvasManager.getActiveLayer().ctx.fillRect(0, 0, 90, 90);
+      window.CanvasManager.saveState();
+      document.getElementById('btn-save').click();
+    });
+    await until(async () => !!(await window.Gallery.getById(1)).project);
+    const drawn = (await art())[0].fullImage;
+    await store(flat);
+    await page.reload();
+    await ready();
+    await page.waitForFunction(() => window.CanvasManager.isDirty());
+    await startNew();
+    assert((await art()).some(({ fullImage }) => fullImage === drawn), 'A desk with newer layers is not taken for the old flat picture');
     assert.deepEqual(errors, []);
     await context.close();
-  }
+    console.log('flat pictures are kept as they were');
+  });
 
   // PWA & offline checks: run both online and after an offline SW reload.
   for (const offline of [false, true]) {
-    const { context, page, errors } = await session(1366, 900, 'kids', offline);
-    if (offline) {
-      const response = await page.reload();
-      assert(response.fromServiceWorker(), 'PWA offline reload must be served by service worker');
-      await page.waitForFunction(() => !!window.CanvasManager?.getCanvas());
-    }
-    await run(page, 'pwa-offline');
-    assert.deepEqual(errors, []);
-    await context.close();
+    job('pwa-offline' + (offline ? ' offline' : ''), async () => {
+      const { context, page, errors } = await session(1366, 900, 'kids', offline);
+      if (offline) {
+        const response = await page.reload();
+        assert(response.fromServiceWorker(), 'PWA offline reload must be served by service worker');
+        await page.waitForFunction(() => !!window.CanvasManager?.getCanvas());
+      }
+      await run(page, 'pwa-offline');
+      assert.deepEqual(errors, []);
+      await context.close();
+    });
   }
 
   // New Roadmap suites: each runs in a fresh context with zero errors.
@@ -112,12 +265,48 @@ try {
     [390, 844, 'wave2-creation-magic', 'kids'],
     [1366, 900, 'wave3-artbook-studio', 'studio'],
     [390, 844, 'wave3-artbook-studio', 'kids'],
+    [1366, 900, 'art-files', 'studio'],
+    [390, 844, 'native-bridge', 'kids'],
+    [375, 667, 'parent-gate', 'kids'],
+    [1366, 900, 'parent-gate', 'studio'],
   ]) {
-    const { context, page, errors } = await session(width, height, mode, false);
-    await run(page, name);
-    assert.deepEqual(errors, []);
-    await context.close();
+    job(name + ' ' + width + ' ' + mode, async () => {
+      const { context, page, errors } = await session(width, height, mode, false);
+      await run(page, name);
+      assert.deepEqual(errors, []);
+      await context.close();
+    }, name === 'history-perf');
   }
+
+  job('parent-gate trusted input', async () => {
+    console.log('parent-gate trusted input', await parentGateChecks(browser, origin), 'checks passed');
+  });
+
+  // Optional name filters while developing: node browser.mjs editable ui-a11y
+  // --timed and --untimed pick the suites that do and don't measure time
+  const flags = process.argv.slice(2).filter(a => a.startsWith('--'));
+  const filters = process.argv.slice(2).filter(a => !a.startsWith('--'));
+  const selected = jobs.filter(j => (!filters.length || filters.some(f => j.label.includes(f))) &&
+    !flags.includes(j.alone ? '--untimed' : '--timed'));
+  assert(selected.length, 'No suite matches ' + filters.join(', '));
+  const failures = [];
+  const times = [];
+  const attempt = async ({ label, run }) => {
+    const started = Date.now();
+    try { await run(); } catch (error) { failures.push(label); console.error('FAILED', label, error); }
+    times.push([Math.round((Date.now() - started) / 100) / 10, label]);
+  };
+  // The longest suites start first, so that none is left running by itself
+  const long = j => /^(?:art-files|desk-safety|parent-gate trusted)/.test(j.label);
+  const queue = selected.filter(j => !j.alone).sort((a, b) => long(b) - long(a));
+  const workers = Math.max(2, Math.min(10, Math.floor(availableParallelism() / 2)));
+  await Promise.all(Array.from({ length: workers }, async () => {
+    while (queue.length) await attempt(queue.shift());
+  }));
+  for (const j of selected.filter(j => j.alone)) await attempt(j);
+  console.log('Slowest:', times.sort((a, b) => b[0] - a[0]).slice(0, 4).map(([s, label]) => `${label} ${s} s`).join(', '));
+  assert.deepEqual(failures, [], 'Failed suites');
+  console.log(selected.length, 'of', jobs.length, 'browser jobs passed');
 } finally {
   await browser?.close();
   server.close();

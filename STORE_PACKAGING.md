@@ -1,24 +1,26 @@
 # Packaging Magic Art Studio for iOS and Android
 
-Reviewed September 14, 2026. This proposed release plan supersedes the June plan's blanket compliance claims and delivery estimates. It is not a certification of store readiness. Product priorities are in [the next-level roadmap](docs/NEXT-LEVEL-ROADMAP.md).
+Updated December 23, 2026. Product priorities are in [the next-level roadmap](docs/NEXT-LEVEL-ROADMAP.md).
 
-## Current state
+## iPhone, iPad and iPhone Duo
 
-The app is a deployed drawing PWA with a service worker, local IndexedDB gallery, flattened-image autosave, and a Grown-ups screen. There is no native iOS/Android project in this repository. Browser checks establish useful web behavior; they do not establish native lifecycle, stylus, backup, accessibility, or store-review readiness.
+The iOS app is a Capacitor 9 shell in [`native/`](native/README.md) around the same web code. GitHub Actions builds, tests and uploads it, so no Mac is needed.
 
-Source review found a remote Google Fonts request, external links in Grown-ups, a two-second hold entry with direct keyboard activation, and photo/share actions elsewhere in the app. Include these in native and privacy review. The previous statement that the app had no outbound links and needed no parental gate was incorrect.
+| Where | What |
+|---|---|
+| [native/README.md](native/README.md) | How it is built, the steps at Apple, releasing, checks on real devices |
+| [docs/app-store/LISTING.md](docs/app-store/LISTING.md) | Listing text, privacy and age answers, notes for the reviewer, screenshot sizes |
+| [Design](docs/superpowers/specs/2026-12-23-ios-app-store-design.md) | What was decided and why |
 
-## Recommended packaging approach
+Before the first submission: deploy the website, so that the privacy and support pages exist; create the certificate, profile, app record and key; try the build on real devices; take the screenshots.
 
-Evaluate **Capacitor for both iOS and Android**. It can integrate an existing web project and expose native APIs. Retain the canvas engine initially, with a small boundary around storage, lifecycle events, photo selection, and sharing. [Capacitor documentation](https://capacitorjs.com/docs)
+Dates to keep in mind: from April 2027 Apple requires the iOS 27 SDK and iPhone Duo screenshots. The build already uses that SDK.
 
-Create a dedicated generated web asset directory containing only the app, rather than pointing the native build at the repository root. Bundle required fonts, icons, templates, and audio. Keep web service-worker behavior separate from native bundled-asset loading. Test offline on the first installed launch, before any network warm-up.
+TestFlight does not accept testers under 13. Children can try the app on a parent's device.
 
-The Android TWA option from the older plan remains an alternative to investigate if maintaining only the hosted PWA becomes the priority. The recommended shared native approach favors consistent offline packaging and platform integration across both stores.
+## Android
 
-First test a representative iPad and Android tablet for input latency, canvas memory, repeated backgrounding, and project persistence. A framework choice does not guarantee Apple Pencil pressure, palm rejection, or sufficient performance on older hardware. Determine the supported device/OS floor from measurements and the selected runtime's requirements.
-
-Apple evaluates usefulness and the overall app experience under guideline 4.2. A native shell or a few native effects do not guarantee approval. Show the complete offline drawing and project workflow in review notes. [App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/#minimum-functionality)
+Not started. The shell, the file copy of the art and the grown-ups check can be reused. Native code still to write for Android: a photo picker, the files behind `js/native.js`, the Back button and Play's age signals. The Android rows and the Play notes below are from September 14, 2026: check them again first.
 
 ## Audience, adult actions, and privacy
 
@@ -28,7 +30,7 @@ Apple evaluates usefulness and the overall app experience under guideline 4.2. A
 - **Privacy review:** inventory actual network traffic, SDKs, permissions, diagnostics, and OS backup behavior in release builds. Use the evidence for the in-app policy and store disclosures. Verify hosting retention instead of copying the old automatic-expiry claim. Review privacy manifests and required-reason API declarations against the specific SDKs and APIs selected.
 - **Cloud:** favor local projects and parent-controlled file backup for the first release. Anonymous authentication alone does not establish a suitable children's data model. Review data flows, retention, deletion, and any required consent before uploads. A parental gate is distinct from legal parental consent. [Apple guidelines 5.1.4](https://developer.apple.com/app-store/review/guidelines/#kids)
 
-Align the broader ages currently named in Grown-ups with the final product positioning. Do not copy a “no data collected” answer from the old guide without checking the finished release. `CLOUD_SYNC.md` is historical exploration, not the next shipping step.
+`CLOUD_SYNC.md` is historical exploration, not the next shipping step.
 
 ## Current submission constraints
 
@@ -36,7 +38,6 @@ Checked against official sources on the review date; recheck when preparing the 
 
 | Area | Requirement / planning action |
 |---|---|
-| Apple SDK | iOS/iPadOS uploads have required the iOS/iPadOS 26 SDK or later since April 28, 2026. Select a compatible Xcode toolchain. The build SDK requirement differs from the minimum OS supported. [Apple announcement](https://developer.apple.com/news/?id=ueeok6yw) |
 | Android target | New phone/tablet apps and updates must target Android 16, API 36, or later from August 31, 2026. Target SDK and minimum OS are separate settings. [Google requirements](https://support.google.com/googleplay/android-developer/answer/11926878?hl=en) |
 | Play testing | Personal developer accounts created after November 13, 2023 need at least 12 testers continuously opted in for 14 days before applying for production access. Eligibility to apply does not guarantee approval. Check the owner's account type/status early. [Google testing requirements](https://support.google.com/googleplay/android-developer/answer/14151465?hl=en) |
 | Release setup | Confirm developer accounts, signing ownership, bundle/package IDs, support contact, privacy URL, age/content declarations, and the paid/free model before production builds. |

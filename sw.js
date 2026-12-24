@@ -8,13 +8,12 @@
  *  - Same-origin assets: stale-while-revalidate, except that versioned
  *    requests prefer the requested ?v= online. Both use the queryless
  *    precache offline.
- *  - Google Fonts: cache-first runtime cache (font files are immutable).
  */
 
-const VERSION = 'v30';
+const VERSION = 'v31';
 const PRECACHE = `magic-art-studio-${VERSION}`;
-const FONT_CACHE = 'magic-art-fonts-v1';
-const MAX_FONT_ENTRIES = 30;
+// Google Fonts responses kept by versions before the fonts were bundled
+const OLD_FONT_CACHE = 'magic-art-fonts-v1';
 const FIREBASE_API_HOSTS = new Set([
   'firestore.googleapis.com',
   'firebasestorage.googleapis.com',
@@ -27,19 +26,25 @@ const FIREBASE_API_HOSTS = new Set([
 const ASSETS = [
   './',
   './privacy.html',
+  './support.html',
   './styles.css',
   './studio.css',
+  './fonts/nunito-latin.woff2',
+  './fonts/nunito-latin-ext.woff2',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/apple-touch-icon.png',
   './icons/icon-maskable-192.png',
   './icons/icon-maskable-512.png',
+  './js/native.js',
   './js/app.js',
   './js/pwa.js',
+  './js/parent-gate.js',
   './js/audio.js',
   './js/canvas-manager.js',
   './js/cloud.js',
+  './js/art-files.js',
   './js/gallery.js',
   './js/layers.js',
   './js/stickers.js',
@@ -90,9 +95,8 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
       Promise.all(keys.map((key) => {
-        // Older versions shared this cache without an entry limit.
-        if (key === FONT_CACHE) return caches.open(key).then(trimFontCache);
-        if (key !== PRECACHE && key.startsWith('magic-art-studio-')) return caches.delete(key);
+        if (key === OLD_FONT_CACHE ||
+            (key !== PRECACHE && key.startsWith('magic-art-studio-'))) return caches.delete(key);
       }))
     ).then(() => self.clients.claim())
   );
@@ -106,18 +110,6 @@ self.addEventListener('fetch', (event) => {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
   if (FIREBASE_API_HOSTS.has(url.hostname)) return;
 
-  // Google Fonts: cache-first (CSS + font files rarely change). Re-request
-  // the stylesheet in CORS mode so its status is visible — otherwise an
-  // opaque error response could get pinned in the cache forever.
-  if (url.hostname === 'fonts.googleapis.com') {
-    event.respondWith(fontCacheFirst(event, new Request(request.url, { mode: 'cors' })));
-    return;
-  }
-  if (url.hostname === 'fonts.gstatic.com') {
-    event.respondWith(fontCacheFirst(event, request));
-    return;
-  }
-
   if (url.origin !== self.location.origin) return;
 
   // Navigations: network-first so new deploys are picked up
@@ -130,28 +122,6 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(staleWhileRevalidate(event));
 });
 
-async function trimFontCache(cache) {
-  const keys = await cache.keys();
-  // Cache.keys() returns requests in insertion order.
-  await Promise.all(keys.slice(0, -MAX_FONT_ENTRIES).map((key) => cache.delete(key)));
-}
-
-async function fontCacheFirst(event, request) {
-  const cache = await caches.open(FONT_CACHE);
-  const cached = await cache.match(request);
-  if (cached) return cached;
-
-  const response = await fetch(request);
-  // Cache only successful, readable responses — never an opaque/error
-  // response, which would be pinned forever under cache-first
-  if (response && response.ok) {
-    event.waitUntil(
-      cache.put(request, response.clone()).then(() => trimFontCache(cache)).catch(() => {})
-    );
-  }
-  return response;
-}
-
 async function networkFirst(event) {
   const request = event.request;
   const cache = await caches.open(PRECACHE);
@@ -161,6 +131,7 @@ async function networkFirst(event) {
   const root = new URL(self.registration.scope).pathname;
   const key = path === root || path === root + 'index.html' ? './'
     : path === root + 'privacy' || path === root + 'privacy.html' ? './privacy.html'
+    : path === root + 'support' || path === root + 'support.html' ? './support.html'
     : request;
   try {
     const response = await fetch(request);
@@ -172,7 +143,7 @@ async function networkFirst(event) {
   } catch (err) {
     const cached = await cache.match(key, { ignoreSearch: true }) || await cache.match('./');
     if (!cached) throw err;
-    // The privacy page can also be precached through a clean-URL redirect.
+    // The privacy and support pages can also be precached through a clean-URL redirect.
     if (cached.redirected) {
       return new Response(cached.body, { status: cached.status, headers: cached.headers });
     }
@@ -193,7 +164,7 @@ async function staleWhileRevalidate(event) {
   event.waitUntil(refresh.then((response) => {
     // Only networkFirst may replace the precached HTML documents.
     const root = new URL(self.registration.scope).pathname;
-    if (key.pathname === root || key.pathname === root + 'privacy.html') return;
+    if ([root, root + 'privacy.html', root + 'support.html'].includes(key.pathname)) return;
     if (response.status === 200 && response.type === 'basic' && !response.redirected) {
       return cache.put(key.href, response.clone());
     }

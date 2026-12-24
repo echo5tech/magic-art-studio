@@ -1,8 +1,26 @@
 /* ============================================================
    Magic Art Studio — Design System v3
    Theme: Pastel & Calm (cozy art room), Apple-grade finish
-   Fonts are loaded from index.html (<link> with preconnect).
    ============================================================ */
+
+/* Nunito, bundled so no page load ever contacts a font host (fonts/OFL.txt).
+   Variable files: one per script covers every weight. */
+@font-face {
+  font-family: 'Nunito';
+  font-style: normal;
+  font-weight: 200 1000;
+  font-display: swap;
+  src: url('fonts/nunito-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Nunito';
+  font-style: normal;
+  font-weight: 200 1000;
+  font-display: swap;
+  src: url('fonts/nunito-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 
 /* --- Design Tokens --- */
 :root {
@@ -120,10 +138,22 @@
      as the card is wide — adapts to any resolution & to 1- or 2-col panels */
   --swatch-min: 36px;
 
-  /* Floating-control stack (safe-area aware) */
+  /* Device edges to keep clear: status bar, camera column, home indicator.
+     The only place env() is read; everything else uses these. */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+
   --bottom-bar-h: 0px;   /* height of the phone bottom action bar (set <768) */
-  --float-1: calc(var(--space-lg) + var(--safe-bottom));
+  /* From the screen's middle to the middle of what is clear, side to side */
+  --safe-shift: calc((var(--safe-left) - var(--safe-right)) / 2);
+  /* Around centred dialogs */
+  --overlay-pad:
+    max(var(--space-xl), var(--safe-top) + var(--space-sm))
+    max(var(--space-xl), var(--safe-right) + var(--space-sm))
+    max(var(--space-xl), var(--safe-bottom) + var(--space-sm))
+    max(var(--space-xl), var(--safe-left) + var(--space-sm));
 
   /* Motion — gentle spring (≈2% overshoot), iOS sheet & alert curves */
   --ease-spring: cubic-bezier(0.3, 1.25, 0.5, 1);
@@ -170,6 +200,13 @@ body {
   color: var(--text-primary);
   background: var(--bg-primary);
   -webkit-font-smoothing: antialiased;
+}
+
+/* A long press or drag must not lift part of the page off the desk
+   (Safari's preview menu, image drag) */
+img, button, a {
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
 }
 
 button {
@@ -223,7 +260,7 @@ summary:focus-visible,
   display: flex;
   align-items: center;
   height: var(--toolbar-height);
-  padding: 0 calc(var(--space-md) + env(safe-area-inset-right, 0px)) 0 calc(var(--space-md) + env(safe-area-inset-left, 0px));
+  padding: 0 calc(var(--space-md) + var(--safe-right)) 0 calc(var(--space-md) + var(--safe-left));
   background: var(--material-thick);
   -webkit-backdrop-filter: blur(20px) saturate(180%);
   backdrop-filter: var(--material-blur);
@@ -609,7 +646,7 @@ summary:focus-visible,
 .action-popover {
   position: fixed;
   top: calc(var(--toolbar-height) + var(--space-sm));
-  right: calc(var(--space-sm) + env(safe-area-inset-right, 0px));
+  right: calc(var(--space-sm) + var(--safe-right));
   z-index: 400;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -697,9 +734,9 @@ summary:focus-visible,
   box-shadow: var(--shadow-soft-up);
   padding:
     var(--space-xs)
-    calc(var(--space-sm) + env(safe-area-inset-right, 0px))
-    calc(var(--space-xs) + env(safe-area-inset-bottom, 0px))
-    calc(var(--space-sm) + env(safe-area-inset-left, 0px));
+    calc(var(--space-sm) + var(--safe-right))
+    calc(var(--space-xs) + var(--safe-bottom))
+    calc(var(--space-sm) + var(--safe-left));
 }
 
 @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
@@ -773,8 +810,8 @@ summary:focus-visible,
 
   .toolbar {
     gap: var(--space-xs);
-    padding-left: calc(var(--space-xs) + env(safe-area-inset-left, 0px));
-    padding-right: calc(var(--space-xs) + env(safe-area-inset-right, 0px));
+    padding-left: calc(var(--space-xs) + var(--safe-left));
+    padding-right: calc(var(--space-xs) + var(--safe-right));
   }
 
   /* Families share the available width evenly, staying tappable */
@@ -1576,7 +1613,7 @@ summary:focus-visible,
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: var(--space-xl);
+  padding: var(--overlay-pad);
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--duration-normal) var(--ease-smooth);
@@ -1623,11 +1660,11 @@ summary:focus-visible,
 
   .modal {
     max-width: none;
-    max-height: 88dvh;
+    max-height: min(88dvh, 100dvh - var(--safe-top) - var(--space-sm));
     border-radius: var(--radius-xl) var(--radius-xl) 0 0;
     padding-bottom: var(--safe-bottom);
-    padding-left: env(safe-area-inset-left, 0px);
-    padding-right: env(safe-area-inset-right, 0px);
+    padding-left: var(--safe-left);
+    padding-right: var(--safe-right);
     transform: translateY(100%);
     transition: transform var(--duration-sheet) var(--ease-sheet), opacity var(--duration-fast) linear;
   }
@@ -1636,7 +1673,7 @@ summary:focus-visible,
     content: '';
     position: absolute;
     top: 8px;
-    left: 50%;
+    left: calc(50% + var(--safe-shift));
     transform: translateX(-50%);
     width: 36px;
     height: 5px;
@@ -2100,9 +2137,10 @@ summary:focus-visible,
    ============================================================ */
 .zoom-controls {
   position: absolute;
-  /* Wholly on the paper, which sits up to 24px inside the canvas area */
-  bottom: calc(var(--float-1) + var(--space-lg));
-  right: calc(2 * var(--space-lg) + env(safe-area-inset-right, 0px));
+  /* Wholly on the paper, which sits up to 24px inside the canvas area
+     (itself already clear of the device edges) */
+  bottom: calc(2 * var(--space-lg));
+  right: calc(2 * var(--space-lg));
   display: flex;
   align-items: center;
   gap: var(--space-xs);
@@ -2291,8 +2329,8 @@ summary:focus-visible,
 
   .toolbar {
     gap: var(--space-sm);
-    padding-left: calc(var(--space-lg) + env(safe-area-inset-left, 0px));
-    padding-right: calc(var(--space-lg) + env(safe-area-inset-right, 0px));
+    padding-left: calc(var(--space-lg) + var(--safe-left));
+    padding-right: calc(var(--space-lg) + var(--safe-right));
   }
 
   .side-panel {
@@ -2503,7 +2541,7 @@ summary:focus-visible,
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: var(--space-xl);
+  padding: var(--overlay-pad);
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--duration-normal) var(--ease-smooth);
@@ -2616,7 +2654,7 @@ summary:focus-visible,
 .panel-toggle-btn {
   position: fixed;
   top: calc(var(--toolbar-height) + var(--space-md));
-  left: calc(var(--space-md) + env(safe-area-inset-left, 0px));
+  left: calc(var(--space-md) + var(--safe-left));
   z-index: 150;
   width: 44px;
   height: 44px;
@@ -2783,8 +2821,8 @@ summary:focus-visible,
    ============================================================ */
 .toast-container {
   position: fixed;
-  top: calc(var(--toolbar-height) + var(--space-md) + env(safe-area-inset-top, 0px));
-  left: 50%;
+  top: calc(var(--header-h, var(--toolbar-height)) + var(--space-md));
+  left: calc(50% + var(--safe-shift));
   transform: translateX(-50%);
   z-index: 9000;
   display: flex;
@@ -2808,7 +2846,7 @@ summary:focus-visible,
   animation: toastIn 0.35s var(--ease-spring) forwards;
   white-space: normal;
   text-align: center;
-  max-width: min(88vw, 420px);
+  max-width: min(88vw - var(--safe-left) - var(--safe-right), 420px);
 }
 
 @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
@@ -3053,10 +3091,9 @@ summary:focus-visible,
   z-index: 10000;
   background: linear-gradient(160deg, var(--bg-primary) 0%, #F3E8F5 50%, #E8F0F5 100%);
   display: none;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-xl);
-  overflow: hidden;
+  padding: var(--overlay-pad);
+  overflow: hidden auto;   /* short screens scroll to the last button */
+  overscroll-behavior: contain;
 }
 
 /* The picker stacks above ordinary modals; Grown-ups' corner opens from it */
@@ -3088,6 +3125,7 @@ summary:focus-visible,
   text-align: center;
   max-width: 560px;
   width: 100%;
+  margin: auto;   /* centred, but never cut off at the top when it is too tall */
 }
 
 /* Staggered entrance — the signature onboarding move */
@@ -3210,14 +3248,29 @@ summary:focus-visible,
 
 /* Compact phones: tighter spacing so both cards stay visible */
 @media (max-width: 480px) {
-  .welcome-overlay { padding: var(--space-lg); }
+  .welcome-overlay {
+    padding:
+      calc(var(--space-lg) + var(--safe-top)) calc(var(--space-lg) + var(--safe-right))
+      calc(var(--space-lg) + var(--safe-bottom)) calc(var(--space-lg) + var(--safe-left));
+  }
   .welcome-choices { gap: var(--space-md); }
   .welcome-choice { padding: var(--space-lg) var(--space-md); }
   .welcome-choice__emoji { font-size: 2.4rem; }
 }
 
+/* Short landscape phones: less air, so the picker fits without scrolling */
+@media (max-height: 500px) {
+  .welcome-overlay { padding-top: var(--space-sm); padding-bottom: max(var(--space-sm), var(--safe-bottom)); }
+  .welcome-card__emoji { font-size: 2rem; margin-bottom: 0; }
+  .welcome-card__title { font-size: 1.7rem; margin-bottom: var(--space-xs); }
+  .welcome-card__question { margin-bottom: var(--space-md); }
+  .welcome-choice { padding: var(--space-md); }
+  .welcome-choice__emoji { font-size: 2.2rem; }
+  .welcome-card__hint { margin-top: var(--space-md); }
+}
+
 /* ============================================================
-   Little Artists Mode (ages 3–6) — bigger, simpler, friendlier
+   Little Artists Mode — bigger, simpler, friendlier
    ============================================================ */
 .mode-kids {
   --toolbar-height: 68px;
@@ -3317,8 +3370,8 @@ summary:focus-visible,
 }
 
 .mode-kids .toolbar {
-  padding-left: calc(var(--space-sm) + env(safe-area-inset-left, 0px));
-  padding-right: calc(var(--space-sm) + env(safe-area-inset-right, 0px));
+  padding-left: calc(var(--space-sm) + var(--safe-left));
+  padding-right: calc(var(--space-sm) + var(--safe-right));
 }
 
 @media (hover: none) {
@@ -3434,37 +3487,151 @@ summary:focus-visible,
   transition-duration: 0ms;
 }
 
-/* Press-and-hold gate: a sage fill grows behind the icon and label while
-   held. Under reduced motion it is a static tint (studio.css); the 2s JS
-   timer still gates either way. */
-#btn-grownups {
-  position: relative;
-  isolation: isolate;   /* keeps the z-index:-1 fill above the button's own background */
+/* The policy text comes from privacy.html: same type as the sections above */
+.grownups-policy .grownups-section { margin-top: var(--space-lg); }
+.grownups-policy h3 { margin-top: var(--space-xl); }
+.grownups-policy ul { padding-left: var(--space-xl); margin-bottom: var(--space-sm); }
+.grownups-policy li {
+  font-size: var(--text-footnote);
+  color: var(--text-secondary);
+  line-height: 1.55;
+  margin-bottom: var(--space-xs);
+}
+.grownups-policy a { color: var(--accent-ink); font-weight: 600; }
+
+/* Website-only features and wording, not part of the iPhone and iPad app */
+.native-app :is(.web-only, #btn-print, #fullscreenBtn, #grownupsPwaSection, #grownupsCloudSection) {
+  display: none !important;
 }
 
-#btn-grownups.holding {
-  animation: holdGrow 2s linear forwards;
+/* ============================================================
+   Grown-ups check — a number question on its own small card.
+   Builds on .confirm-dialog; sits above the welcome picker.
+   ============================================================ */
+.parent-gate {
+  z-index: 10002;
+  padding: var(--overlay-pad);
 }
 
-#btn-grownups.holding::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  background: var(--accent-primary);
-  pointer-events: none;
-  animation: holdFill 2s linear forwards;
+.parent-gate__box,
+.mode-kids .parent-gate__box {
+  width: 100%;
+  max-width: 340px;
+  max-height: 100%;
+  overflow-y: auto;
+  touch-action: pan-y;
+  padding: var(--space-xl) var(--space-xl) var(--space-md);
+  border-radius: 27px;
 }
 
-@keyframes holdGrow {
-  to { transform: scale(1.06); }
+/* Holds focus only so the question is read out; it is not a control */
+.parent-gate__box:focus-visible { outline: none; }
+
+.parent-gate__title {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 21px;
+  color: var(--text-primary);
 }
 
-@keyframes holdFill {
-  from { opacity: 0; transform: scale(0.2); }
-  20%  { opacity: 1; }
-  to   { opacity: 1; transform: scale(1); }
+.parent-gate__reason {
+  font-size: var(--text-footnote);
+  color: var(--text-secondary);
+}
+
+.parent-gate__question {
+  margin-top: var(--space-md);
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: var(--text-title3);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.parent-gate__answer {
+  display: block;
+  width: 96px;
+  height: 48px;
+  margin: var(--space-sm) auto 0;
+  border: 2px solid var(--border-medium);
+  border-radius: var(--radius-md);
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: var(--text-title1);
+  line-height: 44px;
+  letter-spacing: 0.08em;
+  color: var(--text-primary);
+}
+
+/* Room for one line at all times, so the keys never move under a finger */
+.parent-gate__status {
+  min-height: 1.5em;
+  margin: var(--space-xs) 0;
+  font-size: var(--text-footnote);
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.parent-gate__keys {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-sm);
+}
+
+.parent-gate__key {
+  min-height: 52px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-lg);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: var(--text-title3);
+  cursor: pointer;
+  transition: transform var(--duration-normal) var(--ease-spring);
+}
+
+.parent-gate__key:active {
+  transform: scale(var(--press-cell));
+  transition-duration: 0ms;
+}
+
+.parent-gate__key:disabled { opacity: 0.4; cursor: default; }
+.parent-gate__key--quiet { background: transparent; }
+.parent-gate__key--ok { background: var(--accent-primary); border-color: transparent; }
+
+.parent-gate__cancel {
+  width: 100%;
+  min-height: 48px;
+  margin-top: var(--space-sm);
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: var(--text-subhead);
+  cursor: pointer;
+}
+
+/* Small phones */
+@media (max-height: 600px) {
+  .parent-gate__box, .mode-kids .parent-gate__box { padding-top: var(--space-lg); padding-bottom: var(--space-sm); }
+  .parent-gate__key { min-height: 48px; }
+}
+
+/* Sideways phones: question on the left, keys on the right */
+@media (max-height: 500px) and (min-width: 560px) {
+  .parent-gate__box, .mode-kids .parent-gate__box {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr auto;
+    column-gap: var(--space-xl);
+    align-items: center;
+    max-width: 560px;
+  }
+  .parent-gate__keys { grid-area: 1 / 2 / span 2; }
+  .parent-gate__cancel { grid-column: 1; }
 }
 
 /* ============================================================
@@ -3533,8 +3700,8 @@ summary:focus-visible,
 
   /* Landscape notches sit on the sides — keep the bar clear of them */
   .toolbar {
-    padding-left: calc(var(--space-sm) + env(safe-area-inset-left, 0px));
-    padding-right: calc(var(--space-sm) + env(safe-area-inset-right, 0px));
+    padding-left: calc(var(--space-sm) + var(--safe-left));
+    padding-right: calc(var(--space-sm) + var(--safe-right));
   }
 
   /* Kid chrome slims too; every target stays ≥44pt */

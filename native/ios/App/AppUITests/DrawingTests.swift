@@ -1,0 +1,193 @@
+import UIKit
+import XCTest
+
+/// Runs on an iPhone, an iPad and an iPhone Duo simulator. Folding the Duo needs
+/// Xcode 27.3, so that part is only built with the HINGE condition.
+///
+/// The tests look at pixels, because a canvas has no accessibility elements.
+@MainActor
+final class DrawingTests: XCTestCase {
+    private lazy var app = XCUIApplication()
+
+    override func setUp() async throws {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        // The outer display is a phone. The inner one gets its own pictures.
+        #if HINGE
+        XCUIDevice.shared.hinge?.angle = 0
+        #endif
+    }
+
+    /// The promise the app makes to a child: the picture is still there.
+    func testDrawingIsBackAfterTheAppIsKilled() throws {
+        openPaper()
+        let blank = try paperPixels()
+        attach("1-blank")
+
+        scribble()
+        let drawn = try paperPixels()
+        attach("2-drawn")
+        XCTAssertGreaterThan(blank.difference(from: drawn), 0.03, "Dragging a finger drew nothing")
+
+        // Autosave waits for 1.5 quiet seconds. The label is only a hint that it
+        // is done: small screens hide it, so a missing one costs time, not a failure.
+        _ = app.staticTexts["Saved on this device"].waitForExistence(timeout: 10)
+        app.terminate()
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 20))
+
+        // Nothing is tapped from here on. A child who cannot read must not have
+        // to answer a question to get the picture back.
+        app.launch()
+        XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 120))
+        var difference = 1.0
+        let deadline = Date(timeIntervalSinceNow: 30)
+        repeat {
+            pause(1)
+            difference = try paperPixels().difference(from: drawn)
+        } while difference > 0.01 && Date() < deadline
+        attach("3-after-relaunch")
+        XCTAssertLessThanOrEqual(difference, 0.01, "The drawing did not come back by itself")
+    }
+
+    /// Pictures of every way the app can be shown, for a person to look at.
+    func testEveryDisplayAndOrientation() throws {
+        openPaper()
+        if try paperPixels().inkShare < 0.02 { scribble() }
+
+        #if HINGE
+        if let hinge = XCUIDevice.shared.hinge {
+            let poses: [(String, CGFloat)] = [("outer", 0), ("inner", .pi)]
+            for (name, angle) in poses {
+                hinge.angle = angle
+                pause(5)
+                app.activate()
+                XCTAssertTrue(app.wait(for: .runningForeground, timeout: 60), "The app was lost on the \(name) display")
+                attach("duo-\(name)")
+            }
+            // Open, the Duo ignores the portrait lock of iPhone apps
+            rotate(.landscapeLeft)
+            attach("duo-inner-rotated")
+            rotate(.portrait)
+            return
+        }
+        #endif
+        rotate(.landscapeLeft)
+        let size = app.windows.firstMatch.frame.size
+        attach("landscape")
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            XCTAssertGreaterThan(size.width, size.height, "The iPad app must rotate")
+        } else {
+            XCTAssertGreaterThan(size.height, size.width, "The iPhone app must stay in portrait")
+        }
+        rotate(.portrait)
+        attach("portrait-again")
+    }
+
+    // MARK: - Steps
+
+    private func openPaper() {
+        app.launch()
+        // The first launch on a new simulator can take minutes
+        XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 300), "The web view never appeared")
+        waitForLitScreen()
+        // Empty paper offers three cards that lie where scribble() draws. They
+        // are not there when an earlier test has left a drawing.
+        let freeDraw = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Free draw'")).firstMatch
+        if freeDraw.waitForExistence(timeout: 20) {
+            attach("0-first-launch")
+            freeDraw.tap()
+        }
+        pause(4)    // the cards fade and a greeting may cover the paper
+    }
+
+    /// Real touches, through the system, on the middle of the paper.
+    private func scribble() {
+        let web = app.webViews.firstMatch
+        let points: [(CGFloat, CGFloat)] = [(0.3, 0.38), (0.7, 0.42), (0.3, 0.48), (0.7, 0.53), (0.35, 0.58)]
+        for (from, to) in zip(points, points.dropFirst()) {
+            web.coordinate(withNormalizedOffset: CGVector(dx: from.0, dy: from.1))
+                .press(forDuration: 0.05, thenDragTo: web.coordinate(withNormalizedOffset: CGVector(dx: to.0, dy: to.1)))
+        }
+        pause(1)
+    }
+
+    private func rotate(_ orientation: UIDeviceOrientation) {
+        XCUIDevice.shared.orientation = orientation
+        pause(3)
+    }
+
+    private func pause(_ seconds: TimeInterval) {
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: seconds))
+    }
+
+    // MARK: - Pictures
+
+    /// A new iPhone Duo simulator can give black pictures for a few minutes.
+    private func waitForLitScreen() {
+        let deadline = Date(timeIntervalSinceNow: 300)
+        while Date() < deadline {
+            if let pixels = try? paperPixels(), pixels.brightness > 0.2 { return }
+            pause(5)
+        }
+        XCTFail("The screen stayed black")
+    }
+
+    /// One picture for each display that is on.
+    private func attach(_ name: String) {
+        let screens = XCUIScreen.screens
+        for (index, screen) in screens.enumerated() {
+            let attachment = XCTAttachment(screenshot: screen.screenshot())
+            attachment.name = screens.count > 1 ? "\(name)-display\(index + 1)" : name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+    }
+
+    /// The part of the web view that is paper on every device.
+    private func paperPixels() throws -> Pixels {
+        let image = try XCTUnwrap(app.webViews.firstMatch.screenshot().image.cgImage)
+        let size = CGSize(width: image.width, height: image.height)
+        let area = CGRect(x: size.width * 0.25, y: size.height * 0.35, width: size.width * 0.5, height: size.height * 0.26)
+        return Pixels(try XCTUnwrap(image.cropping(to: area.integral)))
+    }
+}
+
+/// A small copy of a picture, so that one moved pixel does not count as a change.
+private struct Pixels {
+    private static let side = 64
+    private var bytes = [UInt8](repeating: 0, count: side * side * 4)
+
+    init(_ image: CGImage) {
+        let side = Self.side
+        bytes.withUnsafeMutableBytes { buffer in
+            let context = CGContext(
+                data: buffer.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )
+            context?.interpolationQuality = .medium
+            context?.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+        }
+    }
+
+    /// The share of the picture that changed colour visibly, from 0 to 1.
+    func difference(from other: Pixels) -> Double {
+        share { pixel in (0..<3).contains { abs(Int(bytes[pixel + $0]) - Int(other.bytes[pixel + $0])) > 24 } }
+    }
+
+    /// The share of the picture that is clearly coloured rather than paper.
+    var inkShare: Double {
+        share { pixel in
+            let channels = bytes[pixel..<(pixel + 3)]
+            return channels.max()! - channels.min()! > 40
+        }
+    }
+
+    var brightness: Double {
+        Double(bytes.reduce(0) { $0 + Int($1) }) / Double(bytes.count * 255)
+    }
+
+    private func share(where matches: (Int) -> Bool) -> Double {
+        let hits = stride(from: 0, to: bytes.count, by: 4).filter(matches).count
+        return Double(hits) / Double(Self.side * Self.side)
+    }
+}

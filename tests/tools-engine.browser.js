@@ -45,11 +45,14 @@
     const canvas = cm.getCanvas();
     const r = canvas.getBoundingClientRect();
     const over = type === 'pointerup' || type === 'pointercancel';
-    canvas.dispatchEvent(new PointerEvent(type, {
+    const event = new PointerEvent(type, {
       bubbles: true, cancelable: true, pointerId: 71, pointerType: 'touch',
       pressure: over ? 0 : .7, button: 0, buttons: over ? 0 : 1,
       clientX: at ? r.left + r.width * at[0] : 0, clientY: at ? r.top + r.height * at[1] : 0
-    }));
+    });
+    // Cancelling only drops young strokes, and reading pixels here takes a while
+    Object.defineProperty(event, 'timeStamp', { value: 1000 });
+    canvas.dispatchEvent(event);
   };
   const setColor = (color) => {
     $('#colorPicker').value = color;

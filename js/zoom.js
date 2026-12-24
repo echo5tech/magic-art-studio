@@ -9,9 +9,10 @@ window.Zoom = (function () {
   let currentZoom = 1;
   let panX = 0;
   let panY = 0;
-  // View-fit factor set by CanvasManager when the canvas is larger than the
-  // available space (e.g. after rotating a phone). The rendered scale is
-  // baseScale * currentZoom; currentZoom stays the user-facing "100%".
+  // View-fit factor set by CanvasManager when the canvas is larger or smaller
+  // than the available space (e.g. after rotating or unfolding a phone); it may
+  // exceed 1. The rendered scale is baseScale * currentZoom; currentZoom stays
+  // the user-facing "100%".
   let baseScale = 1;
   let enabled = true;
   let pinchStartCb = null;
@@ -44,7 +45,9 @@ window.Zoom = (function () {
   const TAP_JOIN_MS = 120;   // a finger landing later than this is no tap
   const TAP_SLOP = 14;       // screen px a finger may wobble
   let multiTapCb = null;
+  let tapMissedCb = null;
   let tap = null;
+  let tapTimer = null;
 
   /**
    * Initialize zoom controls.
@@ -155,11 +158,17 @@ window.Zoom = (function () {
 
   /**
    * Set the view-fit factor (CanvasManager owns this). Direct, unanimated.
+   * It may exceed 1.
    */
   function setBaseScale(scale) {
-    baseScale = scale > 0 ? scale : 1;
+    const next = scale > 0 ? scale : 1;
+    // Pan is in screen px: scale it too, so the same bit of art stays centred
+    panX *= next / baseScale;
+    panY *= next / baseScale;
+    baseScale = next;
     endZoomAnimation();
     applyTransform();
+    if (isPinching) measureCentre();
   }
 
   /**
@@ -174,7 +183,32 @@ window.Zoom = (function () {
     }
   }
 
-  /** Register a callback fired when a two-finger gesture begins. */
+  /** Drop the gesture in progress: these fingers are a hand resting by a pen. */
+  function cancelPinch() {
+    isPinching = false;
+    missTap();
+  }
+
+  /** The fingers now down are no tap, whatever they do next. */
+  function missTap() {
+    clearTimeout(tapTimer);
+    if (tap) tap.cancelled = true;
+    tapMissedCb?.();
+  }
+
+  /** True while the fingers now down could still turn out to be a tap. */
+  function isMultiFingerTapPending() {
+    return !!tap && tap.fingers > 1 && !tap.moved && !tap.cancelled &&
+      performance.now() - tap.start < TAP_MAX_MS;
+  }
+
+  /** True while a finger landing now would still belong to the same tap. */
+  function canJoinTap() {
+    return !!tap && !tap.moved && !tap.cancelled && performance.now() - tap.start <= TAP_JOIN_MS;
+  }
+
+  /** Register a callback fired when a two-finger gesture begins. It returns
+      false to say these are not gesture fingers. */
   function onPinchStart(cb) {
     pinchStartCb = cb;
   }
@@ -182,6 +216,12 @@ window.Zoom = (function () {
   /** Register cb(fingerCount) for a quick tap with 2 or 3 fingers. */
   function onMultiFingerTap(cb) {
     multiTapCb = cb;
+  }
+
+  /** Register cb() for fingers that turned out to be no tap. It can run more
+      than once for the same fingers. */
+  function onTapMissed(cb) {
+    tapMissedCb = cb;
   }
 
   /**
@@ -241,11 +281,15 @@ window.Zoom = (function () {
     const changed = e.changedTouches ? Array.from(e.changedTouches) : null;
     const allNew = !!changed && touches.every((t) => changed.some((c) => c.identifier === t.identifier));
     if (!tap || count === 1 || allNew) {
+      missTap();
+      tapTimer = setTimeout(missTap, TAP_MAX_MS);
       tap = { start: now, fingers: count, moved: false, cancelled: false, origins: originsOf(touches) };
     } else if (now - tap.start > TAP_JOIN_MS) {
-      tap.cancelled = true;   // e.g. a resting finger, then another
+      missTap();   // e.g. a resting finger, then another
     } else {
-      tap.fingers = Math.max(tap.fingers, count);
+      // Rolled across the paper, the first finger may lift before the last lands
+      const landed = touches.filter((t) => !tap.origins.some((o) => o.id === t.identifier)).length;
+      tap.fingers = Math.max(tap.fingers + landed, count);
       tap.origins = originsOf(touches);
     }
   }
@@ -258,17 +302,23 @@ window.Zoom = (function () {
         ? tap.origins.find((o) => o.id === t.identifier) : tap.origins[i];
       return !origin || Math.hypot(t.clientX - origin.x, t.clientY - origin.y) >= TAP_SLOP;
     });
+    if (tap.moved) missTap();
   }
 
   function trackTapEnd(e, touches) {
     if (!tap) return;
-    if (e.type === 'touchcancel') tap.cancelled = true;
+    if (e.type === 'touchcancel') missTap();
+    // The next finger to land may be given the same ID
+    tap.origins = tap.origins.filter((o) => touches.some((t) => t.identifier === o.id));
     if (touches.length) return;
     const { start, fingers, moved, cancelled } = tap;
     tap = null;
     if (e.type === 'touchend' && !moved && !cancelled && (fingers === 2 || fingers === 3) &&
         performance.now() - start < TAP_MAX_MS) {
+      clearTimeout(tapTimer);
       multiTapCb?.(fingers);
+    } else {
+      missTap();
     }
   }
 
@@ -279,14 +329,16 @@ window.Zoom = (function () {
     lastZoom = currentZoom;
     lastMidX = (touch1.clientX + touch2.clientX) / 2;
     lastMidY = (touch1.clientY + touch2.clientY) / 2;
+    measureCentre();
+    isPinching = true;
+  }
 
+  function measureCentre() {
     // Transform-origin (50% 50%) of the container box, in viewport coords.
     // .canvas-area is never transformed and shares the container's box.
     const areaRect = canvasArea.getBoundingClientRect();
     centerX = areaRect.left + areaRect.width / 2;
     centerY = areaRect.top + areaRect.height / 2;
-
-    isPinching = true;
   }
 
   /**
@@ -300,12 +352,12 @@ window.Zoom = (function () {
     if (touches.length >= 3) {
       // The third finger's pointerdown began a new stroke: abort that too
       e.preventDefault();
-      if (pinchStartCb) pinchStartCb();
+      if (pinchStartCb && pinchStartCb() === false) cancelPinch();
     } else if (touches.length === 2) {
       e.preventDefault();
       // A stroke may be in progress with the first finger — let the app
-      // abort it before the canvas starts moving under the ink.
-      if (pinchStartCb) pinchStartCb();
+      // end it before the canvas starts moving under the ink.
+      if (pinchStartCb && pinchStartCb() === false) { cancelPinch(); return; }
       if (!enabled) return;
       // Pinch is direct manipulation — never animated
       endZoomAnimation();
@@ -384,7 +436,11 @@ window.Zoom = (function () {
     getZoom,
     setBaseScale,
     setEnabled,
+    cancelPinch,
+    isMultiFingerTapPending,
+    canJoinTap,
     onPinchStart,
-    onMultiFingerTap
+    onMultiFingerTap,
+    onTapMissed
   };
 })();

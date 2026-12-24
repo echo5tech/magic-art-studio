@@ -1,0 +1,76 @@
+name: iOS app
+
+on:
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: magic-art-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+# No secrets here: pull requests get an unsigned simulator build
+jobs:
+  simulator:
+    name: Build and test on simulators
+    runs-on: xcode-27
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    env:
+      # The newest one the runner also has simulators for. See native/README.md
+      # for what 27.3 will add.
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - name: Check Xcode and sync the web app
+        run: native/ci/prepare.sh
+      - name: Build
+        id: build
+        run: |
+          echo "DERIVED_DATA=$RUNNER_TEMP/derived-data" >> "$GITHUB_ENV"
+          xcodebuild build-for-testing \
+            -project native/ios/App/App.xcodeproj -scheme App -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/derived-data" \
+            ARCHS=arm64 CODE_SIGN_IDENTITY=-
+          native/ci/check-app.sh "$RUNNER_TEMP/derived-data/Build/Products/Debug-iphonesimulator/App.app"
+      # These are the sizes the App Store asks pictures of: iPhone 18 Pro
+      # (1206x2622), 13-inch iPad (2064x2752) and the Duo.
+      # One at a time: each needs most of the runner's memory. A failure on one
+      # device must not hide the others.
+      - name: iPhone
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 20
+        run: native/ci/simulator-test.sh 'iPhone 18 Pro' iphone
+      - name: iPad, 13-inch
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 20
+        run: native/ci/simulator-test.sh 'iPad Pro 13-inch (M5)' ipad
+      - name: iPhone Duo
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 25
+        run: native/ci/simulator-test.sh 'iPhone Duo' duo
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        with:
+          name: ios-screenshots-${{ github.sha }}
+          path: ${{ runner.temp }}/screenshots/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ failure() && steps.build.outcome == 'success' }}
+        with:
+          name: ios-test-results-${{ github.sha }}
+          path: ${{ runner.temp }}/results/
+          retention-days: 7

@@ -1,0 +1,158 @@
+name: iOS release
+
+# By hand only. Signs the app and uploads it to App Store Connect. It does not
+# submit anything for review. Setup: native/README.md
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: magic-art-ios-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Sign and upload
+    # Checked before the environment opens, so no other branch sees a secret
+    if: github.ref == 'refs/heads/master'
+    runs-on: xcode-27
+    environment: app-store
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      BUNDLE_ID: net.saturnhq.artstudio
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - name: Check Xcode and sync the web app
+        run: native/ci/prepare.sh
+
+      # Secrets reach only the step that needs them, and never a command that
+      # prints its arguments. npm packages run only before this point.
+      - name: Import certificate and profile
+        env:
+          CERTIFICATE: ${{ secrets.IOS_CERTIFICATE_P12_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          PROFILE: ${{ secrets.IOS_PROFILE_BASE64 }}
+        run: |
+          set +x
+          umask 077
+          for name in CERTIFICATE CERTIFICATE_PASSWORD PROFILE; do
+            [ -n "${!name}" ] || { echo "::error::The $name secret is empty. See native/README.md"; exit 1; }
+          done
+          signing="$RUNNER_TEMP/signing"
+          mkdir -p "$signing"
+          printf '%s' "$CERTIFICATE" | base64 -D > "$signing/certificate.p12"
+          printf '%s' "$PROFILE" | base64 -D > "$signing/app.mobileprovision"
+
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password=$(openssl rand -hex 24)
+          echo "::add-mask::$password"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$signing/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign > /dev/null
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          identities=$(security find-identity -v -p codesigning "$keychain")
+          [[ "$identities" == *'Apple Distribution'* ]] ||
+            { echo '::error::The certificate is not a valid Apple Distribution certificate'; exit 1; }
+
+          security cms -D -i "$signing/app.mobileprovision" > "$signing/profile.plist"
+          read_profile() { /usr/libexec/PlistBuddy -c "Print :$1" "$signing/profile.plist" 2>/dev/null; }
+          team=$(read_profile TeamIdentifier:0)
+          uuid=$(read_profile UUID)
+          name=$(read_profile Name)
+          echo "::add-mask::$team"
+          [ "$(read_profile Entitlements:application-identifier)" = "$team.$BUNDLE_ID" ] ||
+            { echo "::error::The profile is not for $BUNDLE_ID"; exit 1; }
+          [ "$(read_profile Entitlements:com.apple.developer.declared-age-range)" = true ] ||
+            { echo '::error::The App ID lacks the Declared Age Range capability, or the profile is older than it'; exit 1; }
+          if read_profile ProvisionedDevices > /dev/null || [ "$(read_profile Entitlements:get-task-allow)" != false ]; then
+            echo '::error::The profile is not an App Store profile'; exit 1
+          fi
+          profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+          mkdir -p "$profiles"
+          cp "$signing/app.mobileprovision" "$profiles/$uuid.mobileprovision"
+          rm -rf "$signing"
+          {
+            echo "TEAM=$team"
+            echo "PROFILE_UUID=$uuid"
+            echo "PROFILE_NAME=$name"
+          } >> "$GITHUB_ENV"
+
+      - name: Archive
+        run: |
+          # Run and attempt make a new, higher build number every time
+          build="$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
+          echo "BUILD=$build" >> "$GITHUB_ENV"
+          xcodebuild archive \
+            -project native/ios/App/App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/derived-data" \
+            -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            ART_STUDIO_TEAM="$TEAM" ART_STUDIO_PROFILE="$PROFILE_NAME" CURRENT_PROJECT_VERSION="$build"
+          native/ci/check-app.sh "$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app"
+      - name: Export
+        run: |
+          options="$RUNNER_TEMP/ExportOptions.plist"
+          plutil -create xml1 "$options"
+          plutil -insert method -string app-store-connect "$options"
+          plutil -insert destination -string export "$options"
+          plutil -insert signingStyle -string manual "$options"
+          plutil -insert signingCertificate -string 'Apple Distribution' "$options"
+          plutil -insert teamID -string "$TEAM" "$options"
+          plutil -insert provisioningProfiles -json '{}' "$options"
+          /usr/libexec/PlistBuddy -c "Add :provisioningProfiles:$BUNDLE_ID string $PROFILE_NAME" "$options"
+          plutil -insert manageAppVersionAndBuildNumber -bool false "$options"
+          plutil -insert uploadSymbols -bool true "$options"
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            -exportOptionsPlist "$options" -exportPath "$RUNNER_TEMP/export"
+          test -f "$RUNNER_TEMP/export/App.ipa"
+      - name: Upload to App Store Connect
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          APP_ID: ${{ vars.APP_STORE_APP_ID }}
+        run: |
+          set +x
+          umask 077
+          for name in KEY_ID ISSUER_ID PRIVATE_KEY APP_ID; do
+            [ -n "${!name}" ] || { echo "::error::$name is empty. See native/README.md"; exit 1; }
+          done
+          export API_PRIVATE_KEYS_DIR="$RUNNER_TEMP/keys"
+          mkdir -p "$API_PRIVATE_KEYS_DIR"
+          printf '%s\n' "$PRIVATE_KEY" > "$API_PRIVATE_KEYS_DIR/AuthKey_$KEY_ID.p8"
+          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app/Info.plist")
+          # altool has been seen to report an error and still exit with 0
+          xcrun altool --upload-package "$RUNNER_TEMP/export/App.ipa" --platform ios \
+            --apple-id "$APP_ID" --bundle-id "$BUNDLE_ID" \
+            --bundle-version "$BUILD" --bundle-short-version-string "$version" \
+            --api-key "$KEY_ID" --api-issuer "$ISSUER_ID" --wait 2>&1 | tee "$RUNNER_TEMP/upload.log"
+          if grep -Eq 'ERROR|UPLOAD FAILED|Failed to upload' "$RUNNER_TEMP/upload.log"; then
+            echo '::error::App Store Connect refused the upload'
+            exit 1
+          fi
+          echo "Uploaded version $version, build $BUILD" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Delete the keychain, profile and keys
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+          security list-keychains -d user -s login.keychain-db || true
+          rm -rf "$RUNNER_TEMP/signing" "$RUNNER_TEMP/keys" "$RUNNER_TEMP/export" "$RUNNER_TEMP/App.xcarchive"
+          if [ -n "${PROFILE_UUID:-}" ]; then
+            rm -f "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/$PROFILE_UUID.mobileprovision"
+          fi
+          if [ -e "$RUNNER_TEMP/signing.keychain-db" ]; then echo '::error::The signing keychain is still there'; exit 1; fi

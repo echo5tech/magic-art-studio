@@ -227,19 +227,33 @@
     const cm = window.CanvasManager.init(canvasContainer);
     mainCanvas = cm.canvas;
 
-    window.Gallery.init().then(() => {
+    // The app keeps every picture as a file too: iOS may empty web storage
+    const native = window.NativeBridge;
+    if (native?.fs) window.Gallery.setFiles(window.ArtFiles.create(native.fs));
+    native?.checkAgeRange();
+    deskRecovery = window.Gallery.init().then(() => {
       window.Gallery.setDeskBridge?.({ saveDesk, loadDesk });
       window.Gallery.onBooksChanged?.(syncActiveBookUI);
       syncActiveBookUI();
-      maybeOfferRestore();
+      return recoverDesk();
+    }).catch((error) => {
+      console.error('Failed to look for the last drawing:', error);
+    }).then(() => {
+      deskReady = true;
+      flushAutosave();   // drawing may have started without waiting
+      keepEarlyArt().catch((error) => console.error('Failed to look for early drawings:', error));
     });
     window.Zoom.init(canvasContainer, canvasArea);
-    // A second finger landing ANYWHERE (not just on the canvas) starts a
-    // pinch — abort the in-progress stroke before the canvas moves under it
+    // A pinch must end the in-progress stroke before the canvas moves under it
     window.Zoom.onPinchStart(() => {
-      if (state.isDrawing) cancelActiveStroke();
+      if (!state.isDrawing) return true;
+      if (stroke.pen) return false;   // a hand resting beside the pen
+      if (state.mode !== 'kids') interruptStroke();   // kids mode has no pinch
+      return true;
     });
+    window.CanvasManager.onBeforeRefit(() => interruptStroke(true));
     window.Zoom.onMultiFingerTap?.(onMultiFingerTap);
+    window.Zoom.onTapMissed?.(onTapMissed);
     window.Layers.init(document.getElementById('layerList'), showConfirmDialog);
     window.CanvasManager.onLayersChanged(() => {
       window.Layers.render();
@@ -418,6 +432,7 @@
     const slate = state.mode === 'studio' && studioTheme === 'slate';
     document.body.classList.toggle('theme-slate', slate);
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', slate ? '#1E2024' : '#F8F7F3');
+    window.NativeBridge?.setDarkChrome(slate);
     const section = document.getElementById('section-studio-theme');
     if (section) section.hidden = state.mode === 'kids';
     syncPressed('#studioThemeToggle', () => studioTheme === 'slate');
@@ -502,55 +517,68 @@
   }
 
   // ─── Grown-ups Corner ────────────────────────────────────
-  // Parent-facing info screen (modes explainer + privacy + contact).
-  // The toolbar entry is press-and-hold gated so little fingers can't
-  // wander into it; the welcome-card entry opens directly (first-run,
-  // an adult is setting up). Keyboard/AT activation also opens directly —
-  // the gate targets little fingers, not screen-reader users.
+  // Parent-facing info screen (modes explainer + privacy + contact). Every way
+  // in goes through the grown-ups check, including keyboard and assistive use.
   function setupGrownups() {
-    const HOLD_MS = 2000;
+    // The iPhone and iPad app prints and shares through its own sheets
+    document.body.classList.toggle('native-app', !!window.NativeBridge?.isNative);
+
     const modal = document.getElementById('grownupsModal');
     if (!modal) return;
 
-    function open() {
+    const info = modal.querySelector('.modal__body.grownups');
+    const policy = document.getElementById('grownupsPolicy');
+    const policyText = document.getElementById('grownupsPolicyText');
+    const policyLink = document.getElementById('grownupsPolicyOpen');
+    const policyBack = document.getElementById('grownupsPolicyBack');
+
+    async function open() {
+      if (!await window.ParentGate.request('open the grown-ups corner')) return;
+      showPolicy(false);
       openModal('grownupsModal');
-      window.AudioManager.play('click');
     }
 
     document.getElementById('welcomeGrownups')?.addEventListener('click', open);
+    document.getElementById('btn-grownups')?.addEventListener('click', open);
 
-    const btn = document.getElementById('btn-grownups');
-    if (btn) {
-      let holdTimer = null;
-      let heldOpen = false;
-
-      function cancelHold() {
-        btn.classList.remove('holding');
-        if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
-      }
-
-      btn.addEventListener('pointerdown', (e) => {
-        if (e.button !== 0) return;
-        heldOpen = false;
-        btn.classList.add('holding');
-        holdTimer = setTimeout(() => {
-          heldOpen = true;
-          cancelHold();
-          open();
-        }, HOLD_MS);
-      });
-      btn.addEventListener('pointerup', cancelHold);
-      btn.addEventListener('pointercancel', cancelHold);
-      btn.addEventListener('pointerleave', cancelHold);
-
-      btn.addEventListener('click', (e) => {
-        if (e.detail === 0) { open(); return; }   // keyboard/AT activation
-        if (!heldOpen) {
-          window.showToast && window.showToast('👋 Grown-ups: press and hold to open', 2000);
-        }
-        heldOpen = false;
-      });
+    // The policy opens here, not in a new page: the app's web view has no tabs,
+    // and leaving the page would leave the drawing.
+    function showPolicy(show) {
+      info.hidden = show;
+      policy.hidden = !show;
     }
+
+    async function loadPolicy() {
+      if (policyText.childElementCount) return;
+      try {
+        const response = await fetch('./privacy.html');
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+        const main = page.querySelector('main');
+        main.querySelectorAll('h1, .back, footer').forEach((el) => el.remove());
+        // One level down: the dialog's own title is the h2 here
+        main.querySelectorAll('h2').forEach((el) => {
+          const heading = document.createElement('h3');
+          heading.textContent = el.textContent;
+          el.replaceWith(heading);
+        });
+        policyText.replaceChildren(...main.children);
+      } catch (error) {
+        console.error('Failed to load the privacy policy:', error);
+        policyText.textContent = 'The privacy policy could not open just now. Please try again.';
+      }
+    }
+
+    policyLink?.addEventListener('click', () => {
+      showPolicy(true);
+      policy.scrollTop = 0;
+      policyBack.focus();
+      loadPolicy();
+    });
+    policyBack?.addEventListener('click', () => {
+      showPolicy(false);
+      policyLink.focus();
+    });
 
     document.getElementById('grownupsClose')?.addEventListener('click', () => {
       closeModal('grownupsModal');
@@ -625,19 +653,64 @@
 
     // Prevent context menu on long press (mobile)
     mainCanvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    // Whatever comes next (a new stroke, a tool, a color, undo, New) must find
+    // the last stroke finished. On window: other listeners stop some of these.
+    for (const type of ['pointerdown', 'click', 'keydown']) {
+      window.addEventListener(type, (e) => { if (!joinsTap(e)) finishHeldStroke(); }, true);
+    }
+  }
+
+  // The stroke under the finger: when it began, whether a pen draws it, its
+  // last true point on the paper, and where the paper was on screen. It is
+  // `held` once its finger has lifted while a second one is still down: only
+  // that one shows whether they were a tap to undo.
+  let stroke = null;
+  // An interrupted stroke older than this was meant; a younger one is a palm
+  // or the first finger of a gesture
+  const KEEP_STROKE_MS = 150;
+
+  /** Whether a touch lands so soon after the finger that lifted that the two
+      may be one tap: three fingers rolled across the paper mean redo. */
+  function joinsTap(e) {
+    return e.type === 'pointerdown' && e.pointerType === 'touch' && state.isDrawing && stroke.held &&
+      canvasArea.contains(e.target) && Boolean(window.Zoom.canJoinTap?.());
+  }
+
+  // Such a touch, as { down, up }, in case it turns out to be drawing after all
+  let joined = null;
+
+  function onTapMissed() {
+    const touch = joined;
+    finishHeldStroke();
+    if (!touch) return;
+    onPointerDown(touch.down);
+    if (touch.up) onPointerUp(touch.up);
   }
 
   function onPointerDown(e) {
     if (paperChangeInFlight) return;
-    // A second finger landing while drawing means the kid is pinching to
-    // zoom — abort the in-progress stroke so it doesn't leave a blob.
-    if (state.isDrawing) {
-      if (e.pointerId !== state.activePointerId) {
-        cancelActiveStroke();
-      }
+    if (joinsTap(e)) {
+      joined = joined || { down: e, up: null };
       return;
     }
+    if (state.isDrawing) {
+      if (e.pointerId === state.activePointerId) return;
+      const pen = e.pointerType === 'pen';
+      if (stroke.pen && !pen) return;   // a hand resting beside the pen
+      if (pen && !stroke.pen) {
+        cancelActiveStroke();   // that touch was the hand: the pen takes over
+      } else if (e.isPrimary && e.pointerType === stroke.pointerType) {
+        // Primary means no other finger is down, so the last one was lost
+        interruptStroke(false, e.timeStamp);
+      } else {
+        // Kids rest hands on the paper. In Studio it is the start of a pinch.
+        if (state.mode !== 'kids') interruptStroke(false, e.timeStamp);
+        return;
+      }
+    }
     if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.pointerType === 'pen') window.Zoom.cancelPinch?.();
 
     e.preventDefault();
 
@@ -656,6 +729,14 @@
 
     state.isDrawing = true;
     state.activePointerId = e.pointerId;
+    stroke = {
+      startedAt: e.timeStamp,
+      pointerType: e.pointerType,
+      pen: e.pointerType === 'pen',
+      x: pos.x,
+      y: pos.y,
+      view: mainCanvas.getBoundingClientRect()
+    };
     state.pressure = e.pressure || 0.5;
     state.shiftKey = e.shiftKey;
 
@@ -693,6 +774,7 @@
   function onPointerMove(e) {
     if (!state.isDrawing || e.pointerId !== state.activePointerId) return;
     e.preventDefault();
+    if (paperMoved()) { finishActiveStroke(); return; }
 
     state.shiftKey = e.shiftKey;
 
@@ -715,22 +797,59 @@
       state.pressure = ev.pressure || 0.5;
       const pos = window.CanvasManager.screenToCanvas(ev.clientX, ev.clientY);
       tool.onPointerMove(ctx, pos.x, pos.y, { ...state });
+      stroke.x = pos.x;
+      stroke.y = pos.y;
     }
   }
 
-  function onPointerUp(e) {
-    if (!state.isDrawing || e.pointerId !== state.activePointerId) return;
+  /** The layout can move the paper before the view is refitted. A finger that
+      stayed still would then draw a line across the picture. */
+  function paperMoved() {
+    const now = mainCanvas.getBoundingClientRect();
+    const { view } = stroke;
+    return Math.abs(now.left - view.left) > 0.5 || Math.abs(now.top - view.top) > 0.5 ||
+      Math.abs(now.width - view.width) > 0.5;
+  }
 
+  function onPointerUp(e) {
+    if (joined && e.pointerId === joined.down.pointerId) { joined.up = e; return; }
+    if (!state.isDrawing || e.pointerId !== state.activePointerId) return;
+    if (!paperMoved()) {
+      const pos = window.CanvasManager.screenToCanvas(e.clientX, e.clientY);
+      stroke.x = pos.x;
+      stroke.y = pos.y;
+    }
+    if (window.Zoom.isMultiFingerTapPending?.()) {
+      stroke.held = true;
+      state.activePointerId = null;
+      // Spray paints on a timer until it is told the finger is up
+      if (state.currentTool === 'spray') getActiveTool().onPointerUp();
+    } else {
+      finishActiveStroke();
+    }
+  }
+
+  /** Its fingers were no tap, or something else needs the paper: keep it. */
+  function finishHeldStroke() {
+    joined = null;
+    if (!state.isDrawing || !stroke.held) return;
+    finishActiveStroke();
+    window.Zoom.cancelPinch?.();   // the finger still down must not undo it
+  }
+
+  /** Lift the brush at the stroke's last true point. */
+  function finishActiveStroke() {
+    const { x, y } = stroke;
+    const pointerId = state.activePointerId;
     state.isDrawing = false;
     state.activePointerId = null;
-    try { mainCanvas.releasePointerCapture(e.pointerId); } catch (err) { /* no-op */ }
+    try { mainCanvas.releasePointerCapture(pointerId); } catch (err) { /* no-op */ }
 
-    const pos = window.CanvasManager.screenToCanvas(e.clientX, e.clientY);
     const ctx = activeCtx();
     const tool = getActiveTool();
 
     if (tool && tool.onPointerUp) {
-      tool.onPointerUp(ctx, pos.x, pos.y, { ...state });
+      tool.onPointerUp(ctx, x, y, { ...state });
     }
 
     if (ctx) ctx.globalAlpha = 1.0;
@@ -741,14 +860,27 @@
     refreshLayersIfVisible();
   }
 
-  /** OS interrupted the pointer (palm rejection, gesture, alert). */
+  /** The OS took the pointer (palm rejection, gesture, alert). */
   function onPointerCancel(e) {
+    if (e.pointerId === joined?.down.pointerId) joined = null;
     if (!state.isDrawing || e.pointerId !== state.activePointerId) return;
-    cancelActiveStroke();
+    interruptStroke(false, e.timeStamp);
+  }
+
+  /** End a stroke the child didn't end. What they meant to draw is kept. */
+  function interruptStroke(keep, now = performance.now()) {
+    if (!state.isDrawing) return;
+    if (stroke.held) { finishHeldStroke(); return; }
+    // The eyedropper draws nothing; finishing it would pick a color unasked
+    const wanted = state.currentTool !== 'eyedropper' &&
+      (keep || now - stroke.startedAt >= KEEP_STROKE_MS);
+    if (wanted) finishActiveStroke();
+    else cancelActiveStroke();
   }
 
   /** Abort the in-progress stroke and restore the layer to pre-stroke state. */
   function cancelActiveStroke() {
+    joined = null;
     const ctx = activeCtx();
     const tool = getActiveTool();
     // Let the tool reset its internal stroke state (any pixels it draws are
@@ -781,7 +913,7 @@
     closeVariantPopover();
 
     // Never switch tools mid-stroke
-    if (state.isDrawing) cancelActiveStroke();
+    interruptStroke();
 
     const prevTool = getActiveTool();
     if (prevTool && prevTool.onDeactivate) {
@@ -896,6 +1028,7 @@
 
   // ─── Tool variant popover ────────────────────────────────
   let closeVariantPopover = () => {};
+  let variantAnchor = null;   // { familyId, button, count } of the open popover
 
   /** Show only the given family's variant group (mode-allowed ones). */
   function populateVariantPopover(familyId) {
@@ -914,6 +1047,11 @@
     return allowed;
   }
 
+  /** A device edge to keep clear, in px. CSS owns the values (see --safe-top). */
+  function safeInset(side) {
+    return parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-' + side)) || 0;
+  }
+
   /** Open the variant popover anchored under a family button. */
   function openVariantPopover(familyId, anchorBtn) {
     const pop = document.getElementById('toolVariantPopover');
@@ -921,22 +1059,43 @@
     const count = populateVariantPopover(familyId);
     if (count < 2) { closeVariantPopover(); return; }
 
+    pop.classList.add('visible');
+    anchorBtn.setAttribute('aria-expanded', 'true');
+    variantAnchor = { familyId, button: anchorBtn, count };
+    layoutVariantPopover();
+
+    // Move focus into the popover for keyboard/AT users (preventScroll:
+    // the popover is position:fixed, so a plain focus could scroll the page)
+    const group = pop.querySelector(`.tool-variant-group[data-family="${familyId}"]`);
+    if (group) {
+      const first = group.querySelector('.tool-btn[data-tool]:not([hidden]).active')
+        || group.querySelector('.tool-btn[data-tool]:not([hidden])');
+      if (first) first.focus({ preventScroll: true });
+    }
+  }
+
+  /** Size the open popover for the screen and place it by its button. */
+  function layoutVariantPopover() {
+    const pop = document.getElementById('toolVariantPopover');
+    if (!pop?.classList.contains('visible') || !variantAnchor) return;
+    const { familyId, button: anchorBtn, count } = variantAnchor;
+    if (!anchorBtn.getClientRects().length) { closeVariantPopover(); return; }
+
     // Lay the variants in a tidy grid (the popover is shrink-to-fit, so the
     // columns + width are set explicitly rather than via auto-fit). Shrink
     // the cell to the available width so it never overflows tiny phones.
     const margin = 8;
+    const minLeft = margin + safeInset('left');
+    const maxRight = window.innerWidth - margin - safeInset('right');
     const gap = 8;   // var(--space-sm)
     const pad = 16;  // popover padding (8 each side)
     const cols = Math.min(count, 5);
     const ideal = 66;
-    const avail = (window.innerWidth - margin * 2) - pad - gap * (cols - 1);
+    const avail = (maxRight - minLeft) - pad - gap * (cols - 1);
     const cell = Math.max(40, Math.min(ideal, Math.floor(avail / cols)));
     const group = pop.querySelector(`.tool-variant-group[data-family="${familyId}"]`);
     if (group) group.style.gridTemplateColumns = `repeat(${cols}, ${cell}px)`;
-    pop.style.maxWidth = (window.innerWidth - margin * 2) + 'px';
-
-    pop.classList.add('visible');
-    anchorBtn.setAttribute('aria-expanded', 'true');
+    pop.style.maxWidth = (maxRight - minLeft) + 'px';
 
     // Position: centred under the button, clamped within the viewport.
     // offsetWidth is the untransformed width (popIn animates scale).
@@ -944,18 +1103,10 @@
     const pw = pop.offsetWidth;
     const horizontalDock = window.matchMedia('(max-width: 767px) and (min-height: 501px)').matches;
     let left = horizontalDock ? r.left + r.width / 2 - pw / 2 : r.right + 12;
-    left = Math.max(margin, Math.min(left, window.innerWidth - pw - margin));
-    const top = horizontalDock ? r.top - pop.offsetHeight - 12 : Math.min(r.top, window.innerHeight - pop.offsetHeight - margin);
+    left = Math.max(minLeft, Math.min(left, maxRight - pw));
+    const top = horizontalDock ? r.top - pop.offsetHeight - 12 : Math.min(r.top, window.innerHeight - safeInset('bottom') - pop.offsetHeight - margin);
     pop.style.left = Math.round(left) + 'px';
-    pop.style.top = Math.max(margin, Math.round(top)) + 'px';
-
-    // Move focus into the popover for keyboard/AT users (preventScroll:
-    // the popover is position:fixed, so a plain focus could scroll the page)
-    if (group) {
-      const first = group.querySelector('.tool-btn[data-tool]:not([hidden]).active')
-        || group.querySelector('.tool-btn[data-tool]:not([hidden])');
-      if (first) first.focus({ preventScroll: true });
-    }
+    pop.style.top = Math.max(margin + safeInset('top'), Math.round(top)) + 'px';
   }
 
   function setupVariantPopover() {
@@ -990,8 +1141,9 @@
 
     // An outside tap dismisses and is consumed so it can't paint on the
     // canvas; taps on a family button are left for its own handler.
-    // (No resize/scroll auto-close — those fire spuriously on mobile when
-    // the URL bar shows/hides and would make the popover flaky.)
+    // (A resize moves the popover rather than closing it: those also fire
+    // when a mobile URL bar shows or hides, which would make it flaky.)
+    window.addEventListener('resize', layoutVariantPopover);
     document.addEventListener('pointerdown', (e) => {
       if (!pop.classList.contains('visible')) return;
       if (pop.contains(e.target) || e.target.closest('.dock-tool')) return;
@@ -1162,7 +1314,8 @@
         window.CanvasManager.clearCanvas();
         syncColoringControls();
         paper = makePaper();
-        window.Gallery.clearAutosave().catch(() => {});
+        // Not a picture still waiting there to be recovered
+        if (deskReady && !deskRescue) window.Gallery.clearAutosave().catch(() => {});
         window.AudioManager.play('clear');
         window.showToast('🎨 A fresh page, a new adventure!', 1800);
         updateUndoRedoState();
@@ -1178,9 +1331,7 @@
       openModal('templateModal');
     });
 
-    document.getElementById('btn-photo')?.addEventListener('click', () => {
-      document.getElementById('photoInput')?.click();
-    });
+    document.getElementById('btn-photo')?.addEventListener('click', choosePhoto);
     document.getElementById('photoInput')?.addEventListener('change', onPhotoChosen);
 
     document.getElementById('btn-print')?.addEventListener('click', printArtwork);
@@ -1235,8 +1386,14 @@
   /** Two fingers tap to undo, three to redo. */
   function onMultiFingerTap(fingers) {
     if (paperChangeInFlight ||
-        document.querySelector('.modal-overlay.visible, #confirmDialog.visible, #welcomeOverlay.visible')) return;
-    if (state.isDrawing) cancelActiveStroke();
+        document.querySelector('.modal-overlay.visible, #confirmDialog.visible, #welcomeOverlay.visible')) {
+      finishHeldStroke();
+      return;
+    }
+    if (state.isDrawing) {
+      if (stroke.pen) return;
+      cancelActiveStroke();   // two fingers tapping to undo leave no dot
+    }
     const cm = window.CanvasManager;
     if (fingers === 2 && cm.canUndo()) {
       document.getElementById('btn-undo')?.click();
@@ -1739,40 +1896,67 @@
   }
 
   // ─── Text Tool ───────────────────────────────────────────
-  let textPlacement = { x: 0, y: 0 };
+  let textPlacement = { x: 0, y: 0, width: 1, height: 1 };   // and the paper's size
 
   function showTextPopup(x, y) {
     const popup = document.getElementById('textPopup');
     const input = document.getElementById('textInput');
     if (!popup || !input) return;
 
-    textPlacement = { x, y };
-
-    const rect = mainCanvas.getBoundingClientRect();
-    // Live zoom from the rect (correct even mid zoom animation)
-    const zoom = (rect.width > 0) ? rect.width / window.CanvasManager.getWidth() : 1;
-    let popupX = rect.left + (x * zoom) + 10;
-    let popupY = rect.top + (y * zoom) - 10;
-
-    popupX = Math.min(popupX, window.innerWidth - 260);
-    // Keep the popup above the software keyboard: visualViewport reports
-    // the actually-visible height once the keyboard is up
-    const visibleH = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
-    popupY = Math.min(popupY, visibleH - 200);
-    popupY = Math.max(popupY, 10);
-
-    popup.style.left = popupX + 'px';
-    popup.style.top = popupY + 'px';
+    const cm = window.CanvasManager;
+    textPlacement = { x, y, width: cm.getWidth(), height: cm.getHeight() };
     popup.classList.add('visible');
+    positionTextPopup();
 
     input.value = '';
     input.focus();
+  }
+
+  /** Keep the open popup by its spot on the paper and in sight. */
+  function positionTextPopup() {
+    const popup = document.getElementById('textPopup');
+    if (!popup?.classList.contains('visible')) return;
+
+    // Blank paper is rebuilt when its space changes: stay on the same spot
+    const cm = window.CanvasManager;
+    const width = cm.getWidth(), height = cm.getHeight();
+    textPlacement = {
+      x: textPlacement.x * width / textPlacement.width,
+      y: textPlacement.y * height / textPlacement.height,
+      width, height
+    };
+
+    const rect = mainCanvas.getBoundingClientRect();
+    // Live zoom from the rect (correct even mid zoom animation)
+    const zoom = (rect.width > 0) ? rect.width / width : 1;
+    let popupX = rect.left + (textPlacement.x * zoom) + 10;
+    let popupY = rect.top + (textPlacement.y * zoom) - 10;
+
+    popupX = Math.max(safeInset('left') + 10, Math.min(popupX, window.innerWidth - safeInset('right') - 260));
+    // Keep the popup above the software keyboard: visualViewport reports
+    // the part of the page still in sight once the keyboard is up
+    const seen = window.visualViewport || { offsetTop: 0, height: window.innerHeight };
+    popupY = Math.min(popupY, seen.offsetTop + seen.height - safeInset('bottom') - 200);
+    popupY = Math.max(popupY, seen.offsetTop + safeInset('top') + 10);
+
+    popup.style.left = popupX + 'px';
+    popup.style.top = popupY + 'px';
   }
 
   function setupTextTool() {
     const popup = document.getElementById('textPopup');
     const input = document.getElementById('textInput');
     const submitBtn = document.getElementById('textSubmit');
+
+    // Folding, rotating or the keyboard moves the paper: move the popup along,
+    // text and all. Observed after CanvasManager, so the view is refitted first.
+    if (typeof ResizeObserver !== 'undefined') {
+      const moved = new ResizeObserver(positionTextPopup);
+      moved.observe(canvasArea);
+      moved.observe(mainCanvas);
+    }
+    window.addEventListener('resize', positionTextPopup);
+    window.visualViewport?.addEventListener('resize', positionTextPopup);
 
     document.querySelectorAll('.text-font-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -2000,7 +2184,7 @@
     if (paperChangeInFlight) return;
     paperChangeInFlight = true;
     try {
-      if (state.isDrawing) cancelActiveStroke();
+      interruptStroke(true);
       // A first Save still in flight is about to tell us this picture's ID
       if (gallerySave) await gallerySave.catch(() => {});
       // Something may still change the picture during a save (undo key, photo
@@ -2027,11 +2211,14 @@
   let paper = makePaper();
   let gallerySave = null;   // in-flight gallery write; there is never more than one
 
-  function makePaper(galleryId, savedRevision, id) {
+  // `flatDate`: the date of its record if that has no layers. Opening such an
+  // old picture gives it some, so only the date tells whether it is the same.
+  function makePaper(galleryId, savedRevision, id, flatDate) {
     return {
       id: id || Date.now().toString(36) + '-' + Math.random().toString(36).slice(2),
       galleryId: galleryId ?? null,
-      savedRevision: savedRevision ?? NEVER_SAVED
+      savedRevision: savedRevision ?? NEVER_SAVED,
+      flatDate: flatDate ?? null
     };
   }
 
@@ -2044,6 +2231,7 @@
       fullImage, project, gallerySaved,
       paperId: paper.id,
       galleryId: paper.galleryId,
+      flatDate: paper.flatDate,
       savedAt: new Date().toISOString()
     };
   }
@@ -2062,14 +2250,18 @@
     const revision = state.isDrawing ? NEVER_SAVED : cm.getRevision();
     const project = cm.snapshotProject();
     const fullImage = cm.exportDataURL();
-    const recovery = cm.isDirty() && !state.isDrawing ? recoveryRecord(project, fullImage, true) : null;
+    // Nor may it replace a picture still waiting in the recovery slot
+    const recovery = cm.isDirty() && !state.isDrawing && deskReady && !deskRescue
+      ? { ...recoveryRecord(project, fullImage, true), flatDate: null } : null;
     const id = await window.Gallery.save(
       cm.getThumbnail(200), fullImage, 'Artwork ' + new Date().toLocaleDateString(),
       { id: target.galleryId, project, recovery }
     );
     target.galleryId = id;
     target.savedRevision = revision;
+    target.flatDate = null;   // the record has layers from now on
     if (recovery) autosavedRevision = revision;
+    clearEarly(revision);
   }
 
   /** Decode a gallery/recovery record completely before any live art changes. */
@@ -2082,6 +2274,39 @@
       }
     }
     return { image: await window.CanvasManager.decodeImage(record.fullImage), complete: !record.project };
+  }
+
+  /** Whether two records hold the same picture, layers included. Only those are
+      compared if there are any: flattened again, faint pixels may differ. Which
+      layer was selected doesn't count. */
+  function sameArtwork(a, b) {
+    const content = (art) => art.project ? JSON.stringify({ ...art.project, activeLayer: 0 }) : art.fullImage;
+    return content(a) === content(b);
+  }
+
+  /** Whether a gallery record still holds what a desk noted as saved there. */
+  function holdsVersion(record, snap) {
+    if (!snap.gallerySaved) return false;
+    // Desks from before flatDate was noted have none: believe those
+    if (!record.project && snap.project) return snap.flatDate === undefined || snap.flatDate === record.date;
+    return sameArtwork(record, snap);
+  }
+
+  /** Which gallery record a recovered picture belongs to, unless it has been
+      deleted since, and whether that record already holds this version. Either
+      may have come back as an older version than the other, so look. */
+  async function galleryLink(snap, prepared) {
+    const id = prepared.complete ? snap.galleryId ?? null : null;
+    if (id === null) return { id, saved: false };
+    try {
+      const record = await window.Gallery.getById(id);
+      if (!record) return { id: null, saved: false };
+      if (holdsVersion(record, snap)) return { id, saved: true, flatDate: record.project ? null : record.date };
+      // Saving replaces an older version there, but never a newer one
+      return { id: record.date > snap.savedAt ? null : id, saved: false };
+    } catch (error) {
+      return { id: null, saved: false };   // unknown: rather a second copy than the wrong one replaced
+    }
   }
 
   function showArtwork(prepared) {
@@ -2127,25 +2352,39 @@
   }
 
   async function shareArtwork() {
-    try {
-      const blob = await window.CanvasManager.exportPNG();
+    const cm = window.CanvasManager;
+    // Encode while the grown-up answers: a share sheet only opens straight from
+    // a tap, so nothing slow may come between OK and the sheet
+    const revision = cm.getRevision();
+    const encoding = cm.exportPNG();
+    if (!await window.ParentGate.request('share this drawing')) return;
 
-      if (navigator.share) {
+    const native = window.NativeBridge?.isNative;
+    const title = 'My Magic Art Studio Drawing!';
+    let blob = null;
+    try {
+      blob = await encoding;
+      // A photo may have landed on the paper meanwhile
+      if (cm.getRevision() !== revision) blob = await cm.exportPNG();
+      if (!blob) throw new Error('The picture could not be encoded');
+
+      if (native) {
+        await window.NativeBridge.sharePNG(blob, title);
+      } else if (navigator.share) {
         const file = new File([blob], 'magic-art-studio.png', { type: 'image/png' });
-        await navigator.share({
-          title: 'My Magic Art Studio Drawing!',
-          files: [file]
-        });
+        await navigator.share({ title, files: [file] });
       } else {
         downloadArtwork(blob);
       }
 
       window.AudioManager.play('save');
     } catch (err) {
-      if (err.name !== 'AbortError') {
-        const blob = await window.CanvasManager.exportPNG();
-        downloadArtwork(blob);
-      }
+      // Closed by the family, or a share sheet is already up
+      if (err.name === 'AbortError' || err.name === 'InvalidStateError') return;
+      console.error('Failed to share:', err);
+      // The app's web view can't download files, so there it says so instead
+      if (blob && !native) downloadArtwork(blob);
+      else window.showToast("😕 Couldn't share this drawing. Try again?", 2500);
     }
   }
 
@@ -2155,7 +2394,8 @@
     a.href = url;
     a.download = `magic-art-${Date.now()}.png`;
     a.click();
-    URL.revokeObjectURL(url);
+    // Safari reads the file after the click returns
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
 
   // ─── Gallery Load ────────────────────────────────────────
@@ -2169,9 +2409,9 @@
       window.showToast('🖼️ This picture is already open!', 1800);
       return;
     }
-    let prepared;
+    let prepared, record;
     try {
-      const record = await window.Gallery.getById(artwork.id);
+      record = await window.Gallery.getById(artwork.id);
       if (!record) throw new Error('Artwork no longer exists');
       prepared = await prepareArtwork(record);
     } catch (error) {
@@ -2184,7 +2424,8 @@
       showArtwork(prepared);
       // If its layers couldn't be read, save edits as a new picture instead of
       // overwriting data a later version might still recover
-      paper = makePaper(prepared.complete ? artwork.id : null, window.CanvasManager.getRevision());
+      paper = makePaper(prepared.complete ? artwork.id : null, window.CanvasManager.getRevision(),
+        null, record.project ? null : record.date);
       closeModal('galleryModal');
       window.AudioManager.play('save');
       window.showToast(prepared.complete
@@ -2217,9 +2458,27 @@
   }
 
   // ─── Add a Photo ─────────────────────────────────────────
+  async function choosePhoto() {
+    if (!await window.ParentGate.request('add a photo')) return;
+    if (!window.NativeBridge?.isNative) {
+      document.getElementById('photoInput')?.click();
+      return;
+    }
+    try {
+      placePhoto(await window.NativeBridge.pickPhoto());
+    } catch (error) {
+      console.error('Failed to pick a photo:', error);
+      window.showToast("😕 Couldn't open that photo", 2200);
+    }
+  }
+
   function onPhotoChosen(e) {
     const file = e.target.files && e.target.files[0];
     e.target.value = '';   // let the same file be re-picked later
+    placePhoto(file);
+  }
+
+  function placePhoto(file) {
     if (!file) return;
     const url = URL.createObjectURL(file);
     const img = new Image();
@@ -2247,9 +2506,10 @@
   }
 
   // ─── Print ───────────────────────────────────────────────
-  function printArtwork() {
+  async function printArtwork() {
     const area = document.getElementById('printArea');
     if (!area) return;
+    if (!await window.ParentGate.request('print this drawing')) return;
     let done = false;
     const cleanup = () => {
       if (done) return;
@@ -2534,21 +2794,39 @@
 
   // ─── Autosave (crash recovery) ───────────────────────────
   // Snapshot the layers (plus a flat picture) after 1.5 seconds of inactivity,
-  // flushed when the tab hides. Restored (with consent) on next launch.
+  // or once a child who never pauses has waited long enough; flushed when the
+  // tab hides. Restored without asking on the next launch.
   // Every snapshot is taken in the same task that opens its transaction, and
   // IndexedDB runs overlapping writes in order, so storage always ends up with
   // the newest state whichever of autosave, Save or New got there first.
   const AUTOSAVE_DELAY = 1500;
+  // Ink is stored within 8 s. Encoding blocks the page, so a save never runs
+  // inside a stroke: the rest is time for one to end.
+  const AUTOSAVE_MAX_WAIT = 6000;
   let autosaveTimer = null;
+  let autosaveDue = 0;                     // latest time to store waiting changes
   let autosavedRevision = NEVER_SAVED;     // what the recovery slot holds
   let autosavingRevision = NEVER_SAVED;    // what is being written to it
-  // The paper is blank only because its recovery record couldn't be opened, so
-  // leaving the desk must not delete that record
-  let deskUnreadable = false;
+
+  // The recovery slot may hold a picture that is not on the paper: until launch
+  // has looked at it (deskReady), or because it didn't open or drawing had
+  // already begun (deskRescue). Nothing may replace it before My art has a copy.
+  let deskReady = false;
+  let deskRecovery = Promise.resolve();
+  let deskRescue = null;                   // { bookId, snap }, no snap if unreadable
+  let rescuing = null;
+  let earlyRevision = NEVER_SAVED;         // newest one sent to storeEarly's slot
 
   function scheduleAutosave() {
     clearTimeout(autosaveTimer);
-    autosaveTimer = setTimeout(writeAutosave, AUTOSAVE_DELAY);
+    const revision = window.CanvasManager.getRevision();
+    const waiting = window.CanvasManager.isDirty() &&
+      revision !== autosavedRevision && revision !== autosavingRevision;
+    const now = performance.now();
+    if (!waiting) autosaveDue = 0;
+    else if (!autosaveDue) autosaveDue = now + AUTOSAVE_MAX_WAIT;
+    autosaveTimer = setTimeout(writeAutosave,
+      waiting ? Math.max(0, Math.min(AUTOSAVE_DELAY, autosaveDue - now)) : AUTOSAVE_DELAY);
   }
 
   function setSaveStatus(message, status) {
@@ -2559,9 +2837,15 @@
   }
 
   function writeAutosave() {
-    if (state.isDrawing) { scheduleAutosave(); return; }
+    // The end of the stroke, or of the launch recovery, calls again
+    if (state.isDrawing) return;
+    if (!deskReady) { storeEarly(); return; }
     const cm = window.CanvasManager;
     if (!cm.isDirty()) return;
+    if (deskRescue) {
+      rescueDesk().then(writeAutosave, autosaveToGallery);
+      return;
+    }
     const revision = cm.getRevision();
     if (revision === autosavingRevision) return;   // its own callback reports
     if (revision === autosavedRevision) {
@@ -2573,11 +2857,12 @@
       if (revision === cm.getRevision()) setSaveStatus(message, status);
     };
     autosavingRevision = revision;
+    autosaveDue = 0;
     try {
       const record = recoveryRecord(cm.snapshotProject(), cm.exportDataURL(), !hasUnsavedWork());
       window.Gallery.putAutosave(record, !!gallerySave).then(() => {
         autosavedRevision = revision;
-        deskUnreadable = false;   // newer art now holds the slot
+        clearEarly(revision);
         settle('Saved on this device', 'saved');
       }).catch(() => settle('Couldn’t autosave · try Save', 'error'));
     } catch (error) {
@@ -2590,62 +2875,155 @@
     writeAutosave();
   }
 
-  // The tab hiding is the last reliable moment to persist on mobile
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') flushAutosave();
-  });
-  window.addEventListener('pagehide', flushAutosave);
-
-  /** Offer to restore the autosaved drawing on launch (skipped on first
-      run while the welcome picker is up, or if drawing already started). */
-  function maybeOfferRestore() {
-    if (!window.Gallery.getAutosave) return;
-    window.Gallery.getAutosave().then((snap) => {
-      if (!snap || !snap.fullImage) return;
-      if (window.CanvasManager.isDirty() || state.isDrawing || isConfirmOpen()) return;
-      const welcome = document.getElementById('welcomeOverlay');
-      if (welcome && welcome.classList.contains('visible')) return;
-      showConfirmDialog(
-        '🎨',
-        'Keep working on your last drawing?',
-        () => restoreAutosave(snap),
-        {
-          okLabel: 'Keep drawing!',
-          cancelLabel: 'Start fresh',
-          onCancel: () => { window.Gallery.clearAutosave().catch(() => {}); }
-        }
-      );
-    }).catch(() => {});
+  /** After iOS emptied web storage a launch can take long, and the app may be
+      closed before it is over. Until then the picture goes to the files, to a
+      slot of its own. */
+  async function storeEarly() {
+    const cm = window.CanvasManager;
+    const revision = cm.getRevision();
+    if (!window.NativeBridge?.fs || !cm.isDirty() || revision === earlyRevision) return;
+    earlyRevision = revision;
+    autosaveDue = 0;
+    try {
+      await window.Gallery.putEarly(recoveryRecord(cm.snapshotProject(), cm.exportDataURL(), false));
+    } catch (error) {
+      console.error('Failed to store an early drawing:', error);
+      if (earlyRevision === revision) earlyRevision = 0;   // try again; an older one may be there
+    }
   }
 
-  async function restoreAutosave(snap) {
-    if (paperChangeInFlight) return;
+  /** The early copy has done its job once this much of the paper is stored. */
+  function clearEarly(revision) {
+    const early = earlyRevision;
+    if (early === NEVER_SAVED || revision < early) return;
+    window.Gallery.clearEarly().then(() => {
+      if (earlyRevision === early) earlyRevision = NEVER_SAVED;
+    }).catch((error) => console.warn('Failed to clear the early drawing:', error));
+  }
+
+  /** Bring what a launch that was cut short left behind into My art. */
+  async function keepEarlyArt() {
+    for (const key of await window.Gallery.listEarly()) {
+      try {
+        const snap = await window.Gallery.getEarly(key);
+        if (snap && !await isKept(snap)) await copyToGallery(snap, snap.bookId);
+        await window.Gallery.clearEarly(key);
+      } catch (error) {
+        console.error('Failed to keep an early drawing:', error);   // the next launch tries again
+      }
+    }
+  }
+
+  /** The app may have been closed after storing it and before clearing it. */
+  async function isKept(snap) {
+    const desk = await window.Gallery.getAutosave(snap.bookId).catch(() => null);
+    if (desk?.paperId === snap.paperId && desk.savedAt >= snap.savedAt) return true;
+    for (const { id, date } of await window.Gallery.listArtworks({ bookId: snap.bookId })) {
+      if (date < snap.savedAt) break;   // newest first
+      const record = await window.Gallery.getById(id);
+      if (record && sameArtwork(record, snap)) return true;
+    }
+    return false;
+  }
+
+  /** The slot holds a picture that can't be copied out: leave it there. */
+  function autosaveToGallery(error) {
+    console.error('Failed to keep the last drawing:', error);
+    if (state.isDrawing || !hasUnsavedWork()) return;
+    savePaper().then(() => {
+      if (!hasUnsavedWork()) setSaveStatus('Saved to My art', 'saved');
+    }).catch(() => setSaveStatus('Couldn’t autosave · try Save', 'error'));
+  }
+
+  // The tab hiding is the last reliable moment to persist on mobile. The
+  // finger may still be down, and its stroke would go with the page.
+  function leavePage() {
+    interruptStroke(true);
+    flushAutosave();
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') leavePage();
+  });
+  window.addEventListener('pagehide', leavePage);
+
+  /** Put the last drawing back on the paper at launch. Nothing is asked: a
+      child who can't read yet can't answer for their picture. */
+  async function recoverDesk() {
+    const cm = window.CanvasManager;
+    const bookId = window.Gallery.getActiveBookId?.();
+    const untouched = () => !cm.isDirty() && !cm.canUndo() && !cm.canRedo() && !state.isDrawing;
+    let snap = null;
+    try {
+      snap = await window.Gallery.getAutosave(bookId);
+    } catch (error) {
+      console.error('Failed to read the last drawing:', error);
+      deskRescue = { bookId, snap };
+      return;
+    }
+    if (!snap?.fullImage) return;
+    // Already drawing: that picture stays, and autosave keeps this one first
+    if (!untouched() || paperChangeInFlight) {
+      deskRescue = { bookId, snap };
+      return;
+    }
     paperChangeInFlight = true;   // no drawing while the picture is decoding
     try {
       const prepared = await prepareArtwork(snap);
-      // Reconnect to the gallery record, unless it has been deleted since
-      let galleryId = prepared.complete ? snap.galleryId ?? null : null;
-      let saved = false;
-      if (galleryId !== null) {
-        try {
-          if (await window.Gallery.getById(galleryId)) saved = snap.gallerySaved === true;
-          else galleryId = null;
-        } catch (error) { /* unknown: keep the ID, Gallery.save checks it again */ }
-      }
+      const link = await galleryLink(snap, prepared);
       // Something reached the paper meanwhile (a photo): never draw over it
-      if (window.CanvasManager.isDirty()) throw new Error('The paper is no longer blank');
+      if (!untouched()) { deskRescue = { bookId, snap }; return; }
       showArtwork(prepared);
-      paper = makePaper(galleryId, saved ? window.CanvasManager.getRevision() : NEVER_SAVED,
-        prepared.complete ? snap.paperId : null);
-      window.AudioManager.play('save');
-      window.showToast('🖌️ Back to your masterpiece!', 2000);
+      paper = makePaper(link.id, link.saved ? cm.getRevision() : NEVER_SAVED,
+        prepared.complete ? snap.paperId : null, link.flatDate);
+      if (prepared.complete) autosavedRevision = cm.getRevision();
+      else deskRescue = { bookId, snap };   // its layers are only in the slot
     } catch (error) {
       console.error('Failed to restore the last drawing:', error);
-      deskUnreadable = true;
+      deskRescue = { bookId, snap };
       window.showToast('😕 Couldn’t open your last drawing', 2500);
     } finally {
       paperChangeInFlight = false;
     }
+  }
+
+  /** Copy the picture waiting in the recovery slot into My art. */
+  function rescueDesk() {
+    if (!deskRescue) return Promise.resolve();
+    rescuing = rescuing || (async () => {
+      const rescue = deskRescue;
+      const snap = rescue.snap || await window.Gallery.getAutosave(rescue.bookId);
+      if (snap?.fullImage) await keepCopy(snap, rescue.bookId);
+      if (deskRescue === rescue) deskRescue = null;
+    })().finally(() => { rescuing = null; });
+    return rescuing;
+  }
+
+  async function keepCopy(snap, bookId) {
+    if (snap.gallerySaved && snap.galleryId != null) {
+      const record = await window.Gallery.getById(snap.galleryId);
+      if (record && holdsVersion(record, snap)) return;
+    }
+    // Always a new record: another version in My art is left as it is. The
+    // slot learns of the copy in the same write, so no second one is made.
+    await copyToGallery(snap, bookId, { ...snap, gallerySaved: true });
+  }
+
+  async function copyToGallery(snap, bookId, recovery) {
+    let thumbnail = snap.fullImage;   // better than nothing if it won't decode
+    try {
+      const image = await window.CanvasManager.decodeImage(snap.fullImage);
+      const small = document.createElement('canvas');
+      const scale = Math.min(1, 200 / Math.max(image.width, image.height));
+      small.width = Math.max(1, Math.round(image.width * scale));
+      small.height = Math.max(1, Math.round(image.height * scale));
+      small.getContext('2d').drawImage(image, 0, 0, small.width, small.height);
+      thumbnail = small.toDataURL('image/png');
+    } catch (error) {
+      console.warn('Keeping a picture that can’t be shown right now:', error);
+    }
+    await window.Gallery.save(thumbnail, snap.fullImage,
+      'Artwork ' + new Date(snap.savedAt || Date.now()).toLocaleDateString(),
+      { project: snap.project, recovery, bookId });
   }
 
   // ─── Art book desk bridge ────────────────────────────────
@@ -2655,28 +3033,36 @@
   /** Put the paper away in the outgoing book. Rejecting aborts the switch. */
   async function saveDesk(outgoingBookId) {
     const cm = window.CanvasManager;
+    await deskRecovery;   // this book's own picture may still be on its way
     const wasInFlight = paperChangeInFlight;
     paperChangeInFlight = true;
     try {
       clearTimeout(autosaveTimer);
-      if (state.isDrawing) cancelActiveStroke();
+      interruptStroke(true);
       // A first Save still in flight is about to tell us this picture's ID
       if (gallerySave) await gallerySave.catch(() => {});
       // A photo may finish loading mid-write: store again rather than drop it
       let revision;
       for (let attempt = 0; revision !== cm.getRevision(); attempt++) {
         if (attempt === 3) throw new Error('Picture kept changing while saving');
+        if (cm.isDirty() && deskRescue) {
+          await rescueDesk().catch((error) => console.error('Failed to keep the last drawing:', error));
+        }
         revision = cm.getRevision();
-        if (cm.isDirty()) {
+        if (deskRescue) {
+          // That picture has to stay in the slot, so this one goes to My art
+          if (hasUnsavedWork()) await savePaper();
+        } else if (cm.isDirty()) {
           const record = recoveryRecord(cm.snapshotProject(), cm.exportDataURL(), !hasUnsavedWork());
           await window.Gallery.putAutosave(record, false, outgoingBookId);
-        } else if (!deskUnreadable) {
+        } else {
           await window.Gallery.clearAutosave(outgoingBookId);
         }
       }
       // A stray autosave before loadDesk must not copy this into the next book
       clearTimeout(autosaveTimer);
       autosavedRevision = revision;
+      clearEarly(revision);
     } catch (error) {
       scheduleAutosave();   // the switch is off: resume the cleared autosave
       throw error;
@@ -2701,15 +3087,7 @@
         console.error('Failed to open the art book’s drawing:', error);
         failed = true;
       }
-      // Reconnect to the gallery record, unless it has been deleted since
-      let galleryId = prepared?.complete ? snap.galleryId ?? null : null;
-      let saved = false;
-      if (galleryId !== null) {
-        try {
-          if (await window.Gallery.getById(galleryId)) saved = snap.gallerySaved === true;
-          else galleryId = null;
-        } catch (error) { /* unknown: keep the ID, Gallery.save checks it again */ }
-      }
+      const link = prepared && await galleryLink(snap, prepared);
 
       // No awaits from here: the picture and `paper` change together
       clearTimeout(autosaveTimer);
@@ -2728,9 +3106,11 @@
         }
       }
       paper = prepared
-        ? makePaper(galleryId, saved ? cm.getRevision() : NEVER_SAVED, prepared.complete ? snap.paperId : null)
+        ? makePaper(link.id, link.saved ? cm.getRevision() : NEVER_SAVED,
+          prepared.complete ? snap.paperId : null, link.flatDate)
         : makePaper();
-      deskUnreadable = failed;
+      // What didn't open, or only opened flat, is still whole in the slot
+      deskRescue = failed || (prepared && !prepared.complete) ? { bookId: incomingBookId, snap } : null;
       updateUndoRedoState();
       syncColoringControls();
       refreshLayersIfVisible();
@@ -2741,14 +3121,18 @@
   }
 
   // ─── Haptics ─────────────────────────────────────────────
-  // Subtle vibration on discrete actions (Android; iOS no-ops). Never
+  // Subtle vibration on discrete actions (Android and the iOS app). Never
   // per-stroke-move, and silenced with reduced motion.
   function buzz(pattern) {
     if (prefersReducedMotion.matches) return;
-    if (!('vibrate' in navigator)) return;
     // Browsers block vibration before the first user gesture (init-time
     // setTool would just log a console warning) — skip until then
     if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
+    if (window.NativeBridge?.isNative) {
+      window.NativeBridge.haptic(Array.isArray(pattern) ? 'success' : 'light');
+      return;
+    }
+    if (!('vibrate' in navigator)) return;
     try { navigator.vibrate(pattern); } catch (err) { /* ignore */ }
   }
 

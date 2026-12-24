@@ -172,8 +172,11 @@
       request.onsuccess = () => {
         const db = request.result;
         try {
-          const tx = db.transaction(['artworks'], 'readwrite');
+          // My art lists from 'artmeta', which always changes together with 'artworks'
+          const tx = db.transaction(['artworks', 'artmeta'], 'readwrite');
           const add = tx.objectStore('artworks').add(record);
+          add.onsuccess = () => tx.objectStore('artmeta').put(
+            { id: add.result, name: record.name, date: record.date, thumbnail: record.thumbnail, bookId: 'book-1' });
           tx.oncomplete = () => { db.close(); resolve(add.result); };
           tx.onabort = () => { db.close(); reject(tx.error); };
         } catch (error) { db.close(); reject(error); }

@@ -2,15 +2,23 @@
  * Gallery — Save, load, and browse artwork using IndexedDB.
  * Supports sibling Art Books (up to 4), per-book desk autosave,
  * a bounded 30-day / 15-item Recycle Bin, and quota auto-eviction.
+ * In the native app every picture is also kept as files (see art-files.js),
+ * and an emptied database is rebuilt from them before anything is saved.
  */
 window.Gallery = (function () {
   'use strict';
 
   const DB_NAME = 'MagicArtStudio';
-  const DB_VERSION = 3; // v2: 'autosave'; v3: 'books' (non-destructive)
+  const DB_VERSION = 4; // v2: 'autosave'; v3: 'books'; v4: 'artmeta', 'filelog' (non-destructive)
   const STORE_NAME = 'artworks';
   const AUTOSAVE_STORE = 'autosave';
   const BOOKS_STORE = 'books';
+  // Everything but the pictures. Written in the same transaction as every
+  // artwork, so lists and the Recycle Bin never have to load whole pictures.
+  const META_STORE = 'artmeta';
+  // What the file copies may not know yet: { id, removed } for a picture deleted
+  // for good, { id: 'desk:<key>', at, cleared } for an unfinished one
+  const LOG_STORE = 'filelog';
   const AUTOSAVE_KEY = 'current';
 
   const DEFAULT_BOOK_ID = 'book-1';
@@ -21,6 +29,11 @@ window.Gallery = (function () {
   const MAX_TRASH_DAYS = 30;
   const MAX_TRASH_ITEMS = 15;
   const MS_PER_DAY = 86400000;
+
+  const OPEN_WAIT = 10000;     // a database that never answers
+  const BLOCKED_WAIT = 3000;   // an older tab that doesn't let go
+  const DESK_READ_WAIT = 3000;
+  const FILE_COPY_PAUSE = 800;
 
   const CURATED_AVATARS = Object.freeze(['🦊', '🐰', '🐻', '🦄', '🐼', '🦁', '🐸', '🦋']);
   const AVATAR_DEFAULTS = Object.freeze({
@@ -37,8 +50,22 @@ window.Gallery = (function () {
   const FALLBACK_CSS_ID = 'gallery-artbook-fallback-css';
 
   // ─── Internal state ──────────────────────────────────────
-  let db = null;
-  let openPromise = null;
+  let db = null;            // set only once it is ready to use, after any rebuild
+  let opening = null;
+  let everOpened = false;
+  let files = null;         // ArtMirror, only in the native app
+  let fileTroubleShown = false;
+  let copyingFiles = false;
+  const seenDesks = new Set();     // recovery slots the app has read or written
+  const deskTurns = new Map();     // newest request per slot, see takeTurn
+  const storedTurns = new Map();   // newest one the database has committed
+  // Slots the files hold a newer picture for than the database, or may hold one.
+  // False until the app has been given it: nothing may be stored there before.
+  const filesAhead = new Map();
+  const EARLY_KEY = Date.now().toString(36) + Math.random().toString(36).slice(2);   // see putEarly
+  let turns = 0;
+  let deskGate = null;
+  let openDeskGate = () => {};
   let booksCache = [createDefaultBook()];
   let activeBookId = readStoredActiveBookId() || DEFAULT_BOOK_ID;
   let deskBridge = null;
@@ -88,6 +115,10 @@ window.Gallery = (function () {
   function autosaveKeyFor(bookId) {
     const id = (typeof bookId === 'string' && bookId) ? bookId : activeBookId;
     return id === DEFAULT_BOOK_ID ? AUTOSAVE_KEY : (AUTOSAVE_KEY + ':' + id);
+  }
+
+  function bookOfDesk(key) {
+    return key === AUTOSAVE_KEY ? DEFAULT_BOOK_ID : key.slice(AUTOSAVE_KEY.length + 1);
   }
 
   function sortBooks(list) {
@@ -146,39 +177,26 @@ window.Gallery = (function () {
   }
 
   // ─── Database lifecycle ──────────────────────────────────
-  function loadAndSeedBooks(database) {
-    return new Promise((resolve, reject) => {
-      if (!database.objectStoreNames.contains(BOOKS_STORE)) {
-        booksCache = [createDefaultBook()];
-        reconcileActiveBookId();
-        resolve(booksCache);
-        return;
-      }
-
-      const tx = database.transaction([BOOKS_STORE], 'readwrite');
+  /** `known` holds the art books from the files, null if those can't be read:
+      then nothing is made up that would stand in for them at the next start. */
+  async function loadAndSeedBooks(database, known) {
+    let rows = booksCache;
+    await transact(database, [BOOKS_STORE], 'readwrite', (tx) => {
       const store = tx.objectStore(BOOKS_STORE);
       const req = store.getAll();
-      let loaded = null;
-
       req.onsuccess = () => {
-        const rows = Array.isArray(req.result) ? req.result.filter((b) => b && typeof b.id === 'string' && b.id) : [];
-        if (rows.length === 0) {
-          const def = createDefaultBook();
-          store.put(def);
-          loaded = [def];
-        } else {
-          loaded = sortBooks(rows);
-        }
+        rows = req.result.filter((b) => b && typeof b.id === 'string' && b.id);
+        const add = (book) => {
+          if (rows.some((b) => b.id === book.id)) return;
+          store.put(book);
+          rows.push(book);
+        };
+        known?.forEach(add);
+        if (known && rows.length === 0) booksCache.forEach(add);
       };
-
-      tx.oncomplete = () => {
-        booksCache = loaded && loaded.length ? loaded : [createDefaultBook()];
-        reconcileActiveBookId();
-        resolve(booksCache);
-      };
-      tx.onabort = () => reject(tx.error || new Error('Books store initialization aborted'));
-      tx.onerror = () => reject(tx.error || new Error('Books store initialization failed'));
-    });
+    }).catch((err) => console.warn('Failed to seed books store:', err));   // no reason to lose the gallery
+    booksCache = sortBooks(rows.length ? rows : booksCache);
+    reconcileActiveBookId();
   }
 
   function reconcileActiveBookId() {
@@ -195,19 +213,22 @@ window.Gallery = (function () {
     persistActiveBookId(fallback);
   }
 
-  /**
-   * Open / upgrade the IndexedDB database non-destructively.
-   */
-  function openDB() {
-    if (db) {
-      return loadAndSeedBooks(db).then(() => db);
-    }
-    if (openPromise) return openPromise;
-
-    openPromise = new Promise((resolve, reject) => {
+  /** Open / upgrade the IndexedDB database non-destructively. */
+  function openDatabase(giveUp) {
+    return new Promise((resolve, reject) => {
       const request = indexedDB.open(DB_NAME, DB_VERSION);
+      let timer = setTimeout(giveUp, OPEN_WAIT);
+
+      request.onblocked = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          giveUp();
+          toast('Close the other Magic Art window to see your saved pictures', 5000);
+        }, BLOCKED_WAIT);
+      };
 
       request.onupgradeneeded = (e) => {
+        clearTimeout(timer);
         const database = e.target.result;
         if (!database.objectStoreNames.contains(STORE_NAME)) {
           const store = database.createObjectStore(STORE_NAME, {
@@ -222,150 +243,464 @@ window.Gallery = (function () {
         if (!database.objectStoreNames.contains(BOOKS_STORE)) {
           database.createObjectStore(BOOKS_STORE, { keyPath: 'id' });
         }
+        if (!database.objectStoreNames.contains(LOG_STORE)) {
+          database.createObjectStore(LOG_STORE, { keyPath: 'id' });
+        }
+        if (!database.objectStoreNames.contains(META_STORE)) {
+          const meta = database.createObjectStore(META_STORE, { keyPath: 'id' });
+          // A cursor holds one picture at a time, however large the gallery is
+          const walk = e.target.transaction.objectStore(STORE_NAME).openCursor();
+          walk.onsuccess = () => {
+            const cursor = walk.result;
+            if (!cursor) return;
+            meta.put(metaOf(cursor.value));
+            cursor.continue();
+          };
+        }
       };
 
       request.onsuccess = (e) => {
+        clearTimeout(timer);
         const database = e.target.result;
-        database.onversionchange = () => {
-          try { database.close(); } catch { /* ignore */ }
-          if (db === database) db = null;
-        };
-        loadAndSeedBooks(database).then(() => {
-          db = database;
-          resolve(db);
-        }).catch((err) => {
-          db = database;
-          console.warn('Failed to seed books store:', err);
-          resolve(db);
-        });
+        database.onversionchange = () => dropConnection(database);
+        // iOS can close it at any time, mostly while the app is in the background
+        database.onclose = () => dropConnection(database);
+        resolve(database);
       };
 
       request.onerror = (e) => {
+        clearTimeout(timer);
         console.error('Gallery DB error:', e.target.error);
         reject(e.target.error);
       };
-    }).finally(() => {
-      openPromise = null;
+    });
+  }
+
+  function dropConnection(database) {
+    try { database.close(); } catch { /* ignore */ }
+    if (db === database) db = null;
+  }
+
+  /**
+   * The open database, reopening it if needed. Callers share one attempt and
+   * continue in the order they asked. An open request cannot be cancelled, so
+   * after a stall this fails fast until the request finally gets through.
+   */
+  function connect() {
+    if (db) return Promise.resolve(db);
+    if (!opening) {
+      let stalled = false;
+      let fail;
+      const stall = new Promise((resolve, reject) => { fail = reject; });
+      const opened = openDatabase(() => {
+        stalled = true;
+        fail(new DOMException('The gallery is not answering', 'TimeoutError'));
+      }).then(async (database) => {
+        let index;
+        try {
+          index = await readFileIndex();
+          await loadAndSeedBooks(database, index.unreadable ? null : index.books);
+          await rebuildFromFiles(database, index);
+        } catch (err) {
+          dropConnection(database);
+          throw err;
+        }
+        db = database;
+        everOpened = true;
+        opening = null;
+        if (!index.unreadable) copyToFiles();   // or it might file wrong book names
+        if (stalled) refreshAfterLateOpen();
+        return database;
+      });
+      opened.catch(() => { opening = null; });
+      stall.catch(() => {});
+      opening = Promise.race([opened, stall]);
+    }
+    return opening;
+  }
+
+  function refreshAfterLateOpen() {
+    notifyBooksChanged();
+    refreshBookBarIfMounted();
+    refreshTrashUIIfMounted();
+    refreshGalleryGridIfMounted().catch(() => {});
+  }
+
+  /** One transaction. `work` may set out.value, which is returned on commit. */
+  function transact(database, stores, mode, work) {
+    return new Promise((resolve, reject) => {
+      const tx = database.transaction(stores, mode);
+      const out = { value: undefined };
+      let failure = null;
+      tx.onerror = (e) => { failure = (e.target && e.target.error) || failure; };
+      tx.oncomplete = () => resolve(out.value);
+      tx.onabort = () => reject(tx.error || failure ||
+        new DOMException('Storage transaction aborted', 'AbortError'));
+      try {
+        work(tx, out);
+      } catch (err) {
+        reject(err);
+        tx.abort();
+      }
+    });
+  }
+
+  function isLostConnection(err) {
+    return Boolean(err) && !isQuotaError(err) &&
+      ['InvalidStateError', 'UnknownError', 'AbortError'].includes(err.name);
+  }
+
+  /**
+   * Every transaction goes through here. With an open database it starts in the
+   * caller's own task, so overlapping writes commit in the order they were
+   * asked for. If the connection turns out to be gone, reopen and retry once.
+   */
+  function run(stores, mode, work) {
+    let used = db;
+    const attempt = (database) => {
+      used = database;
+      return transact(database, stores, mode, work);
+    };
+    return (db ? attempt(db) : connect().then(attempt)).catch((err) => {
+      if (!isLostConnection(err)) throw err;
+      if (used) dropConnection(used);
+      return connect().then(attempt);
+    });
+  }
+
+  /** Without any storage (some private windows) these calls quietly do nothing. */
+  function ifStored(promise, fallback) {
+    return promise.catch((err) => {
+      if (everOpened) throw err;
+      return fallback;
+    });
+  }
+
+  function toast(message, duration) {
+    if (typeof window !== 'undefined' && typeof window.showToast === 'function') {
+      window.showToast(message, duration);
+    }
+  }
+
+  // ─── File copies (native app only) ───────────────────────
+  /** Attach the ArtMirror from art-files.js. Call before init(). */
+  function setFiles(mirror) {
+    files = mirror || null;
+  }
+
+  function reportFileTrouble(err) {
+    console.warn('Art files:', err);
+    if (fileTroubleShown) return;
+    fileTroubleShown = true;
+    toast('⚠️ Backup copies aren’t being saved. Is this device full?', 4000);
+  }
+
+  /** Copy a finished database change to the files, never holding anything up. */
+  function toFiles(write) {
+    if (files) write(files).catch(reportFileTrouble);
+  }
+
+  /** Delete the files of pictures deleted for good, then forget about them. */
+  function forgetFiles(ids) {
+    ids.forEach((id) => toFiles((mirror) => mirror.removeArtwork(id).then(() =>
+      run([LOG_STORE], 'readwrite', (tx) => { tx.objectStore(LOG_STORE).delete(id); }))));
+  }
+
+  async function readFileIndex() {
+    const nothing = { lastId: 0, books: [], artworks: [], autosaves: [], unreadable: false };
+    if (!files) return nothing;
+    try {
+      return await files.loadIndex();
+    } catch (err) {
+      reportFileTrouble(err);
+      return { ...nothing, unreadable: true };
+    }
+  }
+
+  /**
+   * Bring back whatever the files have and the database has lost. That is
+   * everything after iOS emptied web storage, or the rest of a rebuild that was
+   * cut short. A picture missing here was only deleted if the log says so.
+   * Runs before `db` is set, so no save can take the id of a missing picture.
+   */
+  async function rebuildFromFiles(database, index) {
+    if (!files) return;
+    const { ids, log, desks } = await transact(database, [META_STORE, LOG_STORE, AUTOSAVE_STORE], 'readonly', (tx, out) => {
+      const idReq = tx.objectStore(META_STORE).getAllKeys();
+      const logReq = tx.objectStore(LOG_STORE).getAll();
+      const deskReq = tx.objectStore(AUTOSAVE_STORE).getAllKeys();
+      deskReq.onsuccess = () => {
+        out.value = {
+          ids: idReq.result,
+          log: new Map(logReq.result.map((row) => [row.id, row])),
+          desks: new Set(deskReq.result)
+        };
+      };
     });
 
-    return openPromise;
+    // New ids must stay above every id ever used, including deleted ones. If the
+    // files can't be read now, their ids are unknown: start far above them.
+    const newest = ids.length ? ids[ids.length - 1] : 0;
+    const floor = index.unreadable ? (newest ? 0 : Math.floor(Date.now() / 1000)) : index.lastId;
+    if (floor > newest) {
+      await transact(database, [STORE_NAME], 'readwrite', (tx) => {
+        const store = tx.objectStore(STORE_NAME);
+        store.put({ id: floor });
+        store.delete(floor);
+      });
+    }
+
+    let left = 0;
+    const keep = async (label, load, stores, write) => {
+      try {
+        const record = await load();
+        if (!record) throw new Error('No readable file');
+        await transact(database, stores, 'readwrite', (tx) => write(tx, record));
+        return true;
+      } catch (err) {
+        left++;   // its files stay, so the next start tries again
+        console.warn('Could not bring back', label, err);
+        return false;
+      }
+    };
+
+    const isNewDesk = (key, savedAt) => {
+      const row = log.get('desk:' + key);
+      return desks.has(key) ? Boolean(row && savedAt > row.at) : !(row && row.cleared && savedAt <= row.at);
+    };
+    const newDesks = index.autosaves.filter(({ key, savedAt }) => isNewDesk(key, savedAt)).map(({ key }) => key);
+    const have = new Set(ids);
+    const missing = index.artworks.filter(({ id }) => !have.has(id) && !log.has(id)).sort((a, b) => b.id - a.id);
+
+    // Never leave a picture in a book that cannot be opened. First of all,
+    // because once the pictures are back nothing would point to a lost book.
+    const lost = new Set([...missing.map(bookOf), ...newDesks.map(bookOfDesk)].filter((bookId) => !findBookById(bookId)));
+    if (lost.size) await loadAndSeedBooks(database, [...lost].map(replacementBook));
+
+    // Whether the app was already given the picture of a slot
+    const wasShown = (key) => filesAhead.get(key) === true || seenDesks.has(key);
+    for (const key of newDesks) {
+      const shown = wasShown(key);
+      filesAhead.delete(key);
+      const settled = await keep('desk ' + key, () => files.loadAutosave(key), [STORE_NAME, META_STORE, AUTOSAVE_STORE, LOG_STORE], (tx, record) => {
+        // If the newest file is damaged this is an older one than the index says
+        if (isNewDesk(key, record.savedAt || '')) putDesk(tx, key, record, false, {});
+      });
+      if (!settled) filesAhead.set(key, shown);
+    }
+    if (index.unreadable) {
+      // Any desk the database knows nothing about may be waiting in the files
+      for (const key of BOOK_SLOTS.map(autosaveKeyFor)) {
+        if (!desks.has(key) && !log.has('desk:' + key)) filesAhead.set(key, wasShown(key));
+      }
+    }
+
+    if (missing.length) toast('Getting your pictures back…', 3000);
+    for (const { id } of missing) {   // one at a time: each may be 16 MB
+      await keep('picture ' + id, () => files.loadArtwork(id), [STORE_NAME, META_STORE], (tx, record) => {
+        putArt(tx, { ...record, id });
+      });
+    }
+
+    if (left) toast('Some pictures couldn’t be opened yet. They are still kept on this device.', 4000);
+  }
+
+  /**
+   * Finish, in the background, whatever the files are behind on: leftovers of
+   * deleted pictures and copies for pictures that have none or an older one.
+   */
+  async function copyToFiles() {
+    if (!files || copyingFiles) return;
+    copyingFiles = true;
+    const turn = turns;   // a desk used since then looks after its own files
+    try {
+      const index = await files.loadIndex();
+      const { metas, log, desks } = await run([META_STORE, LOG_STORE, AUTOSAVE_STORE], 'readonly', (tx, out) => {
+        const metaReq = tx.objectStore(META_STORE).getAll();
+        const logReq = tx.objectStore(LOG_STORE).getAll();
+        const deskReq = tx.objectStore(AUTOSAVE_STORE).getAllKeys();
+        deskReq.onsuccess = () => {
+          out.value = { metas: metaReq.result, log: logReq.result, desks: deskReq.result };
+        };
+      });
+
+      forgetFiles(log.filter((row) => row.removed).map((row) => row.id));
+      if (JSON.stringify(index.books) !== JSON.stringify(booksCache)) await files.putBooks(getBooks());
+
+      // The copy is queued as soon as its read commits, so it can never
+      // overtake a later save or delete of the same picture.
+      const deskRows = new Map(log.map((row) => [row.id, row]));
+      const deskFiles = new Map(index.autosaves.map((desk) => [desk.key, desk]));
+      for (const { key, savedAt } of index.autosaves) {
+        const row = deskRows.get('desk:' + key);
+        if (!desks.includes(key) && row && row.cleared && savedAt <= row.at && !isOvertaken(key, turn)) await files.clearAutosave(key);
+      }
+      for (const key of desks) {
+        const file = deskFiles.get(key);
+        const row = deskRows.get('desk:' + key);
+        if (file && row && file.savedAt >= row.at) continue;
+        await quietMoment();
+        const record = await readOne(AUTOSAVE_STORE, key);
+        if (record && !isOvertaken(key, turn)) await files.putAutosave(key, record);
+      }
+
+      const artFiles = new Map(index.artworks.map((art) => [art.id, art]));
+      for (const meta of metas.reverse()) {   // newest first
+        const file = artFiles.get(meta.id);
+        if (file && file.date === meta.date) {
+          if (file.trashedAt !== meta.trashedAt) await files.updateArtwork(meta);
+          continue;
+        }
+        await quietMoment();
+        const record = await readOne(STORE_NAME, meta.id);
+        if (record) await files.putArtwork(record);
+      }
+    } catch (err) {
+      reportFileTrouble(err);   // the next start picks up where this stopped
+    } finally {
+      copyingFiles = false;
+    }
+  }
+
+  /** A pause between background copies, never in the middle of a stroke. */
+  async function quietMoment() {
+    do {
+      await new Promise((resolve) => setTimeout(resolve, FILE_COPY_PAUSE));
+    } while (window.CanvasManager?.isStrokeActive?.());
+  }
+
+  // ─── Shared record helpers ───────────────────────────────
+  function readOne(storeName, key) {
+    return run([storeName], 'readonly', (tx, out) => {
+      const req = tx.objectStore(storeName).get(key);
+      req.onsuccess = () => { out.value = req.result; };
+    });
+  }
+
+  function readMetas() {
+    return run([META_STORE], 'readonly', (tx, out) => {
+      const req = tx.objectStore(META_STORE).getAll();
+      req.onsuccess = () => { out.value = req.result; };
+    });
+  }
+
+  function metaOf(record) {
+    const { id, name, date, thumbnail, trashedAt } = record;
+    return { id, name, date, thumbnail, bookId: bookOf(record), ...(trashedAt ? { trashedAt } : {}) };
+  }
+
+  /** Store a picture together with its row in the light list. */
+  function putArt(tx, record) {
+    tx.objectStore(STORE_NAME).put(record);
+    tx.objectStore(META_STORE).put(metaOf(record));
+  }
+
+  function addArt(tx, fields, done) {
+    const request = tx.objectStore(STORE_NAME).add(fields);
+    request.onsuccess = () => {
+      const record = { ...fields, id: request.result };
+      tx.objectStore(META_STORE).put(metaOf(record));
+      done(record);
+    };
+  }
+
+  function deleteArt(tx, ids) {
+    ids.forEach((id) => {
+      tx.objectStore(STORE_NAME).delete(id);
+      tx.objectStore(META_STORE).delete(id);
+      if (files) tx.objectStore(LOG_STORE).put({ id, removed: true });
+    });
+  }
+
+  function logDesk(tx, key, record) {
+    if (files) tx.objectStore(LOG_STORE).put({ id: 'desk:' + key, at: record.savedAt || '' });
+  }
+
+  function replacementBook(id) {
+    const avatar = CURATED_AVATARS[Math.max(0, BOOK_SLOTS.indexOf(id))];
+    return { ...createDefaultBook(), id, avatar, ...AVATAR_DEFAULTS[avatar] };
+  }
+
+  function oldestTrashFirst(a, b) {
+    return ((parseTimestamp(a.trashedAt) || 0) - (parseTimestamp(b.trashedAt) || 0)) || (a.id - b.id);
   }
 
   // ─── Artworks CRUD & Quota Auto-Eviction ─────────────────
-  function writeSaveOnce(thumbnail, fullImage, name, options) {
+  async function writeSaveOnce(thumbnail, fullImage, name, options) {
     const { id, project, recovery, bookId } = options || {};
     const explicitBookId = (typeof bookId === 'string' && bookId) ? bookId : null;
+    const turn = ++turns;
 
-    return new Promise((resolve, reject) => {
-      if (!db) return reject(new Error('DB not initialized'));
+    const { saved, desk, key, kept } = await run([STORE_NAME, META_STORE, AUTOSAVE_STORE, LOG_STORE], 'readwrite', (tx, out) => {
+      const store = tx.objectStore(STORE_NAME);
+      const fields = { thumbnail, fullImage, date: new Date().toISOString() };
+      if (project) fields.project = project;
 
-      try {
-        const withRecovery = !!recovery && db.objectStoreNames.contains(AUTOSAVE_STORE);
-        const transaction = db.transaction(
-          withRecovery ? [STORE_NAME, AUTOSAVE_STORE] : [STORE_NAME],
-          'readwrite'
-        );
-        const store = transaction.objectStore(STORE_NAME);
-        const fields = { thumbnail, fullImage, date: new Date().toISOString() };
-        if (project) fields.project = project;
+      const finish = (record) => {
+        out.value = { saved: record };
+        if (!recovery) return;
+        const deskKey = autosaveKeyFor(record.bookId);
+        // A retry must not undo a newer autosave
+        if (isOvertaken(deskKey, turn) || filesAhead.get(deskKey) === false) return;
+        out.value.key = deskKey;
+        out.value.desk = { ...recovery, galleryId: record.id };
+        putDesk(tx, deskKey, out.value.desk, false, out.value);
+      };
 
-        let savedId;
-        let txError = null;
-        const captureErr = (e) => {
-          if (e && e.target && e.target.error) txError = e.target.error;
-        };
+      const add = () => addArt(tx, {
+        ...fields,
+        name: name || 'Untitled',
+        bookId: explicitBookId || activeBookId
+      }, finish);
 
-        const finish = (key, savedBookId) => {
-          savedId = key;
-          if (withRecovery) {
-            const putReq = transaction
-              .objectStore(AUTOSAVE_STORE)
-              .put({ ...recovery, galleryId: key }, autosaveKeyFor(savedBookId));
-            putReq.onerror = captureErr;
-          }
-        };
-
-        const add = () => {
-          const newBookId = explicitBookId || activeBookId;
-          const request = store.add({
-            ...fields,
-            name: name || 'Untitled',
-            bookId: newBookId
-          });
-          request.onsuccess = () => finish(request.result, newBookId);
-          request.onerror = captureErr;
-        };
-
-        if (id === undefined || id === null) {
-          add();
-        } else {
-          const lookup = store.get(id);
-          lookup.onerror = captureErr;
-          lookup.onsuccess = () => {
-            const existing = lookup.result;
-            // Never revive a deleted or trashed record ID
-            if (!existing || existing.trashedAt) {
-              add();
-              return;
-            }
-            const nextBookId = explicitBookId || existing.bookId || activeBookId;
-            const artwork = { ...existing, ...fields, bookId: nextBookId };
-            if (!project) delete artwork.project; // never pair old layers with a new image
-            const putReq = store.put(artwork);
-            putReq.onsuccess = () => finish(id, nextBookId);
-            putReq.onerror = captureErr;
-          };
-        }
-
-        transaction.oncomplete = () => resolve(savedId);
-        transaction.onerror = captureErr;
-        transaction.onabort = () => reject(transaction.error || txError || new Error('Storage transaction aborted'));
-      } catch (err) {
-        reject(err);
+      if (id === undefined || id === null) {
+        add();
+        return;
       }
+      const lookup = store.get(id);
+      lookup.onsuccess = () => {
+        const existing = lookup.result;
+        // Never revive a deleted or trashed record ID
+        if (!existing || existing.trashedAt) {
+          add();
+          return;
+        }
+        const artwork = { ...existing, ...fields, bookId: explicitBookId || existing.bookId || activeBookId };
+        if (!project) delete artwork.project; // never pair old layers with a new image
+        putArt(tx, artwork);
+        finish(artwork);
+      };
     });
+
+    if (desk) deskStored(key, turn);
+    if (kept) toFiles((mirror) => mirror.putArtwork(kept));
+    toFiles((mirror) => mirror.putArtwork(saved));
+    if (desk && !isOvertaken(key, turn)) toFiles((mirror) => mirror.putAutosave(key, desk));
+    return saved.id;
   }
 
   /**
    * Evict the oldest `count` trashed artworks to reclaim storage quota.
    */
   function evictOldestTrash(count) {
-    const limit = Math.max(1, Number(count) || 1);
-    return new Promise((resolve) => {
-      if (!db) return resolve(0);
-      try {
-        const tx = db.transaction([STORE_NAME], 'readwrite');
-        const store = tx.objectStore(STORE_NAME);
-        const req = store.getAll();
-        let evicted = 0;
+    return deleteTrash((trash) => trash.slice(0, Math.max(1, Number(count) || 1))).catch(() => 0);
+  }
 
-        req.onsuccess = () => {
-          const all = Array.isArray(req.result) ? req.result : [];
-          const trashed = all.filter((rec) => Boolean(rec && rec.trashedAt));
-          if (trashed.length === 0) return;
-
-          trashed.sort((a, b) => {
-            const ta = parseTimestamp(a.trashedAt);
-            const tb = parseTimestamp(b.trashedAt);
-            const na = Number.isFinite(ta) ? ta : 0;
-            const nb = Number.isFinite(tb) ? tb : 0;
-            return (na - nb) || (a.id - b.id);
-          });
-
-          const toRemove = trashed.slice(0, limit);
-          toRemove.forEach((rec) => {
-            store.delete(rec.id);
-          });
-          evicted = toRemove.length;
-        };
-
-        tx.oncomplete = () => resolve(evicted);
-        tx.onabort = () => resolve(0);
-        tx.onerror = () => resolve(0);
-      } catch {
-        resolve(0);
-      }
+  /**
+   * Delete some of the Recycle Bin for good; `pick` gets it oldest first.
+   * One transaction, so a picture restored meanwhile is never among them.
+   */
+  async function deleteTrash(pick) {
+    const ids = await run([STORE_NAME, META_STORE, LOG_STORE], 'readwrite', (tx, out) => {
+      const req = tx.objectStore(META_STORE).getAll();
+      req.onsuccess = () => {
+        const trash = req.result.filter((meta) => meta.trashedAt).sort(oldestTrashFirst);
+        out.value = pick(trash).map((meta) => meta.id);
+        deleteArt(tx, out.value);
+      };
     });
+    forgetFiles(ids);
+    return ids.length;
   }
 
   /**
@@ -395,61 +730,23 @@ window.Gallery = (function () {
     const allBooks = Boolean(opts && opts.allBooks === true);
     const targetBookId = (opts && typeof opts.bookId === 'string' && opts.bookId) ? opts.bookId : activeBookId;
 
-    return new Promise((resolve, reject) => {
-      if (!db) return reject(new Error('DB not initialized'));
-      const transaction = db.transaction([STORE_NAME], 'readonly');
-      const request = transaction.objectStore(STORE_NAME).openCursor();
-      const artworks = [];
-      request.onsuccess = () => {
-        const cursor = request.result;
-        if (!cursor) return;
-        const record = cursor.value;
-        if (record && !record.trashedAt) {
-          const recBookId = bookOf(record);
-          if (allBooks || recBookId === targetBookId) {
-            artworks.push({
-              id: record.id,
-              name: record.name,
-              date: record.date,
-              thumbnail: record.thumbnail,
-              bookId: recBookId
-            });
-          }
-        }
-        cursor.continue();
-      };
-      transaction.oncomplete = () => resolve(
-        artworks.sort((a, b) => String(b.date).localeCompare(String(a.date)) || b.id - a.id)
-      );
-      transaction.onabort = () => reject(transaction.error || new Error('Storage transaction aborted'));
-    });
+    return readMetas().then((metas) => metas
+      .filter((meta) => !meta.trashedAt && (allBooks || meta.bookId === targetBookId))
+      .sort((a, b) => String(b.date).localeCompare(String(a.date)) || b.id - a.id));
   }
 
   /**
    * Get all non-trashed artworks for the active/specified book (or all books).
+   * Loads every picture at once: use listArtworks and getById where possible.
    */
   function getAll(opts) {
     const allBooks = Boolean(opts && opts.allBooks === true);
     const targetBookId = (opts && typeof opts.bookId === 'string' && opts.bookId) ? opts.bookId : activeBookId;
 
-    return new Promise((resolve, reject) => {
-      if (!db) return reject(new Error('DB not initialized'));
-
-      const transaction = db.transaction([STORE_NAME], 'readonly');
-      const store = transaction.objectStore(STORE_NAME);
-      const request = store.getAll();
-
-      transaction.oncomplete = () => {
-        const rows = Array.isArray(request.result) ? request.result : [];
-        const filtered = rows.filter((art) => {
-          if (!art || art.trashedAt) return false;
-          return allBooks || bookOf(art) === targetBookId;
-        });
-        resolve(filtered);
-      };
-      transaction.onabort = () => reject(transaction.error || new Error('Storage transaction aborted'));
-      transaction.onerror = () => reject(transaction.error);
-    });
+    return run([STORE_NAME], 'readonly', (tx, out) => {
+      const request = tx.objectStore(STORE_NAME).getAll();
+      request.onsuccess = () => { out.value = request.result; };
+    }).then((rows) => rows.filter((art) => !art.trashedAt && (allBooks || bookOf(art) === targetBookId)));
   }
 
   /**
@@ -458,24 +755,8 @@ window.Gallery = (function () {
   function getById(id, opts) {
     const includeTrashed = Boolean(opts && opts.includeTrashed === true);
 
-    return new Promise((resolve, reject) => {
-      if (!db) return reject(new Error('DB not initialized'));
-
-      const transaction = db.transaction([STORE_NAME], 'readonly');
-      const store = transaction.objectStore(STORE_NAME);
-      const request = store.get(id);
-
-      transaction.oncomplete = () => {
-        const record = request.result;
-        if (!record || (record.trashedAt && !includeTrashed)) {
-          resolve(undefined);
-        } else {
-          resolve(record);
-        }
-      };
-      transaction.onabort = () => reject(transaction.error || new Error('Storage transaction aborted'));
-      transaction.onerror = () => reject(transaction.error);
-    });
+    return readOne(STORE_NAME, id).then((record) =>
+      (!record || (record.trashedAt && !includeTrashed)) ? undefined : record);
   }
 
   // ─── Soft-Delete Recycle Bin (30 days / 15 items) ────────
@@ -484,24 +765,16 @@ window.Gallery = (function () {
    * Note: Cloud Sync wraps Gallery.remove externally; never call Cloud.deleteArtwork here.
    */
   async function remove(id) {
-    if (!db) throw new Error('DB not initialized');
-
-    await new Promise((resolve, reject) => {
-      const transaction = db.transaction([STORE_NAME], 'readwrite');
-      const store = transaction.objectStore(STORE_NAME);
-      const req = store.get(id);
-
+    const meta = await run([STORE_NAME, META_STORE], 'readwrite', (tx, out) => {
+      const req = tx.objectStore(STORE_NAME).get(id);
       req.onsuccess = () => {
-        const rec = req.result;
-        if (rec) {
-          store.put({ ...rec, trashedAt: new Date().toISOString() });
-        }
+        if (!req.result) return;
+        const binned = { ...req.result, trashedAt: new Date().toISOString() };
+        putArt(tx, binned);
+        out.value = metaOf(binned);
       };
-
-      transaction.oncomplete = () => resolve();
-      transaction.onabort = () => reject(transaction.error || new Error('Storage transaction aborted'));
-      transaction.onerror = () => reject(transaction.error);
     });
+    if (meta) toFiles((mirror) => mirror.updateArtwork(meta));
 
     await pruneTrash();
     await refreshTrashUIIfMounted();
@@ -512,120 +785,39 @@ window.Gallery = (function () {
    * Returns number of permanently deleted items.
    */
   function pruneTrash() {
-    return new Promise((resolve, reject) => {
-      if (!db) return resolve(0);
-
-      const transaction = db.transaction([STORE_NAME], 'readwrite');
-      const store = transaction.objectStore(STORE_NAME);
-      const req = store.getAll();
-      let deletedCount = 0;
-
-      req.onsuccess = () => {
-        const all = Array.isArray(req.result) ? req.result : [];
-        const trashed = all.filter((rec) => Boolean(rec && rec.trashedAt));
-        if (trashed.length === 0) return;
-
-        const cutoff = Date.now() - MAX_TRASH_DAYS * MS_PER_DAY;
-        const toDelete = new Set();
-        const surviving = [];
-
-        for (let i = 0; i < trashed.length; i++) {
-          const rec = trashed[i];
-          const ts = parseTimestamp(rec.trashedAt);
-          if (!Number.isFinite(ts) || ts < cutoff) {
-            toDelete.add(rec.id);
-          } else {
-            surviving.push({ rec, ts });
-          }
-        }
-
-        if (surviving.length > MAX_TRASH_ITEMS) {
-          surviving.sort((a, b) => (a.ts - b.ts) || (a.rec.id - b.rec.id));
-          const excess = surviving.length - MAX_TRASH_ITEMS;
-          for (let i = 0; i < excess; i++) {
-            toDelete.add(surviving[i].rec.id);
-          }
-        }
-
-        toDelete.forEach((recId) => store.delete(recId));
-        deletedCount = toDelete.size;
-      };
-
-      transaction.oncomplete = () => resolve(deletedCount);
-      transaction.onabort = () => reject(transaction.error || new Error('Storage transaction aborted'));
-      transaction.onerror = () => reject(transaction.error);
-    });
+    const cutoff = Date.now() - MAX_TRASH_DAYS * MS_PER_DAY;
+    return ifStored(deleteTrash((trash) => {
+      const fresh = trash.filter((meta) => parseTimestamp(meta.trashedAt) >= cutoff);
+      const surviving = new Set(fresh.slice(-MAX_TRASH_ITEMS));
+      return trash.filter((meta) => !surviving.has(meta));
+    }), 0);
   }
 
   /**
    * List all trashed artworks across all books, newest trashedAt first.
    */
-  function listTrash() {
-    return new Promise((resolve, reject) => {
-      if (!db) return reject(new Error('DB not initialized'));
-
-      const transaction = db.transaction([STORE_NAME], 'readonly');
-      const request = transaction.objectStore(STORE_NAME).openCursor();
-      const items = [];
-
-      request.onsuccess = () => {
-        const cursor = request.result;
-        if (!cursor) return;
-        const rec = cursor.value;
-        if (rec && rec.trashedAt) {
-          items.push({
-            id: rec.id,
-            name: rec.name,
-            date: rec.date,
-            trashedAt: rec.trashedAt,
-            bookId: bookOf(rec),
-            thumbnail: rec.thumbnail
-          });
-        }
-        cursor.continue();
-      };
-
-      transaction.oncomplete = () => resolve(
-        items.sort((a, b) => {
-          const ta = parseTimestamp(a.trashedAt);
-          const tb = parseTimestamp(b.trashedAt);
-          const na = Number.isFinite(ta) ? ta : 0;
-          const nb = Number.isFinite(tb) ? tb : 0;
-          return (nb - na) || (b.id - a.id);
-        })
-      );
-      transaction.onabort = () => reject(transaction.error || new Error('Storage transaction aborted'));
-    });
+  async function listTrash() {
+    return (await readMetas()).filter((meta) => meta.trashedAt).sort((a, b) =>
+      ((parseTimestamp(b.trashedAt) || 0) - (parseTimestamp(a.trashedAt) || 0)) || (b.id - a.id));
   }
 
   /**
    * Restore a soft-deleted artwork back to its book.
    */
   async function restoreFromTrash(id) {
-    if (!db) throw new Error('DB not initialized');
-
-    const restored = await new Promise((resolve, reject) => {
-      const transaction = db.transaction([STORE_NAME], 'readwrite');
-      const store = transaction.objectStore(STORE_NAME);
-      const req = store.get(id);
-      let result = null;
-
+    const restored = await run([STORE_NAME, META_STORE], 'readwrite', (tx, out) => {
+      const req = tx.objectStore(STORE_NAME).get(id);
       req.onsuccess = () => {
-        const rec = req.result;
-        if (!rec || !rec.trashedAt) return;
-        const copy = { ...rec };
+        if (!req.result || !req.result.trashedAt) return;
+        const copy = { ...req.result, bookId: bookOf(req.result) };
         delete copy.trashedAt;
-        copy.bookId = bookOf(copy);
-        store.put(copy);
-        result = copy;
+        putArt(tx, copy);
+        out.value = copy;
       };
-
-      transaction.oncomplete = () => resolve(result);
-      transaction.onabort = () => reject(transaction.error || new Error('Storage transaction aborted'));
-      transaction.onerror = () => reject(transaction.error);
     });
 
     if (!restored) return null;
+    toFiles((mirror) => mirror.updateArtwork(metaOf(restored)));
 
     notifyBooksChanged();
     await refreshTrashUIIfMounted();
@@ -649,19 +841,11 @@ window.Gallery = (function () {
   }
 
   /**
-   * Permanently delete a single record from IndexedDB.
+   * Permanently delete a single record, and its files.
    */
   async function permanentlyDelete(id) {
-    if (!db) throw new Error('DB not initialized');
-
-    await new Promise((resolve, reject) => {
-      const transaction = db.transaction([STORE_NAME], 'readwrite');
-      transaction.objectStore(STORE_NAME).delete(id);
-      transaction.oncomplete = () => resolve();
-      transaction.onabort = () => reject(transaction.error || new Error('Storage transaction aborted'));
-      transaction.onerror = () => reject(transaction.error);
-    });
-
+    await run([STORE_NAME, META_STORE, LOG_STORE], 'readwrite', (tx) => deleteArt(tx, [id]));
+    forgetFiles([id]);
     await refreshTrashUIIfMounted();
   }
 
@@ -669,34 +853,66 @@ window.Gallery = (function () {
    * Permanently delete all trashed records. Returns count deleted.
    */
   async function emptyTrash() {
-    if (!db) throw new Error('DB not initialized');
-
-    const count = await new Promise((resolve, reject) => {
-      const transaction = db.transaction([STORE_NAME], 'readwrite');
-      const store = transaction.objectStore(STORE_NAME);
-      const req = store.getAll();
-      let deleted = 0;
-
-      req.onsuccess = () => {
-        const all = Array.isArray(req.result) ? req.result : [];
-        all.forEach((rec) => {
-          if (rec && rec.trashedAt) {
-            store.delete(rec.id);
-            deleted++;
-          }
-        });
-      };
-
-      transaction.oncomplete = () => resolve(deleted);
-      transaction.onabort = () => reject(transaction.error || new Error('Storage transaction aborted'));
-      transaction.onerror = () => reject(transaction.error);
-    });
-
+    const count = await deleteTrash((trash) => trash);
     await refreshTrashUIIfMounted();
     return count;
   }
 
   // ─── Per-Book Active Desk Autosave ───────────────────────
+  /** Numbers each request for a slot, so a delayed or retried one can tell it
+      has been overtaken. */
+  function takeTurn(key) {
+    deskTurns.set(key, ++turns);
+    return turns;
+  }
+
+  /** Whether a newer request for a slot was made or stored. Its file is then
+      queued already, and an older one must not follow it. */
+  function isOvertaken(key, turn) {
+    return deskTurns.get(key) > turn || storedTurns.get(key) > turn;
+  }
+
+  /** The database holds the newest picture of a slot. */
+  function deskStored(key, turn) {
+    seenDesks.add(key);
+    storedTurns.set(key, turn);
+    if (!isOvertaken(key, turn)) filesAhead.delete(key);
+  }
+
+  /**
+   * Put a record on a desk inside an open transaction; out.desk is what was
+   * stored. If the app never got to read what was there (storage answered too
+   * late), that unsaved picture goes to My art instead of being overwritten.
+   */
+  function putDesk(tx, key, record, inheritId, out) {
+    const store = tx.objectStore(AUTOSAVE_STORE);
+    const write = (desk) => {
+      store.put(desk, key);
+      logDesk(tx, key, desk);
+      out.desk = desk;
+    };
+    if (!inheritId && seenDesks.has(key)) {
+      write(record);
+      return;
+    }
+    const lookup = store.get(key);
+    lookup.onsuccess = () => {
+      const previous = lookup.result;
+      const samePaper = previous && record.paperId && previous.paperId === record.paperId;
+      if (previous && previous.fullImage && !samePaper && !previous.gallerySaved && !seenDesks.has(key)) {
+        addArt(tx, {
+          thumbnail: previous.fullImage,
+          fullImage: previous.fullImage,
+          ...(previous.project ? { project: previous.project } : {}),
+          date: previous.savedAt || new Date().toISOString(),
+          name: 'Artwork',
+          bookId: bookOfDesk(key)
+        }, (kept) => { out.kept = kept; });
+      }
+      write(inheritId && samePaper ? { ...record, galleryId: previous.galleryId ?? record.galleryId } : record);
+    };
+  }
+
   /**
    * Autosave snapshot (per-book, best-effort crash recovery).
    * @param {object} record
@@ -705,53 +921,102 @@ window.Gallery = (function () {
    */
   function putAutosave(record, inheritId, bookId) {
     const key = autosaveKeyFor(bookId);
-    return new Promise((resolve, reject) => {
-      if (!db || !db.objectStoreNames.contains(AUTOSAVE_STORE)) {
-        return reject(new Error('Autosave store not available'));
-      }
-      const transaction = db.transaction([AUTOSAVE_STORE], 'readwrite');
-      const store = transaction.objectStore(AUTOSAVE_STORE);
-      if (inheritId) {
-        const lookup = store.get(key);
-        lookup.onsuccess = () => {
-          const previous = lookup.result;
-          const samePaper = previous && record.paperId && previous.paperId === record.paperId;
-          store.put(samePaper ? { ...record, galleryId: previous.galleryId ?? record.galleryId } : record, key);
-        };
-      } else {
-        store.put(record, key);
-      }
-      transaction.oncomplete = () => resolve();
-      transaction.onabort = () => reject(transaction.error || new Error('Storage transaction aborted'));
-      transaction.onerror = () => reject(transaction.error);
+    const turn = takeTurn(key);
+    const write = () => writeAutosave(key, record, inheritId, turn);
+    // Drawing can start before the app has read the previous picture
+    return deskGate ? deskGate.then(write) : write();
+  }
+
+  function writeAutosave(key, record, inheritId, turn) {
+    if (isOvertaken(key, turn)) return Promise.resolve();   // a newer one covers it
+    if (filesAhead.get(key) === false) return Promise.reject(new Error('The last picture here can’t be read yet'));
+    // Not after the database but beside it, which may be slow or broken
+    const filed = files ? files.putAutosave(key, record) : null;
+    if (filed) filed.catch(reportFileTrouble);
+
+    const stores = seenDesks.has(key) ? [AUTOSAVE_STORE, LOG_STORE] : [STORE_NAME, META_STORE, AUTOSAVE_STORE, LOG_STORE];
+    return run(stores, 'readwrite', (tx, out) => {
+      out.value = {};
+      if (!isOvertaken(key, turn)) putDesk(tx, key, record, inheritId, out.value);
+    }).then(({ desk, kept }) => {
+      if (kept) toFiles((mirror) => mirror.putArtwork(kept));
+      if (!desk) return;
+      deskStored(key, turn);
+      if (desk.galleryId !== record.galleryId && !isOvertaken(key, turn)) toFiles((mirror) => mirror.putAutosave(key, desk));
+    }, (err) => {
+      if (!filed) throw err;
+      return filed.then(() => {
+        console.warn('Autosave went to files only:', err);
+        if (!(storedTurns.get(key) > turn)) filesAhead.set(key, true);
+      }, () => { throw err; });
     });
   }
 
-  function getAutosave(bookId) {
+  /** The newest picture for a slot, or null. Rejects if there is, or may be,
+      one that can't be read: that is not an empty desk. */
+  async function getAutosave(bookId) {
     const key = autosaveKeyFor(bookId);
-    return new Promise((resolve, reject) => {
-      if (!db || !db.objectStoreNames.contains(AUTOSAVE_STORE)) {
-        return resolve(null);
+    try {
+      const { row, err } = await readOne(AUTOSAVE_STORE, key).then((row) => ({ row }), (err) => ({ err }));
+      const copy = files && (err || filesAhead.has(key)) ? await files.loadAutosave(key) : null;
+      if (err && !copy) {
+        if (everOpened) throw err;
+        return null;
       }
-      const transaction = db.transaction([AUTOSAVE_STORE], 'readonly');
-      const request = transaction.objectStore(AUTOSAVE_STORE).get(key);
-      request.onsuccess = () => resolve(request.result || null);
-      request.onerror = (e) => reject(e.target.error);
-    });
+      const fromFiles = copy && !(row && row.savedAt >= copy.savedAt);
+      if (fromFiles) filesAhead.set(key, true);
+      else filesAhead.delete(key);
+      // The database may still hold another picture nobody was shown: see putDesk
+      if (!err && !(fromFiles && row)) seenDesks.add(key);
+      return (fromFiles ? copy : row) || null;
+    } finally {
+      openDeskGate();
+    }
   }
 
-  function clearAutosave(bookId) {
+  async function clearAutosave(bookId) {
     const key = autosaveKeyFor(bookId);
-    return new Promise((resolve, reject) => {
-      if (!db || !db.objectStoreNames.contains(AUTOSAVE_STORE)) {
-        return resolve();
-      }
-      const transaction = db.transaction([AUTOSAVE_STORE], 'readwrite');
-      transaction.objectStore(AUTOSAVE_STORE).delete(key);
-      transaction.oncomplete = () => resolve();
-      transaction.onabort = () => reject(transaction.error || new Error('Storage transaction aborted'));
-      transaction.onerror = () => reject(transaction.error);
-    });
+    const turn = takeTurn(key);
+    const cleared = await ifStored(run([AUTOSAVE_STORE, LOG_STORE], 'readwrite', (tx, out) => {
+      // Never throw away a picture the app hasn't been shown yet
+      if (!seenDesks.has(key) || isOvertaken(key, turn)) return;
+      tx.objectStore(AUTOSAVE_STORE).delete(key);
+      out.value = true;
+      if (!files) return;
+      const log = tx.objectStore(LOG_STORE);
+      const last = log.get('desk:' + key);
+      last.onsuccess = () => {
+        // Never earlier than what it clears, even if the clock was set back
+        const now = new Date().toISOString();
+        const at = last.result && last.result.at > now ? last.result.at : now;
+        log.put({ id: 'desk:' + key, at, cleared: true });
+      };
+    }));
+    if (!cleared) return;
+    deskStored(key, turn);
+    if (!isOvertaken(key, turn)) toFiles((mirror) => mirror.clearAutosave(key));
+  }
+
+  // ─── Drawn Before the Gallery Was Ready (native app only) ─
+  // A rebuild can take a while and iOS may end the app before it is over. What
+  // is drawn meanwhile waits in the files, one slot per launch, away from the
+  // desks: it must never replace the last picture there.
+  function putEarly(record) {
+    return files.putEarly(EARLY_KEY, { ...record, bookId: activeBookId });
+  }
+
+  function clearEarly(key) {
+    return files.clearEarly(key || EARLY_KEY);
+  }
+
+  /** Slots left behind by launches that were cut short. */
+  async function listEarly() {
+    return files ? (await files.loadIndex()).early.filter((key) => key !== EARLY_KEY) : [];
+  }
+
+  async function getEarly(key) {
+    const record = await files.loadEarly(key);
+    return record && { ...record, bookId: findBookById(record.bookId) ? record.bookId : activeBookId };
   }
 
   // ─── Sibling Art Books API & Zero-Dialog Desk Bridge ─────
@@ -809,17 +1074,10 @@ window.Gallery = (function () {
       createdAt: new Date().toISOString()
     };
 
-    if (db && db.objectStoreNames.contains(BOOKS_STORE)) {
-      await new Promise((resolve, reject) => {
-        const tx = db.transaction([BOOKS_STORE], 'readwrite');
-        tx.objectStore(BOOKS_STORE).put(book);
-        tx.oncomplete = () => resolve();
-        tx.onabort = () => reject(tx.error || new Error('Storage transaction aborted'));
-        tx.onerror = () => reject(tx.error);
-      });
-    }
+    await ifStored(run([BOOKS_STORE], 'readwrite', (tx) => { tx.objectStore(BOOKS_STORE).put(book); }));
 
     booksCache = sortBooks([...booksCache, book]);
+    toFiles((mirror) => mirror.putBooks(getBooks()));
     notifyBooksChanged();
     refreshBookBarIfMounted();
     return cloneBook(book);
@@ -843,17 +1101,10 @@ window.Gallery = (function () {
       }
     }
 
-    if (db && db.objectStoreNames.contains(BOOKS_STORE)) {
-      await new Promise((resolve, reject) => {
-        const tx = db.transaction([BOOKS_STORE], 'readwrite');
-        tx.objectStore(BOOKS_STORE).put(next);
-        tx.oncomplete = () => resolve();
-        tx.onabort = () => reject(tx.error || new Error('Storage transaction aborted'));
-        tx.onerror = () => reject(tx.error);
-      });
-    }
+    await ifStored(run([BOOKS_STORE], 'readwrite', (tx) => { tx.objectStore(BOOKS_STORE).put(next); }));
 
     booksCache = sortBooks(booksCache.map((b, i) => (i === idx ? next : b)));
+    toFiles((mirror) => mirror.putBooks(getBooks()));
     notifyBooksChanged();
     refreshBookBarIfMounted();
     await refreshTrashUIIfMounted();
@@ -1311,13 +1562,10 @@ window.Gallery = (function () {
     if (!section) return null;
 
     let items = [];
-    if (db) {
-      try {
-        items = await listTrash();
-      } catch (err) {
-        console.warn('Failed to list recycle bin items:', err);
-        items = [];
-      }
+    try {
+      items = await listTrash();
+    } catch (err) {
+      console.warn('Failed to list recycle bin items:', err);
     }
     if (seq !== trashRenderSeq) return section;
 
@@ -1536,15 +1784,29 @@ window.Gallery = (function () {
   }
 
   // ─── Initialize ──────────────────────────────────────────
+  /** Ask the browser not to evict the gallery. It may refuse; nothing changes then. */
+  function askForLastingStorage() {
+    try {
+      navigator.storage?.persist?.()?.catch?.(() => {});
+    } catch { /* not available */ }
+  }
+
   async function init() {
     injectFallbackCSS();
+    askForLastingStorage();
+    // Hold early autosaves until the app has read the previous picture, which
+    // it does right after this resolves
+    deskGate = new Promise((resolve) => {
+      openDeskGate = () => { deskGate = null; resolve(); };
+    });
     try {
-      await openDB();
+      await connect();
       await pruneTrash().catch(() => {});
     } catch (err) {
       reconcileActiveBookId();
       console.warn('Gallery storage not available:', err);
     }
+    setTimeout(openDeskGate, DESK_READ_WAIT);
 
     notifyBooksChanged();
 
@@ -1560,6 +1822,7 @@ window.Gallery = (function () {
 
   return {
     init,
+    setFiles,
     save,
     listArtworks,
     getAll,
@@ -1569,6 +1832,10 @@ window.Gallery = (function () {
     putAutosave,
     getAutosave,
     clearAutosave,
+    putEarly,
+    clearEarly,
+    listEarly,
+    getEarly,
     autosaveKeyFor,
     getBooks,
     getActiveBook,

@@ -34,10 +34,6 @@
     ul { padding-left: 22px; margin-bottom: 12px; }
     li { margin-bottom: 6px; }
     strong { color: var(--text); }
-    code {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 0.875em;
-    }
     a { color: var(--ink); font-weight: 600; }
     .back {
       display: inline-block;
@@ -58,87 +54,91 @@
   <main>
     <a class="back" href="./">← Back to Magic Art Studio</a>
     <h1>🎨 Magic Art Studio — Privacy Policy</h1>
-    <p class="updated">Last updated: December 22, 2026</p>
+    <p class="updated">Last updated: December 23, 2026</p>
 
-    <p><strong>The short version:</strong> Magic Art Studio is a drawing app made for
-    children. By default, it runs completely locally with zero cloud activity — no
-    accounts, no ads, no analytics, no tracking, and nothing is sold or shared. Your
-    child's artwork stays in local browser storage (IndexedDB) on your device and
-    never leaves unless a grown-up chooses to share, print, or explicitly turn on
-    optional Cloud Backup.</p>
+    <p><strong>The short version:</strong> Magic Art Studio is a drawing app for young
+    children. There are no accounts, no ads, no analytics and no tracking. Drawings stay on
+    your device unless a grown-up shares or prints one. We never receive them.</p>
 
-    <h2>What stays on your device</h2>
+    <p>There are two versions: the <strong>website</strong> and the <strong>iPhone and iPad
+    app</strong>. They draw the same way but differ in how they reach your device, so each has
+    its own section below.</p>
+
+    <h2>Both versions</h2>
     <ul>
-      <li><strong>Artwork</strong> — drawings saved to the gallery, and the automatic
-        backup of the drawing in progress, are stored locally in the browser's
-        database (IndexedDB) on your device.</li>
-      <li><strong>Settings</strong> — the chosen mode (Little Artist / Studio Artist)
-        and sound preferences are stored in local storage on your device.</li>
-    </ul>
-    <p>In default local-only mode, none of this is transmitted anywhere. Uninstalling
-    the app (or clearing the browser's site data) permanently deletes all local
-    data.</p>
-
-    <h2>Optional Cloud Backup (Grown-Ups Only)</h2>
-    <p>Cloud Backup is completely off by default and sits behind the press-and-hold
-    gate in <strong>Grown-Ups' Corner</strong>:</p>
-    <ul>
-      <li><strong>No cloud code by default</strong> — the app only loads Firebase SDK
-        scripts from Google (<code>www.gstatic.com</code>) if a grown-up explicitly
-        configures and enables Cloud Backup in Grown-Ups' Corner.</li>
-      <li><strong>What is stored</strong> — when enabled, artwork metadata and
-        thumbnails are stored in Cloud Firestore, and full PNG and editable-project
-        files are stored in Cloud Storage for Firebase.</li>
-      <li><strong>Authentication</strong> — Cloud Backup uses Firebase Anonymous
-        Authentication by default, or an optional parent-linked Google account if a
-        grown-up chooses to sign in for cross-device backup.</li>
-      <li><strong>Opting out anytime</strong> — turning Cloud Backup off immediately
-        returns the app to local-only mode with zero cloud activity.</li>
+      <li><strong>Drawings</strong> — finished drawings, the drawing in progress and any photo
+        placed in a drawing are stored on your device.</li>
+      <li><strong>Settings</strong> — the chosen mode, sound choices, the open art book and
+        mixed colors are stored on your device too.</li>
+      <li><strong>Grown-ups check</strong> — sharing, printing, adding a photo and the
+        Grown-ups corner each ask a multiplication question first. The answer is not kept.</li>
+      <li><strong>Sharing</strong> — a shared drawing goes to the app or person the grown-up
+        picks in the device's own share sheet. What happens to it there is up to that app.</li>
+      <li><strong>Photos</strong> — the studio receives only the photo a grown-up picks. It
+        becomes part of the drawing and is not sent to us.</li>
     </ul>
 
-    <h2>Hosting logs (default mode)</h2>
-    <p>Like every website, the servers that deliver the app (Firebase Hosting, a
-    Google service) automatically record transient technical logs — such as IP
-    address, browser type, and request time — when the app or an update is
-    downloaded. An IP address can be a persistent identifier, so we want to be
-    clear about how it is used: these logs are used <strong>solely to deliver and
-    secure the service</strong> (what the COPPA Rule calls "support for internal
-    operations"). They are never used for profiling, advertising, or contacting
-    anyone, and they expire automatically per Firebase's standard log retention.</p>
+    <h2>Website</h2>
+    <ul>
+      <li><strong>Hosting records</strong> — the site is hosted on Firebase Hosting, a Google
+        service. Like any web host, it receives the IP address, browser type and time of each
+        request when the site or an update loads. Google keeps these records for a limited time
+        under its own policy. We don't use them to identify, profile or contact anyone.</li>
+      <li><strong>Nothing else is loaded</strong> — fonts, pictures and sounds all come from
+        the site itself. After the first visit it also works offline.</li>
+      <li><strong>Where drawings are kept</strong> — in this browser's storage on this device.
+        Clearing the browser's site data deletes them, and some browsers remove data from
+        sites that have not been opened for a while.</li>
+      <li><strong>Printing and saving</strong> — printing uses your browser's print window. If
+        the browser cannot share files, the drawing is saved as a download instead.</li>
+      <li><strong>Read-aloud</strong> — spoken drawing ideas use your browser's own voice. Some
+        browsers create that voice online. Only the studio's own sentences are read, never
+        anything your child made.</li>
+      <li><strong>Cloud backup is not available</strong> — the website's code contains an
+        unfinished cloud backup feature, and the Grown-ups corner shows it as off. It cannot be
+        turned on, because the settings it needs are not part of the site. No drawing is
+        uploaded and no sign-in exists.</li>
+    </ul>
 
-    <h2>Sharing &amp; printing</h2>
-    <p>The Share and Print buttons hand the artwork to your device's own share or
-    print dialog. Where it goes from there (a messaging app, a printer) is entirely
-    your choice; nothing is uploaded to us.</p>
+    <h2>iPhone and iPad app</h2>
+    <ul>
+      <li><strong>No network use</strong> — everything is inside the app. It makes no network
+        requests and has no cloud backup and no sign-in.</li>
+      <li><strong>Where drawings are kept</strong> — in the app's own storage on the device.</li>
+      <li><strong>Device backups</strong> — if your family backs up the device, with iCloud or
+        to a computer, the drawings are included in that backup. It belongs to your family and
+        we cannot see it.</li>
+      <li><strong>Sharing</strong> — only through the system share sheet, after the grown-ups
+        check. Printing and saving to Photos are in that same sheet. The copy made for sharing is
+        removed the next time you share or open the app.</li>
+      <li><strong>Age range</strong> — some places require apps to check the age range of the
+        person using the device. Where that applies, the app asks iOS for it. The app is the same
+        for every age, so the answer changes nothing and is not kept or sent anywhere.</li>
+    </ul>
 
-    <h2>No accounts, no purchases, no third parties</h2>
-    <p>In default local-only mode, the app has zero sign-in and zero cloud activity,
-    and the only third party involved is the hosting provider described above. Across
-    the entire app, there are no child accounts, no in-app purchases, no advertising,
-    no analytics SDKs, and no social features. If a grown-up turns on optional Cloud
-    Backup behind the press-and-hold gate, Google Firebase services are used solely
-    to store and sync your family's backups (with an optional parent-linked Google
-    account for cross-device sync).</p>
-
-    <h2>Children's privacy (COPPA)</h2>
-    <p>Magic Art Studio is designed for children and complies with the Children's
-    Online Privacy Protection Act. By default, the app runs entirely on-device with
-    zero cloud activity and collects no personal information beyond the hosting logs
-    used for internal operations. All grown-up controls — including optional Cloud
-    Backup, parent Google account linking, and this policy link — sit behind a
-    press-and-hold gate in Grown-Ups' Corner and are intended strictly for parents
-    and guardians, never for children.</p>
+    <h2>How long things are kept, and deleting them</h2>
+    <ul>
+      <li>Drawings stay until someone deletes them.</li>
+      <li>A deleted drawing moves to the Recycle Bin in the Grown-ups corner. It can be
+        restored for up to 30 days. The bin holds 15 drawings, and the oldest are removed
+        sooner if it is full or the device runs out of space.</li>
+      <li><strong>Empty Trash</strong> in the Grown-ups corner removes them right away.</li>
+      <li>To delete everything, clear the site's data in your browser or delete the app from
+        your device. Copies in your family's device backups stay until those backups are
+        replaced or deleted.</li>
+      <li>We hold no copies, so there is nothing for us to delete.</li>
+    </ul>
 
     <h2>Changes to this policy</h2>
-    <p>If the app ever changes in a way that affects how data is handled, this policy
-    will be updated here first, with the date above, before any such change ships.</p>
+    <p>If the studio ever handles data differently, this page and its date will change before
+    that version is released.</p>
 
     <h2>Contact</h2>
     <p>Questions or concerns? Email
       <a href="mailto:tommy@saturnhq.net">tommy@saturnhq.net</a>.</p>
 
     <footer>
-      Magic Art Studio · Local-only by default · Optional grown-up Cloud Backup · No ads or analytics
+      Magic Art Studio · Drawings stay on your device · No accounts, ads or analytics
     </footer>
   </main>
 </body>
