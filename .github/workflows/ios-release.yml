@@ -142,13 +142,14 @@ jobs:
           mkdir -p "$API_PRIVATE_KEYS_DIR"
           printf '%s\n' "$PRIVATE_KEY" > "$API_PRIVATE_KEYS_DIR/AuthKey_$KEY_ID.p8"
           version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app/Info.plist")
-          # altool has been seen to report an error and still exit with 0
+          # Its exit code can't be trusted, and it logs harmless lines with ERROR,
+          # so only Apple's own answer about the build counts
           xcrun altool --upload-package "$IPA" --platform ios \
             --apple-id "$APP_ID" --bundle-id "$BUNDLE_ID" \
             --bundle-version "$BUILD" --bundle-short-version-string "$version" \
             --api-key "$KEY_ID" --api-issuer "$ISSUER_ID" --wait 2>&1 | tee "$RUNNER_TEMP/upload.log"
-          if grep -Eq 'ERROR|UPLOAD FAILED|Failed to upload' "$RUNNER_TEMP/upload.log"; then
-            echo '::error::App Store Connect refused the upload'
+          if ! grep -Eq 'BUILD-STATUS: *VALID' "$RUNNER_TEMP/upload.log"; then
+            echo '::error::App Store Connect did not accept the build, see the log above'
             exit 1
           fi
           echo "Uploaded version $version, build $BUILD" >> "$GITHUB_STEP_SUMMARY"
