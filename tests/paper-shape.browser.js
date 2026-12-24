@@ -155,8 +155,7 @@
   await turn(WIDE);
   const after = cm.getSelectedSticker();
   assert(after?.id === chosen.id && cm.stickerAt(after.x, after.y)?.id === chosen.id && after.x > chosen.x, 'Stickers move with the picture and stay selected');
-  assert(JSON.stringify(cm.snapshotProject().stickers) === stickers || cm.snapshotProject().stickers.every((s, i) =>
-    near(s, JSON.parse(stickers)[i], 1e-6)), 'and are stored where they were');
+  assert(JSON.stringify(cm.snapshotProject().stickers) === stickers, 'and are stored exactly where they were, so the picture does not count as changed');
   assert(picture() === stuck, 'with the same picture');
   assert(spot(after).x > 0 && spot(after).x < innerWidth, 'on the screen');
   cm.undo();
@@ -169,14 +168,37 @@
   await turn(TALL);
   assert(placed === 3 && cm.snapshotProject().stickers.length === 3 && size()[0] >= wide[0], 'A sticker on the added paper keeps it');
 
+  // ── Rubbing out where nothing is ─────────────────────────
+  await fresh();
+  await turn(TALL);
+  stroke([.3, .3], [.6, .4]);
+  const unrubbed = picture();
+  await turn(WIDE);
+  click('#family-eraser');
+  stroke([.04, .3], [.08, .7]);          // blank added paper only
+  stroke([.02, .5], [.45, .5]);          // and on into the picture
+  const rubbed = picture();
+  await turn(TALL);
+  assert(same(size(), tall) && picture() === rubbed, 'Rubbing out blank added paper does not make it part of the picture', size());
+  while (cm.canUndo()) cm.undo();
+  cm.redo();
+  assert(picture() === unrubbed, 'and leaves undo and redo in order');
+  while (cm.canRedo()) cm.redo();
+  assert(picture() === rubbed, 'to the last step');
+
   // ── Stickers over the edge ───────────────────────────────
   await fresh();
   await turn(TALL);
   click('#family-make');
   click('#stickerGrid .sticker-item');
   stroke([.98, .5]);   // cut off by the edge of the paper
-  const cut = picture();
+  // As far out as a finger can drag it
+  cm.holdSticker({ ...cm.getSelectedSticker(), x: 1e6 });
+  cm.releaseSticker(true);
+  const cut = picture(), cutStored = JSON.stringify(cm.snapshotProject().stickers);
+  assert(JSON.parse(cutStored)[0].x === tall[0], 'Test setup: the middle of the sticker is on the edge');
   await turn(WIDE);
+  assert(JSON.stringify(cm.snapshotProject().stickers) === cutStored, 'A sticker on the edge is stored exactly where it was');
   assert(picture() === cut, 'A sticker that was cut off by the edge stays cut off when turned');
   /** Sticker ink right beside the picture's old edge, as shown on the screen. */
   const shownBeyond = () => {
@@ -188,9 +210,10 @@
   await wait(60);
   assert(shownBeyond() === 0, 'on the screen as well as in the saved picture', shownBeyond());
   await turn(TALL);
-  assert(same(size(), tall) && picture() === cut, 'and turning back brings the same paper');
+  assert(same(size(), tall) && picture() === cut, 'and turning back brings the same paper', size());
+  assert(JSON.stringify(cm.snapshotProject().stickers) === cutStored, 'with the sticker exactly on its edge, or the picture could not be opened');
   await turn(WIDE);
-  const reaching = cm.stickerAt((cm.getWidth() + tall[0]) / 2 - tall[0] * .02, cm.getHeight() / 2, 10);
+  const reaching = cm.stickerAt((cm.getWidth() + tall[0]) / 2 - 4, cm.getHeight() / 2, 10);
   assert(reaching, 'Test setup: the sticker is where it was');
   cm.holdSticker({ ...reaching, size: reaching.size * 1.1 });
   cm.releaseSticker(true);

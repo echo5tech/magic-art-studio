@@ -1107,16 +1107,27 @@
     const topline = top >= EDGE_MIN && left < 20 && right < 20 && clock >= 450;
     classList.toggle('topline', topline);
     style.setProperty('--clock-w', Math.ceil(width - clock) + 'px');
+
+    // A phone on its side can be too short for one column of tools
+    const dock = document.querySelector('.tool-dock');
+    const isShort = window.matchMedia('(max-height: 500px) and (min-width: 560px)').matches;
+    classList.toggle('dock-double', isShort && !side && dock.clientHeight < DOCK_MIN);
     layoutVariantPopover();
   }
 
   function setupScreenEdges() {
     let asked = 0;
+    let known = [], knownFor = '';   // the last answer, and the page it was for
     const update = () => {
       const ask = ++asked;
-      layoutScreenEdges([]);
-      window.NativeBridge?.takenAreas().then((areas) => {
-        if (ask === asked && areas.length) layoutScreenEdges(areas);
+      // Turned to its other side, a phone has the same size but other edges
+      const page = [window.innerWidth, window.innerHeight, ...['top', 'right', 'bottom', 'left'].map(safeInset)].join();
+      // Until iOS answers, its last answer beats a guess: the tools stay in place
+      layoutScreenEdges(page === knownFor ? known : []);
+      window.NativeBridge?.takenAreas?.().then((areas) => {
+        if (ask !== asked) return;
+        [known, knownFor] = [areas, page];
+        layoutScreenEdges(areas);
       });
     };
     // The edges can change without the size of the page, and later than it
@@ -2205,7 +2216,15 @@
     if (!modal) return;
     modalOpener = document.activeElement;
     modal.classList.add('visible');
-    modal.querySelector('.modal__close')?.focus();
+    const close = modal.querySelector('.modal__close');
+    close?.focus();
+    // With Reduce Motion the button only becomes visible, and so focusable, with
+    // the next frame (studio.css gives everything a very short transition)
+    if (close && document.activeElement !== close) {
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (modal.classList.contains('visible') && !modal.contains(document.activeElement)) close.focus();
+      }));
+    }
   }
 
   function closeModal(id) {

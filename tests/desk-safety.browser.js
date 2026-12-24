@@ -279,15 +279,25 @@
     assert(!inkBounds() && cm.getHistoryStats().redoCount === 1, 'A two-finger tap still undoes the last stroke and leaves no dot');
 
     // ── Three fingers rolled across the paper: the first lifts before the last lands ──
-    fresh();
-    $('#paperInvitation').hidden = true;
-    stroke();
-    const undone = picture();
-    cm.undo();
-    await window.testTouch('touchStart', [spot(.3, .6, 0)]);
-    await window.testTouch('touchStart', [spot(.3, .6, 0), spot(.5, .6, 1)]);
-    await window.testTouch('touchEnd', [spot(.3, .6, 0)]);   // lifts this one only
-    await window.testTouch('touchStart', [spot(.5, .6, 1), spot(.7, .6, 2)]);
+    /** Leaves the second and third finger down. The app gives the third 120 ms to land. A busy
+        computer can miss that, and only then is it tried again. */
+    const rollThree = async (prepare) => {
+      for (let attempt = 1; ; attempt++) {
+        fresh();
+        $('#paperInvitation').hidden = true;
+        prepare();
+        const start = performance.now();
+        await window.testTouch('touchStart', [spot(.3, .6, 0)]);
+        await window.testTouch('touchStart', [spot(.3, .6, 0), spot(.5, .6, 1)]);
+        await window.testTouch('touchEnd', [spot(.3, .6, 0)]);   // lifts this one only
+        await window.testTouch('touchStart', [spot(.5, .6, 1), spot(.7, .6, 2)]);
+        if (!cm.canUndo() || performance.now() - start < 120 || attempt === 20) return;
+        await window.testTouch('touchEnd', []);
+        await wait(400);
+      }
+    };
+    let undone;
+    await rollThree(() => { stroke(); undone = picture(); cm.undo(); });
     assert(!cm.canUndo() && cm.canRedo(), 'A third finger landing late neither draws nor keeps the first dot');
     await window.testTouch('touchEnd', []);
     await waitFor(() => !cm.isStrokeActive() && cm.canUndo(), 'the rolled tap');
@@ -299,19 +309,7 @@
       stroke([[.3, .6]]);
       stroke(name === 'draws a line' ? [[.7, .6], [.7, .65], [.7, .7], [.7, .75], [.7, .8]] : [[.7, .6]]);
       const both = inkBounds();
-      // On a busy computer the third finger can land after the tap is over: try again
-      for (let attempt = 0; attempt < 8; attempt++) {
-        fresh();
-        $('#paperInvitation').hidden = true;
-        await window.testTouch('touchStart', [spot(.3, .6, 0)]);
-        await window.testTouch('touchStart', [spot(.3, .6, 0), spot(.5, .6, 1)]);
-        await window.testTouch('touchEnd', [spot(.3, .6, 0)]);
-        await window.testTouch('touchStart', [spot(.5, .6, 1), spot(.7, .6, 2)]);
-        if (!cm.canUndo()) break;
-        await window.testTouch('touchEnd', []);
-        await waitFor(() => !cm.isStrokeActive(), 'the late fingers to lift');
-        await wait(400);
-      }
+      await rollThree(() => {});
       assert(!cm.canUndo(), 'Test setup: the third finger joined in time');
       if (name === 'draws a line') {
         for (const y of [.65, .7, .75, .8]) await window.testTouch('touchMove', [spot(.5, .6, 1), spot(.7, y, 2)]);

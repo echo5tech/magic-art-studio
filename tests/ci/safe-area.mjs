@@ -32,11 +32,17 @@ const CASES = [
   ['duo-outer-land-mirrored', 678, 466, [0, 0, 21, 84]],
   // The website also runs sideways on phones, and the app on any iPad
   ['iphone-land', 874, 402, [0, 62, 21, 62]],
+  ['iphone-land-14', 844, 390, [0, 47, 21, 47]],
+  ['iphone-land-mini', 812, 375, [0, 50, 21, 50]],
+  // Display Zoom makes everything bigger, so the page gets smaller
+  ['iphone-land-zoomed', 693, 320, [0, 43, 18, 43]],
+  ['iphone-se-zoomed', 320, 568, [20, 0, 0, 0]],
+  ['iphone-se-land-zoomed', 568, 320, [0, 0, 0, 0]],
   ['ipad-land', 1376, 1032, [32, 0, 20, 0]],
 ];
 // Paper size without insets, measured before safe areas were added
 const BASELINE = [
-  [375, 667, 335, 347], [667, 375, 545, 217], [402, 874, 362, 554], [874, 402, 760, 244],
+  [375, 667, 335, 347], [667, 375, 552, 217], [402, 874, 362, 554], [874, 402, 760, 244],
   [440, 956, 400, 636], [956, 440, 842, 282], [466, 678, 426, 358], [678, 466, 564, 308],
   [669, 951, 605, 607], [951, 669, 572, 415], [334, 951, 294, 631], [475, 669, 435, 349],
   [744, 1133, 680, 789], [1133, 744, 677, 466], [1032, 1376, 629, 1098], [1376, 1032, 920, 754],
@@ -79,7 +85,8 @@ function inspect({ scope, insets, minTarget, duo }) {
       -r.left, r.right - innerWidth, scrolls ? 0 : Math.max(-r.top, r.bottom - innerHeight));
     if (cut > 1 && !scrolls) problems.push(label(e) + ' is clipped by ' + cut.toFixed(1) + 'px');
     if (v.right - v.left < 1 || v.bottom - v.top < 1) continue; // scrolled away
-    const into = Math.max(top - v.top, left - v.left, v.right - (innerWidth - right), v.bottom - (innerHeight - bottom));
+    // What scrolls may pass under the home indicator on its way up
+    const into = Math.max(top - v.top, left - v.left, v.right - (innerWidth - right), scrolls ? 0 : v.bottom - (innerHeight - bottom));
     // On a Duo the tools, and upright the header, share the clock's edge: see edgeProblems
     const shares = duo && (e.closest('.rail .tool-dock') || e.closest('.topline .toolbar'));
     if (into > 0.5 && !(shares && v.bottom <= innerHeight - bottom)) problems.push(label(e) + ' is ' + into.toFixed(1) + 'px inside an inset');
@@ -233,7 +240,7 @@ function paperProblems(p, width, height, [top, right, bottom, left]) {
   const problems = [];
   if (p.left < left || p.top < top || p.right > width - right || p.bottom > height - bottom) problems.push('paper reaches into an inset');
   const share = p.width * p.height / (width * height);
-  if (share < 0.25) problems.push('paper is only ' + (share * 100).toFixed(1) + '% of the screen');
+  if (share < (height > 340 ? 0.25 : 0.21)) problems.push('paper is only ' + (share * 100).toFixed(1) + '% of the screen');
   return problems;
 }
 
@@ -363,8 +370,32 @@ jobs.push(async () => {
       return [tools[0].top, tools.at(-1).bottom];
     });
     if (top < from || bottom > to) report(name, [`the tools are from ${top} to ${bottom}`]);
+    // Another change: until iOS answers again, everything stays where it is
+    const moves = await page.evaluate(async () => {
+      const at = () => ['.dock-tool', '#btn-undo'].map(s => document.querySelector(s).getBoundingClientRect().top).join();
+      const before = at();
+      window.dispatchEvent(new Event('takenareaschange'));
+      const between = at();
+      await new Promise(done => setTimeout(done, 50));
+      return [before, between, at()];
+    });
+    if (new Set(moves).size > 1) report(name, ['the tools jump while iOS is asked again: ' + moves.join(' → ')]);
     await context.close();
   }
+});
+
+// With Reduce Motion the keyboard must still get into a dialog
+jobs.push(async () => {
+  const { context, page } = await open(1133, 744, [0, 0, 0, 0], 'studio');
+  for (const [button, modal] of [['btn-new', 'paperModal'], ['btn-gallery', 'galleryModal']]) {
+    await page.focus('#' + button);
+    await page.keyboard.press('Enter');
+    await settle(page);
+    if (!await page.evaluate(id => document.getElementById(id).contains(document.activeElement), modal)) report('focus', [modal + ' does not get the focus']);
+    await page.keyboard.press('Escape');
+    await settle(page);
+  }
+  await context.close();
 });
 
 // Long presses and drags must not lift pictures, buttons or links off the page

@@ -194,7 +194,7 @@ button:focus-visible { outline: 3px solid #6A85BA; outline-offset: 3px; }
 @supports selector(:has(*)) { .gallery-item__open:focus-visible { outline-color: transparent; } }
 /* Scrolling to a focused control leaves room for its ring */
 button:focus-visible, input:focus-visible { scroll-margin: 8px; }
-@media (max-height: 500px) and (min-width: 600px) {
+@media (max-height: 500px) and (min-width: 560px) {
   .tool-dock .dock-tool:focus-visible { outline-offset: -3px; }
 }
 @media (hover: hover) {
@@ -301,7 +301,7 @@ button:focus-visible, input:focus-visible { scroll-margin: 8px; }
   .pocket-color { min-width: 36px; }
   .tool-dock { padding-left: calc(2px + var(--push-left)); padding-right: calc(2px + var(--push-right)); }
 }
-@media (max-height: 500px) and (min-width: 600px) {
+@media (max-height: 500px) and (min-width: 560px) {
   :root, .mode-kids, .mode-studio { --toolbar-height: 56px; --toolbar-row: 52px; --desk-left: 82px; --desk-right: 8px; --slack-bottom: 0px; }
   .toolbar__brand .brand-name { font-size: 21px; }
   .tool-dock { top: calc(var(--header-h) + 8px); left: calc(7px + var(--push-left)); bottom: calc(8px + var(--push-bottom)); width: 64px; height: auto; padding: 0; border: 0; background: transparent; }
@@ -322,9 +322,24 @@ button:focus-visible, input:focus-visible { scroll-margin: 8px; }
   /* At 600px wide the idea button reaches the quick colors otherwise */
   .idea-button { padding-left: 4px; padding-right: 4px; }
 }
-@media (max-height: 390px) and (min-width: 600px) {
-  /* The shortest phones: all seven tools fit without scrolling */
-  .tool-dock { top: calc(var(--header-h) + 5px); bottom: calc(4px + var(--push-bottom)); }
+@media (max-height: 390px) and (min-width: 560px) {
+  .tool-dock { top: calc(var(--header-h) + 5px); bottom: var(--push-bottom); }
+}
+@media (max-height: 500px) and (min-width: 560px) {
+  /* Too short for seven tools under each other (app.js, layoutScreenEdges): a small
+     child would not find the ones that have to be scrolled to */
+  body.dock-double { --desk-left: 106px; }
+  .dock-double .tool-dock, .dock-double .tool-dock .toolbar__tools { width: 92px; }
+  .dock-double .tool-dock .toolbar__tools { display: grid; grid-template-columns: 1fr 1fr; align-content: space-evenly; justify-items: center; }
+  .dock-double .tool-dock .dock-tool { width: 44px; }
+  .dock-double .pocket-palette { left: calc(106px + var(--push-left)); }
+}
+@media (max-height: 500px) and (min-width: 560px) and (max-width: 719px) {
+  /* The idea button keeps its place beside fewer quick colors */
+  .dock-double .pocket-palette { width: 316px; }
+  .dock-double .pocket-palette .pocket-color[data-color="#EDAC6A"] { display: none; }
+  .dock-double:has(.desk-footer.has-sticker) .pocket-palette { width: 264px; }
+  .dock-double:has(.desk-footer.has-sticker) .pocket-palette .pocket-color[data-color="#DF9AC2"] { display: none; }
 }
 /* Reduced motion. Durations are near-zero rather than `animation: none` so the
    animationend/transitionend cleanups in JS (toasts, wiggle, welcome exit,
@@ -362,7 +377,7 @@ button:focus-visible, input:focus-visible { scroll-margin: 8px; }
   .pocket-palette { left: calc(2px + var(--push-left)); right: calc(2px + var(--push-right)); }
   .pocket-palette .pocket-color[data-color="#EDAC6A"] { display: none; }
 }
-@media (max-height: 500px) and (min-width: 600px) {
+@media (max-height: 500px) and (min-width: 560px) {
   .tool-dock .family-btn__label { display: none; }
 }
 
@@ -407,7 +422,7 @@ button:focus-visible, input:focus-visible { scroll-margin: 8px; }
   .sticker-size { gap: 5px; }
   .sticker-size__btn { padding: 0 6px; gap: 5px; font-size: 12px; }
 }
-@media (max-height: 500px) and (min-width: 600px) {
+@media (max-height: 500px) and (min-width: 560px) {
   /* Shares its row with the quick colors */
   .sticker-size__btn { min-width: 52px; width: 52px; height: 44px; padding: 0; }
   .sticker-size__label { display: none; }
@@ -430,7 +445,7 @@ button:focus-visible, input:focus-visible { scroll-margin: 8px; }
 .tool-dock .dock-tool.wiggle { animation: none; }
 .tool-dock .dock-tool.wiggle .studio-icon { animation: toolWiggle var(--duration-slow) ease-in-out; }
 .mode-studio .tool-dock .dock-tool.wiggle .studio-icon { animation: studioPulse var(--duration-medium) var(--ease-out-soft); }
-@media (min-width: 768px) and (min-height: 501px), (max-height: 500px) and (min-width: 600px) {
+@media (min-width: 768px) and (min-height: 501px), (max-height: 500px) and (min-width: 560px) {
   .tool-dock .dock-tool.active { transform: translateX(5px); }
   .tool-dock .dock-tool.active:active { transform: translateX(5px) scale(var(--press-icon)); }
 }
@@ -438,7 +453,7 @@ button:focus-visible, input:focus-visible { scroll-margin: 8px; }
   .tool-dock .dock-tool.active { transform: translateY(-4px); }
   .tool-dock .dock-tool.active:active { transform: translateY(-4px) scale(var(--press-icon)); }
 }
-@media (max-height: 500px) and (min-width: 600px) {
+@media (max-height: 500px) and (min-width: 560px) {
   /* The rail is a scroller: sit left so the slid tool is neither cut off nor scrollable sideways */
   .tool-dock .toolbar__tools { align-items: flex-start; padding-left: 2px; }
 }
@@ -535,10 +550,15 @@ button:focus-visible, input:focus-visible { scroll-margin: 8px; }
   /* Studio: stay above the zoom pill */
   .mode-studio .paper-invitation:not([hidden]):has(.starter-cards) { bottom: 88px; }
 }
+@media (max-width: 340px), (max-height: 340px) {
+  /* Too small for both: there is nothing to zoom into yet */
+  .mode-studio .paper-invitation:not([hidden]):has(.starter-cards) { bottom: 12px; }
+  .canvas-area:has(.paper-invitation:not([hidden]) .starter-cards) .zoom-controls { display: none; }
+}
 @media (max-width: 767px), (max-height: 500px) {
   .paper-invitation:has(.starter-cards) h1 { font-size: 17px; }
 }
-@media (max-height: 500px) and (min-width: 600px) {
+@media (max-height: 500px) and (min-width: 560px) {
   /* Short landscape: speak buttons sit beside their cards, saving a row */
   .starter-cards, .starter-cards:has(> .starter-speak-btn ~ .starter-speak-btn) { display: flex; justify-content: center; align-items: stretch; gap: 6px; }
   .starter-cards > :where(:not(.starter-card, .starter-speak-btn)) { flex-direction: row; }
@@ -868,7 +888,7 @@ body.mode-studio.theme-slate {
   .mode-studio.theme-slate .pocket-color span { box-shadow: 0 0 0 1px #FFFFFF80; }
   .mode-studio.theme-slate .pocket-color[aria-pressed="true"] { border-color: #F3F4F0; }
 }
-@media (max-height: 500px) and (min-width: 600px) {
+@media (max-height: 500px) and (min-width: 560px) {
   .mode-studio.theme-slate .tool-dock { background: transparent; }
 }
 
@@ -906,7 +926,7 @@ body.rail { --slack-x: 0px; --rail-w: max(var(--safe-left), var(--safe-right)); 
   .rail .modal::before { left: 50%; }
   .rail .paint-mixer__footer { left: 14px; right: 14px; }
 }
-@media (max-height: 500px) and (min-width: 600px) {
+@media (max-height: 500px) and (min-width: 560px) {
   body.rail { --desk-left: 8px; }
   .rail .pocket-palette { left: calc(10px + var(--push-left)); }
 }

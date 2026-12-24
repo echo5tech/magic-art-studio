@@ -138,9 +138,10 @@ window.CanvasManager = (function () {
   // device px, its size in logical px. Null when nothing was added. The addition
   // only becomes part of the picture (saved, shared) once something is on it.
   let home = null;
-  // Stickers the picture's edge had already cut off when paper was added. They
-  // stay cut off, as drawn lines do, until they are changed (a new object).
-  let cutStickers = new WeakSet();
+  // Where each sticker was when paper was added, so that it returns there without
+  // rounding, and whether the picture's edge had already cut it off. Such a
+  // sticker stays cut off, as drawn lines do. A changed sticker is a new object.
+  let homeSpots = new WeakMap();   // sticker → { x, y, isCut }
   const WELL_FILLED = 0.85;    // share of the space a picture may leave as it is
   const MAX_GROWN_PIXELS = 8 * 1e6;    // device px; more makes strokes lag on tablets
   const MAX_GROWN_TOTAL = 24 * 1e6;    // the same for all layers together
@@ -224,8 +225,12 @@ window.CanvasManager = (function () {
     // The floor stays low: on short viewports a taller one just forces
     // letterboxing that shrinks the visible paper instead of protecting it.
     const side = (n) => Math.max(MIN_SIDE, Math.min(Math.floor(n), MAX_SIDE));
-    let width = side(canvasContainer.clientWidth - padding * 2);
-    let height = side(canvasContainer.clientHeight - padding * 2);
+    const spaceW = canvasContainer.clientWidth - padding * 2;
+    const spaceH = canvasContainer.clientHeight - padding * 2;
+    // In a space lower than the floor both sides grow, so the paper still fills it
+    const enlarge = clamp(MIN_SIDE / Math.max(1, Math.min(spaceW, spaceH)), 1, 2);
+    let width = side(spaceW * enlarge);
+    let height = side(spaceH * enlarge);
     if (paperShape !== null) {
       // As much paper as the screen would give, so a chosen shape has about the
       // same detail and brush size whichever way the device is held
@@ -407,18 +412,42 @@ window.CanvasManager = (function () {
     if (!home || !isAddedPaperUsed()) return;
     home = null;
     for (const layer of [...layers, outlineLayer]) if (layer) layer.encoded = null;
-    if (stickers.some((s) => cutStickers.has(s))) composite();   // whole again
+    if (stickers.some((s) => homeSpots.get(s)?.isCut)) composite();   // whole again
   }
 
-  /** Whether a sticker reaches past a rectangle in device px. */
-  function reachesOut(s, { x, y, width, height }) {
+  /** Whether a sticker reaches more than `slack` past a rectangle in device px. */
+  function reachesOut(s, { x, y, width, height }, slack) {
     const b = stickerBox(s, 0);
     const cos = Math.cos(s.rotation || 0), sin = Math.sin(s.rotation || 0);
     return [[b.left, b.top], [b.right, b.top], [b.left, b.bottom], [b.right, b.bottom]].some(([cx, cy]) => {
       const px = (s.x + (cx - s.x) * cos - (cy - s.y) * sin) * dpr;
       const py = (s.y + (cx - s.x) * sin + (cy - s.y) * cos) * dpr;
-      return px < x || px > x + width || py < y || py > y + height;
+      return px < x - slack || px > x + width + slack || py < y - slack || py > y + height + slack;
     });
+  }
+
+  /** Whether a pixel looks like paper: clear, or white however thin on the background. */
+  function isBlank(pixel, isBackground) {
+    const alpha = pixel >>> 24;
+    return alpha === 0 || (isBackground &&
+      [0, 8, 16].every((shift) => (255 - ((pixel >>> shift) & 255)) * alpha < 255));
+  }
+
+  /** The part of an undo patch that lies on the paper, or null. */
+  function cropTile(tile, width, height) {
+    const left = Math.max(0, -tile.tx), top = Math.max(0, -tile.ty);
+    const tw = Math.min(tile.tw, width - tile.tx) - left, th = Math.min(tile.th, height - tile.ty) - top;
+    if (tw <= 0 || th <= 0) return null;
+    if (tw === tile.tw && th === tile.th) return tile;
+    const crop = (patch) => {
+      const part = new Uint32Array(tw * th);
+      for (let row = 0; row < th; row++) {
+        const from = (top + row) * tile.tw + left;
+        part.set(patch.subarray(from, from + tw), row * tw);
+      }
+      return part;
+    };
+    return { tx: tile.tx + left, ty: tile.ty + top, tw, th, before: crop(tile.before), after: crop(tile.after) };
   }
 
   /** Whether anything lies on the added paper, or could be back there after an
@@ -433,13 +462,21 @@ window.CanvasManager = (function () {
     ].filter(([, , w, h]) => w > 0 && h > 0);
     const isUsed = ({ ctx, isBackground }) => strips.some((strip) => {
       const blank = isBackground ? WHITE : 0;
-      return new Uint32Array(ctx.getImageData(...strip).data.buffer).some((pixel) => pixel !== blank);
+      return new Uint32Array(ctx.getImageData(...strip).data.buffer)
+        .some((pixel) => pixel !== blank && !isBlank(pixel, isBackground));
     });
-    const isOut = (s) => !cutStickers.has(s) && reachesOut(s, { x, y, width, height });
+    const isTileOut = ({ tx, ty, tw, th, before, after }, isBackground) => {
+      if (tx >= x && ty >= y && tx + tw <= right && ty + th <= bottom) return false;
+      return [before, after].some((patch) => patch.some((pixel, i) => {
+        const px = tx + i % tw, py = ty + Math.floor(i / tw);
+        return (px < x || px >= right || py < y || py >= bottom) && !isBlank(pixel, isBackground);
+      }));
+    };
+    const isOut = (s) => !homeSpots.get(s)?.isCut && reachesOut(s, { x, y, width, height }, .01);
     return stickers.some(isOut) ||
       [...undoStack, ...redoStack].some((entry) => (entry.stickers
         ? entry.before.some(isOut) || entry.after.some(isOut)
-        : entry.tiles.some((t) => t.tx < x || t.ty < y || t.tx + t.tw > right || t.ty + t.th > bottom))) ||
+        : entry.tiles.some((tile) => isTileOut(tile, getLayer(entry.layerId)?.isBackground)))) ||
       layers.some(isUsed) || (!!outlineLayer && isUsed(outlineLayer));
   }
 
@@ -506,10 +543,12 @@ window.CanvasManager = (function () {
     if (dirtyHint) dirtyAnywhere = true;
 
     const lists = new Map();   // undo entries share sticker lists
-    const cut = new WeakSet();
+    const spots = new WeakMap();
     const moveSticker = (s) => {
-      const moved = { ...s, x: s.x + dx / dpr, y: s.y + dy / dpr };
-      if (hadHome ? cutStickers.has(s) : reachesOut(s, old)) cut.add(moved);
+      const spot = hadHome ? homeSpots.get(s) : { x: s.x, y: s.y, isCut: reachesOut(s, old, 0) };
+      if (isWhole && spot) return { ...s, x: spot.x, y: spot.y };
+      const moved = { ...s, x: clamp(s.x + dx / dpr, 0, width), y: clamp(s.y + dy / dpr, 0, height) };
+      if (spot) spots.set(moved, spot);
       return moved;
     };
     const moveList = (list) => {
@@ -517,15 +556,24 @@ window.CanvasManager = (function () {
       return lists.get(list);
     };
     stickers = moveList(stickers);
-    for (const entry of [...undoStack, ...redoStack]) {
-      if (entry.stickers) {
-        entry.before = moveList(entry.before);
-        entry.after = moveList(entry.after);
-      } else {
+    for (const stack of [undoStack, redoStack]) {
+      const kept = stack.filter((entry) => {
+        if (entry.stickers) {
+          entry.before = moveList(entry.before);
+          entry.after = moveList(entry.after);
+          return true;
+        }
         for (const tile of entry.tiles) { tile.tx += dx; tile.ty += dy; }
-      }
+        // Paper that is taken away can take rubbed-out blank paper with it
+        entry.tiles = entry.tiles.map((tile) => cropTile(tile, paperW, paperH)).filter(Boolean);
+        historyBytes -= entry.bytes;
+        entry.bytes = entry.tiles.reduce((sum, { before, after }) => sum + before.byteLength + after.byteLength, 0);
+        historyBytes += entry.bytes;
+        return entry.tiles.length > 0;
+      });
+      stack.splice(0, stack.length, ...kept);
     }
-    cutStickers = cut;
+    homeSpots = spots;
 
     applyDisplaySize();
     updateFitScale();
@@ -955,7 +1003,7 @@ window.CanvasManager = (function () {
     ctx.fillStyle = '#000000';
     for (const s of list) {
       ctx.save();
-      if (home && cutStickers.has(s)) {
+      if (home && homeSpots.get(s)?.isCut) {
         const { x, y, width, height } = homeRect();
         ctx.beginPath();
         ctx.rect(x / dpr, y / dpr, width / dpr, height / dpr);
@@ -1239,12 +1287,15 @@ window.CanvasManager = (function () {
       } : {}),
       // Optional field: left out when empty, like projects from before stickers
       ...(stickers.length ? {
-        stickers: stickers.map(({ emoji, x, y, size, opacity, svgId, rotation }) => ({
-          emoji,
-          x: home ? clamp(x - homeX / dpr, 0, width) : x,
-          y: home ? clamp(y - homeY / dpr, 0, height) : y,
-          size, opacity, ...stickerExtras(svgId, rotation)
-        }))
+        stickers: stickers.map((s) => {
+          const spot = home && (homeSpots.get(s) || { x: s.x - homeX / dpr, y: s.y - homeY / dpr });
+          return {
+            emoji: s.emoji,
+            x: clamp((spot || s).x, 0, width),
+            y: clamp((spot || s).y, 0, height),
+            size: s.size, opacity: s.opacity, ...stickerExtras(s.svgId, s.rotation)
+          };
+        })
       } : {}),
       // Optional field: left out for paper that follows the screen
       ...(paperShape !== null ? { paperShape } : {})

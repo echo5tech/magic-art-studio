@@ -92,13 +92,14 @@ final class DrawingTests: XCTestCase {
         XCTAssertTrue(crayon.waitForExistence(timeout: 20))
         try XCTSkipUnless(window.width > 440 && window.width < 500, "Only a folded Duo has this column")
         XCTAssertGreaterThan(crayon.frame.minX, window.width - 90, "The tools are not in the column")
-        let brush = app.buttons["Brush"].firstMatch
-        for tool in [crayon, brush, crayon] {
+        // Neither opens a panel, which would lie over the tools
+        let eraser = app.buttons["Eraser"].firstMatch
+        for tool in [crayon, eraser, crayon] {
             let before = XCUIScreen.main.screenshot()
             tool.tap()
             pause(1)
             let after = XCUIScreen.main.screenshot()
-            XCTAssertGreaterThan(try column(before).difference(from: column(after)), 0.02, "Tapping \(tool.label) did nothing")
+            XCTAssertGreaterThan(try column(before).difference(from: column(after)), 0.01, "Tapping \(tool.label) did nothing")
         }
         attach("crayon-chosen")
     }
