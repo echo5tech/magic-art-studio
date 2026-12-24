@@ -113,6 +113,7 @@ try {
     page.on('response', response => { if (response.status() >= 400) errors.push(response.status() + ' ' + response.url()); });
     await page.goto(origin + '/beta');
     assert.match(await page.locator('h1').innerText(), /Help test/);
+    assert.match(await page.getByRole('link', { name: 'Join the beta' }).getAttribute('href'), /^https:\/\/testflight\.apple\.com\/join\/\w+$/);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'The page fits a phone');
     const painted = () => page.evaluate(() => {
       const paper = document.getElementById('paper');
