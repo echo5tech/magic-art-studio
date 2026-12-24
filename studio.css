@@ -334,6 +334,12 @@ button:focus-visible, input:focus-visible { scroll-margin: 8px; }
   .dock-double .tool-dock .dock-tool { width: 44px; }
   .dock-double .pocket-palette { left: calc(106px + var(--push-left)); }
 }
+@media (max-height: 500px) and (min-width: 560px) and (max-width: 650px) {
+  .pocket-palette { width: 316px; }
+  .pocket-palette .pocket-color[data-color="#EDAC6A"] { display: none; }
+  body:has(.desk-footer.has-sticker) .pocket-palette { width: 264px; }
+  body:has(.desk-footer.has-sticker) .pocket-palette .pocket-color[data-color="#DF9AC2"] { display: none; }
+}
 @media (max-height: 500px) and (min-width: 560px) and (max-width: 719px) {
   /* The idea button keeps its place beside fewer quick colors */
   .dock-double .pocket-palette { width: 316px; }

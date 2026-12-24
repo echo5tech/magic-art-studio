@@ -255,8 +255,8 @@
       return true;
     });
     window.CanvasManager.onBeforeRefit(() => interruptStroke(true));
-    window.CanvasManager.onPaperMoved((dx, dy) => {
-      window.Tools?.Shape?.movePaper(dx, dy);
+    window.CanvasManager.onPaperMoved((dx, dy, isStepGone) => {
+      window.Tools?.Shape?.movePaper(dx, dy, isStepGone);
       moveTextPlacement(dx, dy);
     });
     window.Zoom.onMultiFingerTap?.(onMultiFingerTap);
@@ -1193,8 +1193,10 @@
     const pw = pop.offsetWidth;
     const horizontalDock = !document.body.classList.contains('rail')
       && window.matchMedia('(max-width: 767px) and (min-height: 501px)').matches;
+    // Beside both columns of tools, where there are two
+    const beside = document.body.classList.contains('dock-double') ? anchorBtn.closest('.tool-dock').getBoundingClientRect() : r;
     let left = horizontalDock ? r.left + r.width / 2 - pw / 2
-      : document.body.classList.contains('rail-right') ? r.left - 12 - pw : r.right + 12;
+      : document.body.classList.contains('rail-right') ? r.left - 12 - pw : beside.right + 12;
     left = Math.max(minLeft, Math.min(left, maxRight - pw));
     const top = horizontalDock ? r.top - pop.offsetHeight - 12 : Math.min(r.top, window.innerHeight - safeInset('bottom') - pop.offsetHeight - margin);
     pop.style.left = Math.round(left) + 'px';
@@ -2218,13 +2220,15 @@
     modal.classList.add('visible');
     const close = modal.querySelector('.modal__close');
     close?.focus();
-    // With Reduce Motion the button only becomes visible, and so focusable, with
-    // the next frame (studio.css gives everything a very short transition)
-    if (close && document.activeElement !== close) {
-      requestAnimationFrame(() => requestAnimationFrame(() => {
-        if (modal.classList.contains('visible') && !modal.contains(document.activeElement)) close.focus();
-      }));
-    }
+    // With Reduce Motion the button becomes visible, and so focusable, some frames
+    // later (studio.css gives everything a very short transition)
+    let tries = 30;
+    const again = () => {
+      if (!modal.classList.contains('visible') || modal.contains(document.activeElement)) return;
+      close.focus();
+      if (--tries) requestAnimationFrame(again);
+    };
+    if (close) requestAnimationFrame(again);
   }
 
   function closeModal(id) {

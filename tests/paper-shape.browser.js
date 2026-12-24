@@ -238,6 +238,23 @@
     stroke(from, [from[0] + .05, from[1]], [from[0] + .1, from[1]]);
     assert(undoCount() === 1 && Math.abs(ink() - before) < before * .05 && near(handles().center, inkCentre(), 3), 'and it can still be moved');
 
+    // ── A shape that goes with the paper it is on ──
+    await fresh();
+    await turn(TALL);
+    stroke([.3, .3], [.6, .4]);
+    const kept = picture();
+    await turn(WIDE);
+    click('#family-eraser');
+    for (const y of [.35, .4, .45, .5, .55]) stroke([.02, y], [.12, y]);
+    click('#tool-shape');
+    const color = document.querySelector('#pocketPalette [aria-pressed="true"]')?.dataset.color;
+    click('#colorGrid [data-color="#FFFFFF"]');
+    stroke([.04, .38], [.08, .5]);
+    assert(handles(), 'Test setup: a white shape on rubbed-out added paper');
+    await turn(TALL);
+    assert(same(size(), tall) && !handles() && picture() === kept, 'A shape that leaves with its paper takes its handles along', [size(), handles()]);
+    if (color) click(`#colorGrid [data-color="${color}"]`);
+
     // ── Layers and text ──
     await fresh();
     await turn(TALL);

@@ -338,8 +338,9 @@ window.CanvasManager = (function () {
   // Paper that follows the screen
   // ═══════════════════════════════════════════════════════════
 
-  /** Register cb(dx, dy) for when everything on the paper has moved by that many
-      logical px, because paper was added or taken away on the left or top. */
+  /** Register cb(dx, dy, isStepGone) for when everything on the paper has moved by that many
+      logical px, because paper was added or taken away on the left or top.
+      isStepGone: the latest undo step went with that paper. */
   function onPaperMoved(cb) {
     paperMovedCb = cb;
   }
@@ -556,6 +557,7 @@ window.CanvasManager = (function () {
       return lists.get(list);
     };
     stickers = moveList(stickers);
+    const lastStep = undoStack[undoStack.length - 1];
     for (const stack of [undoStack, redoStack]) {
       const kept = stack.filter((entry) => {
         if (entry.stickers) {
@@ -577,7 +579,7 @@ window.CanvasManager = (function () {
 
     applyDisplaySize();
     updateFitScale();
-    if (paperMovedCb) paperMovedCb(dx / dpr, dy / dpr);
+    if (paperMovedCb) paperMovedCb(dx / dpr, dy / dpr, lastStep !== undoStack[undoStack.length - 1]);
     composite();
     notifyLayersChanged();
   }

@@ -39,6 +39,9 @@ const CASES = [
   ['iphone-se-zoomed', 320, 568, [20, 0, 0, 0]],
   ['iphone-se-land-zoomed', 568, 320, [0, 0, 0, 0]],
   ['ipad-land', 1376, 1032, [32, 0, 20, 0]],
+  // Small windows with room for one column of tools
+  ['window', 599, 480, [0, 0, 0, 0]],
+  ['window-smaller', 560, 400, [0, 0, 0, 0]],
 ];
 // Paper size without insets, measured before safe areas were added
 const BASELINE = [
@@ -122,6 +125,15 @@ function paper() {
 function inView(selector) {
   const e = document.querySelector(selector), r = e.getBoundingClientRect();
   return r.bottom <= innerHeight && [r.top + 2, r.bottom - 2].every(y => e.contains(document.elementFromPoint(r.left + r.width / 2, y)));
+}
+
+/** Runs in the page: tools that the open brush picker lies over. */
+function coveredTools() {
+  const picker = document.getElementById('toolVariantPopover');
+  return [...document.querySelectorAll('.tool-dock .dock-tool')].filter(e => {
+    const r = e.getBoundingClientRect();
+    return picker.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+  }).map(e => '#' + e.id + ' is under the brush picker');
 }
 
 /** Runs in the page: controls that lie under the clock or the camera, and tools that
@@ -285,6 +297,7 @@ for (const mode of ['kids', 'studio']) {
         await show(page);
         await settle(page, surface === 'collapsed');
         report(label + ' ' + surface, await page.evaluate(inspect, { scope, insets, minTarget, duo: name.startsWith('duo') }));
+        if (surface.startsWith('brushes')) report(label + ' ' + surface, await page.evaluate(coveredTools));
         if (onScreen && !await page.evaluate(inView, onScreen)) report(label + ' ' + surface, [onScreen + ' is not in view']);
         await shot('-' + surface);
         await close(page);
@@ -390,8 +403,8 @@ jobs.push(async () => {
   for (const [button, modal] of [['btn-new', 'paperModal'], ['btn-gallery', 'galleryModal']]) {
     await page.focus('#' + button);
     await page.keyboard.press('Enter');
-    await settle(page);
-    if (!await page.evaluate(id => document.getElementById(id).contains(document.activeElement), modal)) report('focus', [modal + ' does not get the focus']);
+    await page.waitForFunction(id => document.getElementById(id).contains(document.activeElement), modal, { timeout: 3000 })
+      .catch(() => report('focus', [modal + ' does not get the focus']));
     await page.keyboard.press('Escape');
     await settle(page);
   }
