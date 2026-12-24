@@ -53,7 +53,7 @@
   const picture = () => cm.exportDataURL();
   const newPaper = async () => {
     click('#btn-new');
-    if (open('#confirmDialog')) click('#confirmOk');
+    click('#paperScreen');
     await waitFor(() => !cm.isDirty() && !cm.canUndo() && !cm.canRedo(), 'fresh paper');
   };
   const stroke = (color, y) => {

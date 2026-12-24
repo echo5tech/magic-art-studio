@@ -40,6 +40,8 @@
   assert(document.body.classList.contains('mode-kids'), 'Little Artist mode is active');
   assert(!$('#welcomeOverlay').classList.contains('visible'), 'First drawing is not blocked by onboarding');
   const blank = picture();
+  // It waits until the app has looked for the last drawing
+  for (const end = Date.now() + 5000; $('#paperInvitation').hidden && Date.now() < end;) await new Promise(done => setTimeout(done, 20));
   assert(!$('#paperInvitation').hidden, 'Empty paper has a visual invitation');
   click('#dock-crayon');
   click('#family-draw');
@@ -152,8 +154,8 @@
   click('#galleryClose');
 
   click('#btn-new');
-  assert($('#confirmDialog').classList.contains('visible'), 'New picture asks before replacing existing work');
-  click('#confirmCancel');
+  assert($('#paperModal').classList.contains('visible') && !$('#paperKeepNote').hidden, 'New picture asks for paper and says the old one is kept');
+  click('#paperClose');
   assert(picture() === beforeIdea, 'Cancel keeps every pixel intact');
   // An already saved picture needs no archive, so give it one unsaved edit.
   draw([[.3,.75], [.45,.9], [.45,.9]]);
@@ -163,13 +165,13 @@
   try {
     Gallery.save = () => Promise.reject(new Error('Simulated storage full'));
     click('#btn-new');
-    click('#confirmOk');
+    click('#paperScreen');
     await wait(50);
     assert(picture() === edited && cm.isDirty(), 'Failed archive keeps current artwork intact');
   } finally { Gallery.save = originalSave; }
   const beforeArchive = (await Gallery.getAll()).length;
   click('#btn-new');
-  click('#confirmOk');
+  click('#paperScreen');
   await wait(400);
   const archived = await Gallery.getAll();
   assert(archived.length === beforeArchive && archived.some(art => art.fullImage === edited),

@@ -17,9 +17,11 @@
 		9575E845302683A8004C1ED7 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E844302683A6004C1ED7 /* App.swift */; };
 		9575E847302683C1004C1ED7 /* CapacitorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E846302683BC004C1ED7 /* CapacitorView.swift */; };
 		9575E849302683D7004C1ED7 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E848302683D5004C1ED7 /* SceneDelegate.swift */; };
+		A57D10000000000000000022 /* ScreenAreasPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A57D10000000000000000021 /* ScreenAreasPlugin.swift */; };
 		A57D10000000000000000002 /* PhotoPickerPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A57D10000000000000000001 /* PhotoPickerPlugin.swift */; };
 		A57D10000000000000000004 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A57D10000000000000000003 /* PrivacyInfo.xcprivacy */; };
 		A57D10000000000000000006 /* DrawingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A57D10000000000000000005 /* DrawingTests.swift */; };
+		A57D10000000000000000024 /* DuoTurn.swift in Sources */ = {isa = PBXBuildFile; fileRef = A57D10000000000000000023 /* DuoTurn.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -44,10 +46,12 @@
 		9575E844302683A6004C1ED7 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
 		9575E846302683BC004C1ED7 /* CapacitorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapacitorView.swift; sourceTree = "<group>"; };
 		9575E848302683D5004C1ED7 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
+		A57D10000000000000000021 /* ScreenAreasPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenAreasPlugin.swift; sourceTree = "<group>"; };
 		A57D10000000000000000001 /* PhotoPickerPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoPickerPlugin.swift; sourceTree = "<group>"; };
 		A57D10000000000000000003 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		A57D10000000000000000012 /* App.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
 		A57D10000000000000000005 /* DrawingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawingTests.swift; sourceTree = "<group>"; };
+		A57D10000000000000000023 /* DuoTurn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoTurn.swift; sourceTree = "<group>"; };
 		A57D10000000000000000007 /* AppUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AppUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -97,6 +101,7 @@
 				504EC3071FED79650016851F /* AppDelegate.swift */,
 				9575E848302683D5004C1ED7 /* SceneDelegate.swift */,
 				A57D10000000000000000001 /* PhotoPickerPlugin.swift */,
+				A57D10000000000000000021 /* ScreenAreasPlugin.swift */,
 				504EC30E1FED79650016851F /* Assets.xcassets */,
 				504EC3101FED79650016851F /* LaunchScreen.storyboard */,
 				504EC3131FED79650016851F /* Info.plist */,
@@ -112,6 +117,7 @@
 			isa = PBXGroup;
 			children = (
 				A57D10000000000000000005 /* DrawingTests.swift */,
+				A57D10000000000000000023 /* DuoTurn.swift */,
 			);
 			path = AppUITests;
 			sourceTree = "<group>";
@@ -232,6 +238,7 @@
 				9575E847302683C1004C1ED7 /* CapacitorView.swift in Sources */,
 				9575E849302683D7004C1ED7 /* SceneDelegate.swift in Sources */,
 				A57D10000000000000000002 /* PhotoPickerPlugin.swift in Sources */,
+				A57D10000000000000000022 /* ScreenAreasPlugin.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -240,6 +247,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A57D10000000000000000006 /* DrawingTests.swift in Sources */,
+				A57D10000000000000000024 /* DuoTurn.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

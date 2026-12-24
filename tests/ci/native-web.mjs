@@ -82,7 +82,7 @@ try {
   }
   const plist = read('ios/App/App/Info.plist');
   assert.doesNotMatch(plist, /NSCameraUsageDescription|NSPhotoLibraryUsageDescription/, 'The app asks for neither the camera nor the library');
-  assert.match(plist, /<key>UISupportedInterfaceOrientations<\/key>\s*<array>\s*<string>UIInterfaceOrientationPortrait<\/string>\s*<\/array>/, 'The iPhone stays in portrait');
+  assert.match(plist, /<key>UISupportedInterfaceOrientations<\/key>\s*<array>\s*<string>UIInterfaceOrientationPortrait<\/string>\s*<string>UIInterfaceOrientationLandscapeLeft<\/string>\s*<string>UIInterfaceOrientationLandscapeRight<\/string>\s*<\/array>/, 'The iPhone turns too');
   const project = read('ios/App/App.xcodeproj/project.pbxproj');
   const objects = project.match(/^\t\t[0-9A-F]{24}(?= .*= \{)/gm);
   assert.deepEqual(objects.filter((id, i) => objects.indexOf(id) !== i), [], 'Two objects in the Xcode project share an ID');
@@ -91,6 +91,7 @@ try {
   const icon = readFileSync('../../native/ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png');
   assert.deepEqual([icon.readUInt32BE(16), icon.readUInt32BE(20), icon[25]], [1024, 1024, 2], 'The icon is 1024 px RGB with no alpha');
   // Every bridge call to our own plugin has a Swift method: an unknown one never answers
+  assert.match(read('ios/App/App/ScreenAreasPlugin.swift'), /jsName = "ScreenAreas"[\s\S]*name: "taken"[\s\S]*@objc func taken\(/);
   assert.match(read('ios/App/App/PhotoPickerPlugin.swift'), /jsName = "PhotoPicker"[\s\S]*name: "pick"[\s\S]*@objc func pick\(/);
 
   // ─── The app runs from it ──────────────────────────────────
@@ -215,8 +216,8 @@ try {
       click: (id) => page.evaluate(id => document.getElementById(id).click(), id),
       async startNew() {
         await app.click('btn-new');
-        await page.locator('#confirmDialog.visible').waitFor();
-        await app.click('confirmOk');
+        await page.locator('#paperModal.visible').waitFor();
+        await app.click('paperScreen');
         await page.waitForFunction(() => !window.CanvasManager.isDirty());
       },
       status: (text) => page.waitForFunction(text => document.getElementById('saveStatus').textContent === text, text, { timeout: 15000 }),

@@ -161,6 +161,16 @@ window.NativeBridge = (function () {
     return new Blob([bytes], { type: photo.mimeType });
   }
 
+  // ─── Screen ──────────────────────────────────────────────
+  /** What iOS covers now: clock, camera, Live Activities. Rectangles in page px.
+      The window event `takenareaschange` says that they changed. */
+  async function takenAreas() {
+    if (!isNative) return [];
+    try {
+      return (await call('ScreenAreas', 'taken')).areas || [];
+    } catch { return []; }
+  }
+
   // ─── Age range ───────────────────────────────────────────
   /**
    * Some places require apps to ask iOS for the age range of whoever uses them.
@@ -182,6 +192,7 @@ window.NativeBridge = (function () {
     fs: isNative ? createFs() : null,
     sharePNG,
     pickPhoto,
+    takenAreas,
     checkAgeRange,
     haptic(kind) {
       if (kind === 'success') callQuietly('Haptics', 'notification', { type: 'SUCCESS' });

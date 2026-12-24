@@ -78,7 +78,7 @@
   const white = sample => matches(sample, '#ffffff');
   const newPaper = async () => {
     click('#btn-new');
-    if (visible('#confirmDialog')) click('#confirmOk');
+    click('#paperScreen');
     await waitFor(() => !cm.isDirty() && !cm.canUndo(), 'blank paper');
     assert(!cm.getOutlineLayer() && !$('#section-coloring').getClientRects().length, 'New paper clears the outline and hides Magic Lines');
   };

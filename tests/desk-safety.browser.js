@@ -279,15 +279,25 @@
     assert(!inkBounds() && cm.getHistoryStats().redoCount === 1, 'A two-finger tap still undoes the last stroke and leaves no dot');
 
     // ── Three fingers rolled across the paper: the first lifts before the last lands ──
-    fresh();
-    $('#paperInvitation').hidden = true;
-    stroke();
-    const undone = picture();
-    cm.undo();
-    await window.testTouch('touchStart', [spot(.3, .6, 0)]);
-    await window.testTouch('touchStart', [spot(.3, .6, 0), spot(.5, .6, 1)]);
-    await window.testTouch('touchEnd', [spot(.3, .6, 0)]);   // lifts this one only
-    await window.testTouch('touchStart', [spot(.5, .6, 1), spot(.7, .6, 2)]);
+    /** Leaves the second and third finger down. The app gives the third 120 ms to land. A busy
+        computer can miss that, and only then is it tried again. */
+    const rollThree = async (prepare) => {
+      for (let attempt = 1; ; attempt++) {
+        fresh();
+        $('#paperInvitation').hidden = true;
+        prepare();
+        const start = performance.now();
+        await window.testTouch('touchStart', [spot(.3, .6, 0)]);
+        await window.testTouch('touchStart', [spot(.3, .6, 0), spot(.5, .6, 1)]);
+        await window.testTouch('touchEnd', [spot(.3, .6, 0)]);   // lifts this one only
+        await window.testTouch('touchStart', [spot(.5, .6, 1), spot(.7, .6, 2)]);
+        if (!cm.canUndo() || performance.now() - start < 120 || attempt === 20) return;
+        await window.testTouch('touchEnd', []);
+        await wait(400);
+      }
+    };
+    let undone;
+    await rollThree(() => { stroke(); undone = picture(); cm.undo(); });
     assert(!cm.canUndo() && cm.canRedo(), 'A third finger landing late neither draws nor keeps the first dot');
     await window.testTouch('touchEnd', []);
     await waitFor(() => !cm.isStrokeActive() && cm.canUndo(), 'the rolled tap');
@@ -299,12 +309,7 @@
       stroke([[.3, .6]]);
       stroke(name === 'draws a line' ? [[.7, .6], [.7, .65], [.7, .7], [.7, .75], [.7, .8]] : [[.7, .6]]);
       const both = inkBounds();
-      fresh();
-      $('#paperInvitation').hidden = true;
-      await window.testTouch('touchStart', [spot(.3, .6, 0)]);
-      await window.testTouch('touchStart', [spot(.3, .6, 0), spot(.5, .6, 1)]);
-      await window.testTouch('touchEnd', [spot(.3, .6, 0)]);
-      await window.testTouch('touchStart', [spot(.5, .6, 1), spot(.7, .6, 2)]);
+      await rollThree(() => {});
       assert(!cm.canUndo(), 'Test setup: the third finger joined in time');
       if (name === 'draws a line') {
         for (const y of [.65, .7, .75, .8]) await window.testTouch('touchMove', [spot(.5, .6, 1), spot(.7, y, 2)]);
@@ -463,8 +468,8 @@
       await waitFor(async () => (await Gallery.getAll()).some(art => art.fullImage === lifted), 'the waiting stroke in My art');
     });
     await keepsStroke('New', () => click('#btn-new'));
-    assert(visible('#confirmDialog'), 'and New asks about it');
-    click('#confirmCancel');
+    assert(visible('#paperModal') && !$('#paperKeepNote').hidden, 'and New says it will be kept');
+    click('#paperClose');
     await keepsStroke('A popup', () => {
       $('#galleryModal').classList.add('visible');   // one that opened by itself
       secondLifts();
@@ -590,7 +595,8 @@
     const middle = () => {
       const r = area.getBoundingClientRect();
       const p = cm.screenToCanvas(r.left + r.width / 2, r.top + r.height / 2);
-      return [p.x / cm.getWidth(), p.y / cm.getHeight()];
+      // From the middle of the paper, where the picture stays when paper is added
+      return [p.x - cm.getWidth() / 2, p.y - cm.getHeight() / 2];
     };
     // Pan with two fingers; zoom.js only reads `touches`
     const two = (type, dx, dy) => {
@@ -604,11 +610,12 @@
     two('touchmove', 90, -120);
     two('touchend');
     const centred = middle();
-    assert(Math.abs(centred[0] - .5) > .05 && Math.abs(centred[1] - .5) > .05, 'The zoomed picture is panned', centred);
+    assert(Math.abs(centred[0]) > 30 && Math.abs(centred[1]) > 30, 'The zoomed picture is panned', centred);
     for (const size of [OUTER, [951, 669], INNER]) {
       await resizeTo(size);
+      await wait(300);   // for the paper to follow
       const now = middle();
-      if (Math.hypot(now[0] - centred[0], now[1] - centred[1]) > .01) {
+      if (Math.hypot(now[0] - centred[0], now[1] - centred[1]) > 2) {
         throw new Error(`The centre moved from ${centred} to ${now} at ${size}`);
       }
     }
@@ -699,6 +706,8 @@
   await waitFor(() => /open/.test($('#toastContainer').textContent), 'word that the drawing did not open');
   assert(!asked && !cm.isDirty(), 'A desk that cannot be opened leaves blank paper');
   click('#btn-new');
+  assert($('#paperKeepNote').hidden, 'New on blank paper has nothing to keep');
+  click('#paperScreen');
   await wait(200);
   assert((await savedPicture()) === stored.broken, 'New does not throw that desk away');
   stroke();

@@ -118,6 +118,7 @@
   };
   const newPicture = () => {
     click('#btn-new');
+    click('#paperScreen');
     return confirmUntil(() => cm.getLayers().length === 1 && !cm.isDirty(), 'New did not provide a blank sheet');
   };
   const openArtwork = async (id) => {

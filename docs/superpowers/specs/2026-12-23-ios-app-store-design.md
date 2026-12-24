@@ -22,7 +22,9 @@ Put the existing kids' drawing app on the Apple App Store, working well on iPhon
 ## Decisions
 - Kids Category band "5 and under" (cannot be changed after approval).
 - iOS 18.2 minimum. Built with Xcode 27.1 or later.
-- iPhone app is portrait only. iPad supports every orientation. The open Duo display ignores the lock and must work in both.
+- The app turns with the device: iPhone in portrait and both landscapes, iPad in every orientation. (Until 2026-12-24 the iPhone app was portrait only. TestFlight feedback from a folded Duo changed that.)
+- The paper follows the screen: turning or unfolding adds blank paper around the picture and never crops or stretches it. New offers papers with a fixed shape as well.
+- On a Duo the tools share the column with the clock when it is folded, or open on its side. Open and upright, the header shares the clock's line. This is where Apple's own bars are.
 - No cloud backup, Google sign-in, analytics, purchases, live updates or remote code in the app. The dormant cloud code stays on the website only.
 - Printing in the app is reached through the system share sheet.
 - Apple's age-range check runs only where the system says it is required. The result is never stored or sent.

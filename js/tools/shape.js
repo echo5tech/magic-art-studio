@@ -500,6 +500,14 @@ window.Tools.Shape = (() => {
       };
     },
 
+    /** Everything on the paper moved by (dx, dy) logical px, this shape too. */
+    /** isStepGone: the latest undo step went with the paper it was on. The handles
+        must go too, or they would take back an older step. */
+    movePaper(dx, dy, isStepGone) {
+      if (isStepGone) forgetShape();
+      if (pendingShape) pendingShape = { ...pendingShape, cx: pendingShape.cx + dx, cy: pendingShape.cy + dy };
+    },
+
     // ── Pointer handlers ──────────────────────────────────────────
 
     onPointerDown(ctx, x, y, state) {

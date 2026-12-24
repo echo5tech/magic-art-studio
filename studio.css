@@ -75,6 +75,12 @@ body { background: var(--bg-primary); }
 .drawing-canvas { border-radius: 9px; box-shadow: 0 0 0 1px #E6E7DF, 0 5px 12px #3D443308; }
 /* Centred without a transform: under one, WebKit reports the cards inside to
    VoiceOver hundreds of points too large. */
+/* Not display or visibility: the app measures and focuses while it starts. The
+   page shows by itself in the end: js/app.js can be missing, or an older one
+   from the offline cache that does not know this class. */
+body.starting { opacity: 0; animation: show-page 1ms 8s forwards; }
+@keyframes show-page { to { opacity: 1; } }
+
 .paper-invitation { position: absolute; top: 0; bottom: 28px; left: 5%; width: 90%; height: fit-content; margin-block: auto; text-align: center; pointer-events: none; z-index: 1; transition: opacity .2s; }
 .paper-invitation[hidden] { display: none; }
 .invitation-doodle { width: 192px; max-height: 150px; margin: 0 auto 18px; }
@@ -194,7 +200,7 @@ button:focus-visible { outline: 3px solid #6A85BA; outline-offset: 3px; }
 @supports selector(:has(*)) { .gallery-item__open:focus-visible { outline-color: transparent; } }
 /* Scrolling to a focused control leaves room for its ring */
 button:focus-visible, input:focus-visible { scroll-margin: 8px; }
-@media (max-height: 500px) and (min-width: 600px) {
+@media (max-height: 500px) and (min-width: 560px) {
   .tool-dock .dock-tool:focus-visible { outline-offset: -3px; }
 }
 @media (hover: hover) {
@@ -301,7 +307,7 @@ button:focus-visible, input:focus-visible { scroll-margin: 8px; }
   .pocket-color { min-width: 36px; }
   .tool-dock { padding-left: calc(2px + var(--push-left)); padding-right: calc(2px + var(--push-right)); }
 }
-@media (max-height: 500px) and (min-width: 600px) {
+@media (max-height: 500px) and (min-width: 560px) {
   :root, .mode-kids, .mode-studio { --toolbar-height: 56px; --toolbar-row: 52px; --desk-left: 82px; --desk-right: 8px; --slack-bottom: 0px; }
   .toolbar__brand .brand-name { font-size: 21px; }
   .tool-dock { top: calc(var(--header-h) + 8px); left: calc(7px + var(--push-left)); bottom: calc(8px + var(--push-bottom)); width: 64px; height: auto; padding: 0; border: 0; background: transparent; }
@@ -322,9 +328,30 @@ button:focus-visible, input:focus-visible { scroll-margin: 8px; }
   /* At 600px wide the idea button reaches the quick colors otherwise */
   .idea-button { padding-left: 4px; padding-right: 4px; }
 }
-@media (max-height: 390px) and (min-width: 600px) {
-  /* The shortest phones: all seven tools fit without scrolling */
-  .tool-dock { top: calc(var(--header-h) + 5px); bottom: calc(4px + var(--push-bottom)); }
+@media (max-height: 390px) and (min-width: 560px) {
+  .tool-dock { top: calc(var(--header-h) + 5px); bottom: var(--push-bottom); }
+}
+@media (max-height: 500px) and (min-width: 560px) {
+  /* Too short for seven tools under each other (app.js, layoutScreenEdges): a small
+     child would not find the ones that have to be scrolled to */
+  body.dock-double { --desk-left: 106px; }
+  .dock-double .tool-dock, .dock-double .tool-dock .toolbar__tools { width: 92px; }
+  .dock-double .tool-dock .toolbar__tools { display: grid; grid-template-columns: 1fr 1fr; align-content: space-evenly; justify-items: center; }
+  .dock-double .tool-dock .dock-tool { width: 44px; }
+  .dock-double .pocket-palette { left: calc(106px + var(--push-left)); }
+}
+@media (max-height: 500px) and (min-width: 560px) and (max-width: 650px) {
+  .pocket-palette { width: 316px; }
+  .pocket-palette .pocket-color[data-color="#EDAC6A"] { display: none; }
+  body:has(.desk-footer.has-sticker) .pocket-palette { width: 264px; }
+  body:has(.desk-footer.has-sticker) .pocket-palette .pocket-color[data-color="#DF9AC2"] { display: none; }
+}
+@media (max-height: 500px) and (min-width: 560px) and (max-width: 719px) {
+  /* The idea button keeps its place beside fewer quick colors */
+  .dock-double .pocket-palette { width: 316px; }
+  .dock-double .pocket-palette .pocket-color[data-color="#EDAC6A"] { display: none; }
+  .dock-double:has(.desk-footer.has-sticker) .pocket-palette { width: 264px; }
+  .dock-double:has(.desk-footer.has-sticker) .pocket-palette .pocket-color[data-color="#DF9AC2"] { display: none; }
 }
 /* Reduced motion. Durations are near-zero rather than `animation: none` so the
    animationend/transitionend cleanups in JS (toasts, wiggle, welcome exit,
@@ -362,8 +389,32 @@ button:focus-visible, input:focus-visible { scroll-margin: 8px; }
   .pocket-palette { left: calc(2px + var(--push-left)); right: calc(2px + var(--push-right)); }
   .pocket-palette .pocket-color[data-color="#EDAC6A"] { display: none; }
 }
-@media (max-height: 500px) and (min-width: 600px) {
+@media (max-height: 500px) and (min-width: 560px) {
   .tool-dock .family-btn__label { display: none; }
+}
+
+/* New: the shapes paper comes in, shown rather than named */
+.modal.paper-modal { max-width: 520px; }
+.paper-note { margin: 0 0 14px; text-align: center; font: 700 14px var(--font-display); }
+.paper-choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.mode-kids .paper-choices { grid-template-columns: repeat(4, 1fr); }
+.paper-choice .template-item__label { background: none; border: 0; box-shadow: none; }
+@media (max-width: 480px) {
+  .mode-kids .paper-choices { grid-template-columns: repeat(2, 1fr); }
+}
+.paper-choice { padding: 0 0 6px; color: inherit; }
+.paper-choice__space { display: flex; align-items: center; justify-content: center; width: 100%; height: 104px; background: #F1F0E8; }
+.paper-choice__space svg { width: 92px; height: 92px; }
+.paper-choice__sheet { background: #FFF; border: 2px solid #A9B59E; border-radius: 5px; }
+.paper-choice__device { fill: #64705C; }
+.paper-choice__paper { fill: #FFF; }
+.paper-choice__arrows { fill: none; stroke: #6A8E72; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.mode-kids .studio-only { display: none; }
+@media (max-height: 500px) {
+  .paper-modal .modal__body { padding-top: 12px; padding-bottom: 12px; }
+  .paper-choice__space { height: 84px; }
+  .paper-choice__space svg { width: 76px; height: 76px; }
+  .paper-choice__sheet { zoom: .85; }
 }
 
 /* Smaller / Bigger stand in for the footer while a sticker is selected. */
@@ -383,7 +434,7 @@ button:focus-visible, input:focus-visible { scroll-margin: 8px; }
   .sticker-size { gap: 5px; }
   .sticker-size__btn { padding: 0 6px; gap: 5px; font-size: 12px; }
 }
-@media (max-height: 500px) and (min-width: 600px) {
+@media (max-height: 500px) and (min-width: 560px) {
   /* Shares its row with the quick colors */
   .sticker-size__btn { min-width: 52px; width: 52px; height: 44px; padding: 0; }
   .sticker-size__label { display: none; }
@@ -406,7 +457,7 @@ button:focus-visible, input:focus-visible { scroll-margin: 8px; }
 .tool-dock .dock-tool.wiggle { animation: none; }
 .tool-dock .dock-tool.wiggle .studio-icon { animation: toolWiggle var(--duration-slow) ease-in-out; }
 .mode-studio .tool-dock .dock-tool.wiggle .studio-icon { animation: studioPulse var(--duration-medium) var(--ease-out-soft); }
-@media (min-width: 768px) and (min-height: 501px), (max-height: 500px) and (min-width: 600px) {
+@media (min-width: 768px) and (min-height: 501px), (max-height: 500px) and (min-width: 560px) {
   .tool-dock .dock-tool.active { transform: translateX(5px); }
   .tool-dock .dock-tool.active:active { transform: translateX(5px) scale(var(--press-icon)); }
 }
@@ -414,7 +465,7 @@ button:focus-visible, input:focus-visible { scroll-margin: 8px; }
   .tool-dock .dock-tool.active { transform: translateY(-4px); }
   .tool-dock .dock-tool.active:active { transform: translateY(-4px) scale(var(--press-icon)); }
 }
-@media (max-height: 500px) and (min-width: 600px) {
+@media (max-height: 500px) and (min-width: 560px) {
   /* The rail is a scroller: sit left so the slid tool is neither cut off nor scrollable sideways */
   .tool-dock .toolbar__tools { align-items: flex-start; padding-left: 2px; }
 }
@@ -511,10 +562,15 @@ button:focus-visible, input:focus-visible { scroll-margin: 8px; }
   /* Studio: stay above the zoom pill */
   .mode-studio .paper-invitation:not([hidden]):has(.starter-cards) { bottom: 88px; }
 }
+@media (max-width: 340px), (max-height: 340px) {
+  /* Too small for both: there is nothing to zoom into yet */
+  .mode-studio .paper-invitation:not([hidden]):has(.starter-cards) { bottom: 12px; }
+  .canvas-area:has(.paper-invitation:not([hidden]) .starter-cards) .zoom-controls { display: none; }
+}
 @media (max-width: 767px), (max-height: 500px) {
   .paper-invitation:has(.starter-cards) h1 { font-size: 17px; }
 }
-@media (max-height: 500px) and (min-width: 600px) {
+@media (max-height: 500px) and (min-width: 560px) {
   /* Short landscape: speak buttons sit beside their cards, saving a row */
   .starter-cards, .starter-cards:has(> .starter-speak-btn ~ .starter-speak-btn) { display: flex; justify-content: center; align-items: stretch; gap: 6px; }
   .starter-cards > :where(:not(.starter-card, .starter-speak-btn)) { flex-direction: row; }
@@ -808,6 +864,7 @@ body.mode-studio.theme-slate {
 .mode-studio.theme-slate .confirm-dialog__box { border: 1px solid #FFFFFF1F; }
 .mode-studio.theme-slate .template-item { color: #F3F4F0; }
 .mode-studio.theme-slate .template-item__preview { background: #FFFFFF; color-scheme: light; }
+.mode-studio.theme-slate .paper-choice__space { background: #3A3F49; }
 .mode-studio.theme-slate .gallery-item__open { background: #FFFFFF; }
 .mode-studio.theme-slate .gallery-item__label { background: #15171BD9; color: #FFF; }
 .mode-studio.theme-slate .surprise-btn { color: #1E2024; }
@@ -843,6 +900,55 @@ body.mode-studio.theme-slate {
   .mode-studio.theme-slate .pocket-color span { box-shadow: 0 0 0 1px #FFFFFF80; }
   .mode-studio.theme-slate .pocket-color[aria-pressed="true"] { border-color: #F3F4F0; }
 }
-@media (max-height: 500px) and (min-width: 600px) {
+@media (max-height: 500px) and (min-width: 560px) {
   .mode-studio.theme-slate .tool-dock { background: transparent; }
 }
+
+/* ── iPhone Duo: tools beside the clock ────────────────────── */
+/* Folded, or open on its side, the Duo keeps its clock and camera in a column down
+   one edge, and apps put their tools in the rest of it. app.js (layoutScreenEdges)
+   finds the free part: --rail-top and --rail-bottom are what to keep clear. */
+body.rail { --slack-x: 0px; --rail-w: max(var(--safe-left), var(--safe-right)); }
+.rail .tool-dock { top: 0; bottom: 0; left: auto; right: 0; width: var(--rail-w); height: auto; padding: var(--rail-top, 0px) 0 var(--rail-bottom, 0px); background: #FDFCF9; border: 0 solid #EBEAE2; border-left-width: 1px; }
+.rail-left .tool-dock { left: 0; right: auto; border-left-width: 0; border-right-width: 1px; }
+.rail .dock-caption, .rail .dock-flower { display: none; }
+.rail .tool-dock .toolbar__tools { flex: 1 1 0; min-height: 0; max-height: 540px; width: 100%; height: auto; padding: 0; gap: 0; flex-direction: column; align-items: center; justify-content: space-between; overflow: hidden auto; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.rail .tool-dock .dock-tool { flex: 1 1 0; width: 66px; max-width: none; min-height: 44px; height: auto; max-height: 72px; padding: 4px 2px; flex-direction: column; gap: 3px; }
+.rail .tool-dock .dock-tool.active::before { display: none; }
+.rail .tool-dock .dock-tool.active { transform: translateX(-4px); }
+.rail .tool-dock .dock-tool.active:active { transform: translateX(-4px) scale(var(--press-icon)); }
+.rail-left .tool-dock .dock-tool.active { transform: translateX(4px); }
+.rail-left .tool-dock .dock-tool.active:active { transform: translateX(4px) scale(var(--press-icon)); }
+.mode-studio.theme-slate.rail .tool-dock { background: #272A30; border-color: #FFFFFF1F; }
+.mode-studio.theme-slate.rail .tool-dock .toolbar__tools { background: none; box-shadow: none; }
+@media (min-width: 768px) and (min-height: 501px) {
+  body.rail { --desk-left: 14px; }
+}
+@media (max-width: 767px) and (min-height: 501px) {
+  /* The bar at the bottom is gone: the paper gets its place */
+  .rail .canvas-area { bottom: calc(108px + var(--push-bottom)); }
+  .rail .desk-footer { bottom: calc(60px + var(--push-bottom)); }
+  .rail .pocket-palette { bottom: calc(6px + var(--push-bottom)); }
+  .rail .side-panel { bottom: calc(10px + var(--push-bottom)); }
+}
+@media (max-width: 767px) {
+  /* Sheets come up beside the column, not under it with an empty strip */
+  .rail .modal-overlay { padding-left: var(--safe-left); padding-right: var(--safe-right); }
+  .rail .modal { padding-left: 0; padding-right: 0; }
+  .rail .modal::before { left: 50%; }
+  .rail .paint-mixer__footer { left: 14px; right: 14px; }
+}
+@media (max-height: 500px) and (min-width: 560px) {
+  body.rail { --desk-left: 8px; }
+  .rail .pocket-palette { left: calc(10px + var(--push-left)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rail .tool-dock .dock-tool.active, .rail .tool-dock .dock-tool.active:active { transform: none; }
+}
+/* Open and upright, the clock sits in the top right corner: the buttons share its
+   line instead of starting below it. --clock-w is the width to leave for it. */
+body.topline { --toolbar-row: 0px; --toolbar-height: max(68px, var(--safe-top)); }
+.topline .toolbar { padding-top: 6px; padding-right: var(--clock-w, 150px); }
+.edge-probe { position: fixed; top: 0; left: 0; visibility: hidden; pointer-events: none; }
+.edge-probe--x { width: var(--safe-left); height: var(--safe-right); }
+.edge-probe--y { width: var(--safe-top); height: var(--safe-bottom); }
