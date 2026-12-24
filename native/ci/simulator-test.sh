@@ -38,7 +38,10 @@ xcodebuild test-without-building \
 if xcrun xcresulttool export attachments --path "$results" --output-path "$pictures"; then
   jq -r '.[].attachments[] | [.exportedFileName, .suggestedHumanReadableName] | @tsv' "$pictures/manifest.json" |
     while IFS=$'\t' read -r file title; do
-      if [ -n "$title" ] && [ -f "$pictures/$file" ]; then mv "$pictures/$file" "$pictures/${title//\//-}"; fi
+      # GitHub refuses the whole upload for one name with a quote or a colon,
+      # and Xcode uses quotes in the names it gives after a failure
+      title=${title//[^A-Za-z0-9 ._()-]/-}
+      if [ -n "$title" ] && [ -f "$pictures/$file" ]; then mv "$pictures/$file" "$pictures/$title"; fi
     done
 else
   echo "::warning::No pictures from $device"
