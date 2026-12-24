@@ -118,7 +118,14 @@ jobs:
           plutil -insert uploadSymbols -bool true "$options"
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" \
             -exportOptionsPlist "$options" -exportPath "$RUNNER_TEMP/export"
-          test -f "$RUNNER_TEMP/export/App.ipa"
+          # Xcode picks the name of the file
+          ipas=("$RUNNER_TEMP"/export/*.ipa)
+          if [ "${#ipas[@]}" -ne 1 ] || [ ! -f "${ipas[0]}" ]; then
+            ls -l "$RUNNER_TEMP/export"
+            echo '::error::Expected exactly one .ipa file from the export'
+            exit 1
+          fi
+          echo "IPA=${ipas[0]}" >> "$GITHUB_ENV"
       - name: Upload to App Store Connect
         env:
           KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
@@ -136,7 +143,7 @@ jobs:
           printf '%s\n' "$PRIVATE_KEY" > "$API_PRIVATE_KEYS_DIR/AuthKey_$KEY_ID.p8"
           version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app/Info.plist")
           # altool has been seen to report an error and still exit with 0
-          xcrun altool --upload-package "$RUNNER_TEMP/export/App.ipa" --platform ios \
+          xcrun altool --upload-package "$IPA" --platform ios \
             --apple-id "$APP_ID" --bundle-id "$BUNDLE_ID" \
             --bundle-version "$BUILD" --bundle-short-version-string "$version" \
             --api-key "$KEY_ID" --api-issuer "$ISSUER_ID" --wait 2>&1 | tee "$RUNNER_TEMP/upload.log"
