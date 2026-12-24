@@ -75,6 +75,12 @@ body { background: var(--bg-primary); }
 .drawing-canvas { border-radius: 9px; box-shadow: 0 0 0 1px #E6E7DF, 0 5px 12px #3D443308; }
 /* Centred without a transform: under one, WebKit reports the cards inside to
    VoiceOver hundreds of points too large. */
+/* Not display or visibility: the app measures and focuses while it starts. The
+   page shows by itself in the end: js/app.js can be missing, or an older one
+   from the offline cache that does not know this class. */
+body.starting { opacity: 0; animation: show-page 1ms 8s forwards; }
+@keyframes show-page { to { opacity: 1; } }
+
 .paper-invitation { position: absolute; top: 0; bottom: 28px; left: 5%; width: 90%; height: fit-content; margin-block: auto; text-align: center; pointer-events: none; z-index: 1; transition: opacity .2s; }
 .paper-invitation[hidden] { display: none; }
 .invitation-doodle { width: 192px; max-height: 150px; margin: 0 auto 18px; }

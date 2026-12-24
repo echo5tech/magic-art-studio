@@ -40,6 +40,8 @@
   assert(document.body.classList.contains('mode-kids'), 'Little Artist mode is active');
   assert(!$('#welcomeOverlay').classList.contains('visible'), 'First drawing is not blocked by onboarding');
   const blank = picture();
+  // It waits until the app has looked for the last drawing
+  for (const end = Date.now() + 5000; $('#paperInvitation').hidden && Date.now() < end;) await new Promise(done => setTimeout(done, 20));
   assert(!$('#paperInvitation').hidden, 'Empty paper has a visual invitation');
   click('#dock-crayon');
   click('#family-draw');

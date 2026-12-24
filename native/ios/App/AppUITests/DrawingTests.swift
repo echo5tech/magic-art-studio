@@ -83,8 +83,9 @@ final class DrawingTests: XCTestCase {
         XCTAssertGreaterThan(size.height, size.width, "The app must turn back")
     }
 
-    /// A folded Duo has its clock and camera in a column on the right, upright and
-    /// on its side. The tools share it, so iOS must let touches there through.
+    /// A folded Duo keeps a column free beside its camera, which is on the right
+    /// when it is upright and on either side when it is turned. The tools share
+    /// it with the clock, so iOS must let touches there through.
     func testToolsBesideTheClockCanBeTapped() throws {
         try XCTSkipUnless(DuoTurn.isDuo, "Only a folded Duo has this column")
         openPaper()
@@ -97,7 +98,11 @@ final class DrawingTests: XCTestCase {
             attach("tools-\(name)")
             let window = app.windows.firstMatch.frame
             XCTAssertEqual(window.width > window.height, orientation != .portrait, "\(name): the app did not turn")
-            XCTAssertGreaterThan(crayon.frame.minX, window.width - 90, "\(name): the tools are not in the column")
+            if orientation == .landscapeLeft {
+                XCTAssertLessThan(crayon.frame.maxX, 90, "\(name): the tools are not in the column")
+            } else {
+                XCTAssertGreaterThan(crayon.frame.minX, window.width - 90, "\(name): the tools are not in the column")
+            }
             // Neither opens a panel, which would lie over the tools
             for tool in [eraser, crayon, eraser, crayon] {
                 tool.tap()

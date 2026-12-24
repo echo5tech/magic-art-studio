@@ -243,6 +243,7 @@
       console.error('Failed to look for the last drawing:', error);
     }).then(() => {
       deskReady = true;
+      if (!state.isDrawing) syncInvitation();
       flushAutosave();   // drawing may have started without waiting
       keepEarlyArt().catch((error) => console.error('Failed to look for early drawings:', error));
     });
@@ -2918,6 +2919,12 @@
     }, duration);
   };
 
+  /** The starter cards wait until the last drawing has been looked for: they
+      must not flash up over a picture that is about to come back. */
+  function syncInvitation() {
+    document.getElementById('paperInvitation').hidden = !deskReady || window.CanvasManager.isDirty();
+  }
+
   // ─── Undo/Redo State ─────────────────────────────────────
   function updateUndoRedoState() {
     const undoBtn = document.getElementById('btn-undo');
@@ -2925,7 +2932,7 @@
     if (undoBtn) undoBtn.disabled = !window.CanvasManager.canUndo();
     if (redoBtn) redoBtn.disabled = !window.CanvasManager.canRedo();
     const dirty = window.CanvasManager.isDirty();
-    document.getElementById('paperInvitation').hidden = dirty;
+    syncInvitation();
     if (dirty) setSaveStatus('Saving…', 'saving');
     else setSaveStatus('Let’s make something!', 'ready');
     scheduleAutosave();
@@ -3604,5 +3611,7 @@
   }
 
   // ─── Start the app ──────────────────────────────────────
-  document.addEventListener('DOMContentLoaded', init);
+  document.addEventListener('DOMContentLoaded', () => {
+    try { init(); } finally { document.body.classList.remove('starting'); }
+  });
 })();

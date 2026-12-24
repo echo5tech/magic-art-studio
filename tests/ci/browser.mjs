@@ -103,6 +103,67 @@ try {
     });
   }
 
+  // A slow launch must show neither a page that is not laid out nor, over a
+  // drawing that is about to come back, the cards for empty paper.
+  job('launch', async () => {
+    const { context, page, errors } = await session(466, 678, 'kids', false);
+    await page.addInitScript(() => {
+      window.seen = { unready: 0, cards: 0, looks: 0 };
+      const look = () => {
+        requestAnimationFrame(look);
+        const cards = document.getElementById('paperInvitation');
+        if (!cards || getComputedStyle(document.body).opacity === '0') return;
+        window.seen.looks++;
+        if (!document.getElementById('mainCanvas')) window.seen.unready++;
+        else if (cards.getClientRects().length) window.seen.cards++;
+      };
+      look();
+      // Reading the last drawing takes a while on a slow device
+      addEventListener('DOMContentLoaded', () => {
+        const { getAutosave } = window.Gallery;
+        window.Gallery.getAutosave = async (...args) => {
+          await new Promise(done => setTimeout(done, 300));
+          return getAutosave(...args);
+        };
+      });
+    });
+    await page.route('**/js/app.js*', async route => { await new Promise(done => setTimeout(done, 400)); await route.continue(); });
+    const launch = async () => {
+      await page.evaluate(() => navigator.serviceWorker.getRegistrations().then(all => Promise.all(all.map(sw => sw.unregister()))));
+      await page.reload();
+    };
+    await launch();
+    await page.locator('#paperInvitation .starter-card').first().waitFor();
+    assert.equal(await page.evaluate(() => window.seen.unready), 0, 'The page is only shown once it is laid out');
+    await page.evaluate(() => {
+      const canvas = document.getElementById('mainCanvas');
+      const { left, top } = canvas.getBoundingClientRect();
+      for (const [type, x] of [['pointerdown', 40], ['pointermove', 160], ['pointerup', 160]]) {
+        canvas.dispatchEvent(new PointerEvent(type, {
+          bubbles: true, pointerId: 5, pointerType: 'touch', pressure: .7, clientX: left + x, clientY: top + 60
+        }));
+      }
+    });
+    await page.locator('#saveStatus[data-state="saved"]').waitFor({ state: 'attached' });
+    await launch();
+    await page.waitForFunction(() => window.CanvasManager?.isDirty());
+    const seen = await page.evaluate(() => window.seen);
+    assert(seen.looks > 5, 'The page was watched while it waited: ' + JSON.stringify(seen));
+    assert.equal(seen.unready, 0, 'The page is only shown once it is laid out');
+    assert.equal(seen.cards, 0, 'No starter cards over a drawing that is coming back');
+    assert.deepEqual(errors, []);
+    // Without this version of js/app.js nothing takes the class away
+    await page.unroute('**/js/app.js*');
+    await page.route('**/js/app.js*', route => route.abort());
+    await launch();
+    assert.equal(await page.evaluate(() => {
+      document.body.getAnimations().forEach(animation => animation.finish());
+      return getComputedStyle(document.body).opacity;
+    }), '1', 'The page never stays invisible');
+    await context.close();
+    console.log('launch shows only finished pages');
+  });
+
   // Folding needs real viewport changes and real touches, and recovery needs reloads.
   for (const mode of ['kids', 'studio']) {
     job('desk-safety ' + mode, async () => {
