@@ -278,3 +278,55 @@ test('the scan needs a cutoff and rechecks the precise Apple build ID before any
   assert.match(log.mock.calls[0].arguments.join(' '), /different build/);
   assert.equal(f.writes.length, 0);
 });
+
+function withNewerBuild(f, state, version = env.VERSION) {
+  const page = listPage(f);
+  const newer = structuredClone(page.data[0]);
+  newer.id = 'newer-build';
+  newer.attributes.version = '6.1';
+  newer.attributes.uploadedDate = '2026-12-26T07:42:00Z';
+  newer.relationships.preReleaseVersion.data.id = 'another-release';
+  newer.relationships.buildBetaDetail.data.id = 'another-detail';
+  newer.relationships.betaGroups.data.push(groupRef);
+  page.data.unshift(newer);
+  page.included.push(
+    { type: 'preReleaseVersions', id: 'another-release', attributes: { platform: 'IOS', version } },
+    { type: 'buildBetaDetails', id: 'another-detail', attributes: { externalBuildState: state, autoNotifyEnabled: true } }
+  );
+  return page;
+}
+
+test('waits for a review of the same version, then picks up deferred builds', async () => {
+  const f = fixture();
+  let state = 'IN_BETA_REVIEW';
+  const api = listing(f, () => withNewerBuild(f, state));
+  assert.match(await scan(scanEnv, api, noWait, now), /1 build\(s\) queued/);
+  assert.equal(f.writes.length, 0);
+  state = 'BETA_APPROVED';
+  assert.match(await scan(scanEnv, api, noWait, now), /submitted/);
+  assert.equal(f.writes.length, 4);
+
+  const other = fixture();
+  const parallel = listing(other, () => withNewerBuild(other, 'WAITING_FOR_BETA_REVIEW', '1.1.0'));
+  assert.match(await scan(scanEnv, parallel, noWait, now), /submitted/);
+  assert.equal(other.writes.length, 4);
+});
+
+test('submits the oldest build first when multiple builds of a version are ready', async () => {
+  const f = fixture();
+  const api = listing(f, () => withNewerBuild(f, 'READY_FOR_BETA_SUBMISSION'));
+  const result = await scan(scanEnv, api, noWait, now);
+  assert.match(result, /5\.1.*submitted/);
+  assert.match(result, /1 build\(s\) queued/);
+  assert.equal(f.writes.length, 4);
+});
+
+test('a build missing beta details is reported without blocking a healthy upload', async t => {
+  const f = fixture();
+  const page = withNewerBuild(f, 'IN_BETA_REVIEW');
+  delete page.data[0].relationships;
+  const log = t.mock.method(console, 'error', () => {});
+  await assert.rejects(scan(scanEnv, listing(f, () => page), noWait, now), /1 TestFlight build/);
+  assert.match(log.mock.calls[0].arguments.join(' '), /6\.1.*missing/);
+  assert.equal(f.writes.length, 4);
+});

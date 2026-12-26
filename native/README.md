@@ -206,8 +206,12 @@ can also be run by hand on `master`. It looks for unexpired, validated iOS
 uploads since `TESTFLIGHT_FROM`. It waits until each upload is five minutes old
 to give the release workflow time to add custom notes. It checks Apple's state
 again on every run, including after a missed run or a temporary failure.
-Already configured builds require no writes. A build marked **TestFlight
-Internal Only** cannot go to Families.
+Already configured builds require no writes. When multiple builds of a version
+are ready, the scan submits the oldest first and waits for Apple's review
+before submitting the next. Other versions can proceed independently.
+Apple [limits submissions](https://developer.apple.com/help/app-store-connect/test-a-beta-version/invite-external-testers/)
+to six per 24 hours. A build marked **TestFlight Internal Only** cannot go
+to Families.
 
 This check uses a separate GitHub environment called `testflight-families`.
 Restrict it to the branch `master`, with no tag patterns. It needs the same

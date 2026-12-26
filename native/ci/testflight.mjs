@@ -189,29 +189,42 @@ export async function scan(env, api, wait = sleep, now = Date.now()) {
     sort: '-uploadedDate', limit: '100'
   });
   const candidates = new Map();
-  let blocked = 0;
+  const reviewing = new Set();
+  let blocked = 0, deferred = 0, failed = 0;
   for (;;) {
     const { data, included = [], links } = await get('builds?' + query);
     const lookup = new Map(included.map(item => [item.type + '/' + item.id, item.attributes]));
     let older = false;
     for (const { id, attributes: build, relationships } of data) {
       const uploaded = Date.parse(build.uploadedDate);
-      required(Number.isFinite(uploaded), 'Build has no upload date');
-      if (uploaded < start) { older = true; continue; }
+      if (!Number.isFinite(uploaded)) {
+        console.error('TestFlight build', build.version, 'has no upload date');
+        failed++;
+        continue;
+      }
+      if (uploaded < start) older = true;
+      if (build.expired || build.processingState !== 'VALID' || build.buildAudienceType !== 'APP_STORE_ELIGIBLE') continue;
+      const release = lookup.get('preReleaseVersions/' + relationships?.preReleaseVersion?.data?.id);
+      const detail = lookup.get('buildBetaDetails/' + relationships?.buildBetaDetail?.data?.id);
+      // Apple's one-review-per-version limit includes a build submitted manually
+      // or by the release job, even while it's too new for us to change it.
+      if (release?.platform === 'IOS' && pending.includes(detail?.externalBuildState)) reviewing.add(release.version);
       // Give the release job first chance to apply its own What to Test text.
-      if (now - uploaded < 5 * 60 * 1000 || build.expired || build.processingState !== 'VALID' ||
-          build.buildAudienceType !== 'APP_STORE_ELIGIBLE') continue;
-      const release = lookup.get('preReleaseVersions/' + relationships.preReleaseVersion?.data?.id);
-      const detail = lookup.get('buildBetaDetails/' + relationships.buildBetaDetail?.data?.id);
-      required(release && detail, 'Missing TestFlight build information');
+      if (uploaded < start || now - uploaded < 5 * 60 * 1000) continue;
+      if (!release || !detail) {
+        console.error('TestFlight build', build.version, 'is missing version or beta details');
+        failed++;
+        continue;
+      }
       if (release.platform !== 'IOS') continue;
       const state = detail.externalBuildState;
-      if (state !== 'READY_FOR_BETA_SUBMISSION') {
+      const needsReview = state === 'READY_FOR_BETA_SUBMISSION';
+      if (!needsReview) {
         if (![...approved, ...pending].includes(state)) { blocked++; continue; }
         const assigned = relationships.betaGroups?.data?.some(group => group.id === env.GROUP_ID);
         if (assigned && detail.autoNotifyEnabled) continue;
       }
-      candidates.set(id, { VERSION: release.version, BUILD: build.version, EXPECTED_BUILD_ID: id });
+      candidates.set(id, { VERSION: release.version, BUILD: build.version, EXPECTED_BUILD_ID: id, needsReview });
     }
     if (older || !links?.next) break;
     // Only use the pagination cursor. Keep the Apple host and app filters fixed.
@@ -220,16 +233,18 @@ export async function scan(env, api, wait = sleep, now = Date.now()) {
     query.set('cursor', cursor);
   }
   const results = [];
-  let failed = 0;
-  for (const target of [...candidates.values()].reverse()) {
+  for (const { needsReview, ...target } of [...candidates.values()].reverse()) {
+    if (needsReview && reviewing.has(target.VERSION)) { deferred++; continue; }
     try {
       results.push(await distribute({ ...env, ...target }, api, true, wait));
+      if (needsReview) reviewing.add(target.VERSION);
     } catch (error) {
       // One build awaiting attention must not prevent other uploads from being tested.
       console.error('TestFlight build', target.BUILD, error.message);
       failed++;
     }
   }
+  if (deferred) results.push(deferred + ' build(s) queued until the next check after review of the same version.');
   if (blocked) results.push(blocked + ' build(s) ineligible for automatic submission. Check App Store Connect.');
   if (failed) throw new Error(failed + ' TestFlight build(s) could not be distributed. See the errors above.');
   return results.join('\n') || 'Families — no new eligible iOS builds need submission.';
