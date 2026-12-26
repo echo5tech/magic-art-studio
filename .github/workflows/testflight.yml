@@ -1,0 +1,57 @@
+name: TestFlight existing build
+
+# Recover an interrupted submission or verify distribution without signing,
+# archiving, uploading or incrementing the iOS release build number.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact iOS version (for example 1.0.0)
+        required: true
+        type: string
+      build:
+        description: Exact build number (for example 5.1)
+        required: true
+        type: string
+      submit:
+        description: Submit to Families if needed. Leave unchecked to verify only.
+        type: boolean
+        default: false
+      what_to_test:
+        description: Optional TestFlight instructions if this build has none
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testflight-${{ inputs.version }}-${{ inputs.build }}
+  cancel-in-progress: false
+
+jobs:
+  testflight:
+    name: ${{ inputs.submit && 'Submit to Families' || 'Verify Families access' }}
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    environment: app-store
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - name: Check the existing TestFlight build
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          APP_ID: ${{ vars.APP_STORE_APP_ID }}
+          GROUP_ID: ${{ vars.TESTFLIGHT_FAMILIES_GROUP_ID }}
+          VERSION: ${{ inputs.version }}
+          BUILD: ${{ inputs.build }}
+          WHAT_TO_TEST: ${{ inputs.what_to_test }}
+        run: node native/ci/testflight.mjs ${{ inputs.submit && '--submit' || '--check' }}

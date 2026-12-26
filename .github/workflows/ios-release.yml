@@ -1,9 +1,14 @@
 name: iOS release
 
-# By hand only. Signs the app and uploads it to App Store Connect. It does not
-# submit anything for review. Setup: native/README.md
+# Manually approved release. Each accepted upload goes to Families through
+# TestFlight Beta App Review. App Store submission stays separate.
 on:
   workflow_dispatch:
+    inputs:
+      what_to_test:
+        description: Optional TestFlight instructions for this build (up to 4000 characters)
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -14,7 +19,7 @@ concurrency:
 
 jobs:
   release:
-    name: Sign and upload
+    name: Sign, upload and submit to TestFlight
     # Checked before the environment opens, so no other branch sees a secret
     if: github.ref == 'refs/heads/master'
     runs-on: xcode-27
@@ -35,7 +40,13 @@ jobs:
           node-version: 26
           package-manager-cache: false
       - name: Check Xcode and sync the web app
-        run: native/ci/prepare.sh
+        env:
+          GROUP_ID: ${{ vars.TESTFLIGHT_FAMILIES_GROUP_ID }}
+          WHAT_TO_TEST: ${{ inputs.what_to_test }}
+        run: |
+          test -n "$GROUP_ID" || { echo '::error::Missing TESTFLIGHT_FAMILIES_GROUP_ID'; exit 1; }
+          node -e 'if (process.env.WHAT_TO_TEST.trim().length > 4000) throw Error("What to Test exceeds 4000 characters")'
+          native/ci/prepare.sh
 
       # Secrets reach only the step that needs them, and never a command that
       # prints its arguments. npm packages run only before this point.
@@ -127,6 +138,7 @@ jobs:
           fi
           echo "IPA=${ipas[0]}" >> "$GITHUB_ENV"
       - name: Upload to App Store Connect
+        id: upload
         env:
           KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
@@ -153,6 +165,18 @@ jobs:
             exit 1
           fi
           echo "Uploaded version $version, build $BUILD" >> "$GITHUB_STEP_SUMMARY"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Submit this build for external testing with Families
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          APP_ID: ${{ vars.APP_STORE_APP_ID }}
+          GROUP_ID: ${{ vars.TESTFLIGHT_FAMILIES_GROUP_ID }}
+          VERSION: ${{ steps.upload.outputs.version }}
+          WHAT_TO_TEST: ${{ inputs.what_to_test }}
+        run: node native/ci/testflight.mjs --submit
 
       - name: Delete the keychain, profile and keys
         if: always()
