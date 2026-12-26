@@ -248,16 +248,22 @@
       keepEarlyArt().catch((error) => console.error('Failed to look for early drawings:', error));
     });
     window.Zoom.init(canvasContainer, canvasArea);
-    // A pinch must end the in-progress stroke before the canvas moves under it
-    window.Zoom.onPinchStart(() => {
+    window.Zoom.onPinchStart((firstMoved) => {
+      textTouch = null;
       if (!state.isDrawing) return true;
       if (stroke.pen) return false;   // a hand resting beside the pen
-      if (state.mode !== 'kids') interruptStroke();   // kids mode has no pinch
+      // A child already drawing a line can rest a second hand on the paper.
+      // When two fingers land together, wait for movement before dropping a
+      // tentative dot. Lifting one finger early could still be a tap to undo.
+      if (state.mode === 'kids') return !firstMoved;
+      interruptForPinch();
       return true;
+    }, () => {
+      if (state.isDrawing) cancelActiveStroke();
     });
     window.CanvasManager.onBeforeRefit(() => interruptStroke(true));
-    window.CanvasManager.onPaperMoved((dx, dy, isStepGone) => {
-      window.Tools?.Shape?.movePaper(dx, dy, isStepGone);
+    window.CanvasManager.onPaperMoved((dx, dy, isStepGone, previousRevision) => {
+      window.Tools?.Shape?.movePaper(dx, dy, isStepGone, previousRevision);
       moveTextPlacement(dx, dy);
     });
     window.Zoom.onMultiFingerTap?.(onMultiFingerTap);
@@ -302,6 +308,7 @@
     setupSoundToggles();
     setupBackgroundPattern();
     setupPanelToggle();
+    setupToolsToggle();
     setupFullscreen();
     setupTooltips();
     setupActionOverflow();
@@ -314,6 +321,9 @@
     setupScrubRail();
     document.getElementById('activeBookBtn')?.addEventListener('click', openGallery);
     window.StarterCards?.init?.();
+    document.querySelector('[data-starter="draw"]')?.addEventListener('click', () => {
+      paper.freeDraw = true;
+    });
 
     // Initialize audio on first interaction
     document.addEventListener('pointerdown', initAudioOnce, { once: true });
@@ -386,8 +396,6 @@
     const kids = mode === 'kids';
     const layersBtn = document.getElementById('btn-layers');
     if (layersBtn) layersBtn.hidden = kids;
-    const zoomControls = document.getElementById('zoomControls');
-    if (zoomControls) zoomControls.hidden = kids;
     const opacityRow = document.getElementById('opacityRow');
     if (opacityRow) opacityRow.hidden = kids;
     const smoothingRow = document.getElementById('smoothingRow');
@@ -404,13 +412,7 @@
       if (label) label.textContent = '100%';
       syncScrubRail();
     }
-    // The collapsed panel and the slate theme belong to Studio only
-    if (kids) setPanelCollapsed(false);
     applyStudioTheme();
-    // Kids mode has no zoom UI, so a stray pinch would strand the canvas
-    // zoomed/panned with no way back — disable the gesture entirely
-    // (setEnabled(false) also resets zoom/pan).
-    if (window.Zoom && window.Zoom.setEnabled) window.Zoom.setEnabled(!kids);
 
     // If the current tool is no longer available, fall back
     if (kids && !KIDS_TOOLS.includes(state.currentTool)) {
@@ -674,6 +676,7 @@
   // `held` once its finger has lifted while a second one is still down: only
   // that one shows whether they were a tap to undo.
   let stroke = null;
+  let textTouch = null;   // wait for a tap before opening the keyboard
   // An interrupted stroke older than this was meant; a younger one is a palm
   // or the first finger of a gesture
   const KEEP_STROKE_MS = 150;
@@ -698,6 +701,7 @@
 
   function onPointerDown(e) {
     if (paperChangeInFlight) return;
+    if (e.pointerType === 'touch' && !e.isPrimary && window.Zoom.isNavigating()) return;
     if (joinsTap(e)) {
       joined = joined || { down: e, up: null };
       return;
@@ -712,13 +716,15 @@
         // Primary means no other finger is down, so the last one was lost
         interruptStroke(false, e.timeStamp);
       } else {
-        // Kids rest hands on the paper. In Studio it is the start of a pinch.
-        if (state.mode !== 'kids') interruptStroke(false, e.timeStamp);
+        if (state.mode !== 'kids') interruptForPinch(e.timeStamp);
         return;
       }
     }
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    if (e.pointerType === 'pen') window.Zoom.cancelPinch?.();
+    if (e.pointerType === 'pen') {
+      textTouch = null;
+      window.Zoom.cancelPinch?.();
+    }
 
     e.preventDefault();
 
@@ -731,7 +737,8 @@
 
     // Text tool opens the input popup instead of stroking
     if (state.currentTool === 'text') {
-      showTextPopup(pos.x, pos.y);
+      if (e.pointerType === 'touch') textTouch = { id: e.pointerId, ...pos };
+      else showTextPopup(pos.x, pos.y);
       return;
     }
 
@@ -741,6 +748,7 @@
       startedAt: e.timeStamp,
       pointerType: e.pointerType,
       pen: e.pointerType === 'pen',
+      startX: e.clientX, startY: e.clientY,
       x: pos.x,
       y: pos.y,
       view: mainCanvas.getBoundingClientRect()
@@ -764,13 +772,20 @@
       window.CanvasManager.beginRegionClip?.(pos.x, pos.y);
     }
 
+    // A tap on a handle can delete or duplicate the object immediately.
+    // Don't do that, or flood the paper, with the first finger of a pinch.
+    if (e.pointerType === 'touch' && ['stamp', 'shape', 'fill'].includes(state.currentTool)) {
+      stroke.deferred = pos;
+    }
+    if (!stroke.deferred) startTool();
+  }
+
+  function startTool() {
+    const { x, y } = stroke.deferred || stroke;
+    stroke.deferred = null;
     const ctx = activeCtx();
     if (ctx) ctx.globalAlpha = state.opacity;
-
-    const tool = getActiveTool();
-    if (tool && tool.onPointerDown) {
-      tool.onPointerDown(ctx, pos.x, pos.y, { ...state });
-    }
+    getActiveTool()?.onPointerDown?.(ctx, x, y, { ...state });
 
     const sfx = toolSFX[state.currentTool];
     if (sfx) window.AudioManager.play(sfx);
@@ -784,6 +799,11 @@
     e.preventDefault();
     if (paperMoved()) { finishActiveStroke(); return; }
 
+    if (Math.hypot(e.clientX - stroke.startX, e.clientY - stroke.startY) >= 6) stroke.moved = true;
+    if (stroke.deferred) {
+      if (!stroke.moved || window.Zoom.isPinchPending()) return;
+      startTool();
+    }
     state.shiftKey = e.shiftKey;
 
     const ctx = activeCtx();
@@ -820,6 +840,11 @@
   }
 
   function onPointerUp(e) {
+    if (textTouch?.id === e.pointerId) {
+      if (state.currentTool === 'text') showTextPopup(textTouch.x, textTouch.y);
+      textTouch = null;
+      return;
+    }
     if (joined && e.pointerId === joined.down.pointerId) { joined.up = e; return; }
     if (!state.isDrawing || e.pointerId !== state.activePointerId) return;
     if (!paperMoved()) {
@@ -847,6 +872,7 @@
 
   /** Lift the brush at the stroke's last true point. */
   function finishActiveStroke() {
+    if (stroke.deferred) startTool();
     const { x, y } = stroke;
     const pointerId = state.activePointerId;
     state.isDrawing = false;
@@ -870,9 +896,16 @@
 
   /** The OS took the pointer (palm rejection, gesture, alert). */
   function onPointerCancel(e) {
+    if (e.pointerId === textTouch?.id) textTouch = null;
     if (e.pointerId === joined?.down.pointerId) joined = null;
     if (!state.isDrawing || e.pointerId !== state.activePointerId) return;
     interruptStroke(false, e.timeStamp);
+  }
+
+  function interruptForPinch(now) {
+    // Even a long pause before the second finger lands shouldn't stamp a dot.
+    if (stroke.moved) interruptStroke(false, now);
+    else cancelActiveStroke();
   }
 
   /** End a stroke the child didn't end. What they meant to draw is kept. */
@@ -1404,21 +1437,7 @@
       refreshLayersIfVisible();
     });
 
-    document.getElementById('btn-new')?.addEventListener('click', () => {
-      if (paperChangeInFlight || isConfirmOpen()) return;
-      interruptStroke(true);
-      document.getElementById('paperKeepNote').hidden = !window.CanvasManager.isDirty();
-      closeActionPopover?.();   // focus returns to a button that can be seen
-      openModal('paperModal');
-      window.AudioManager.play('click');
-    });
-    document.querySelectorAll('#paperModal [data-paper]').forEach((button) => {
-      button.addEventListener('click', () => {
-        closeModal('paperModal');
-        const [width, height] = button.dataset.paper.split(':').map(Number);
-        startNewPaper(width / height);   // NaN for "My screen"
-      });
-    });
+    setupPaperChoices();
 
     document.getElementById('btn-save')?.addEventListener('click', saveArtwork);
     document.getElementById('btn-share')?.addEventListener('click', shareArtwork);
@@ -1566,6 +1585,7 @@
   }
 
   function openPanel() {
+    if (isOverlayPanel() && toolsHidden()) return;
     state.panelOpen = true;
     sidePanel.classList.add('open');
     if (isOverlayPanel()) {
@@ -1581,18 +1601,19 @@
     updateToggleVisibility();
   }
 
-  // ─── Collapsible panel (Studio, rail layout) ─────────────
+  // ─── Collapsible panel (rail layout) ─────────────────────
   function isPanelCollapsed() {
     return document.body.classList.contains('panel-collapsed');
   }
 
   function setPanelCollapsed(collapsed) {
-    const next = !!collapsed && state.mode === 'studio' && !isOverlayPanel();
+    const next = !!collapsed && !isOverlayPanel();
     if (next === isPanelCollapsed()) return;
     const held = document.activeElement;
     const button = document.getElementById('panelCollapseBtn');
     document.body.classList.toggle('panel-collapsed', next);
     button?.setAttribute('aria-expanded', String(!next));
+    button?.setAttribute('aria-label', next ? 'Show colors and options' : 'Hide colors and options');
 
     // Never leave focus inside whichever of the panel and rail just went away
     if (next && sidePanel.contains(held)) {
@@ -1990,6 +2011,99 @@
         window.AudioManager.play('sparkle');
         if (isOverlayPanel()) closePanel();
       });
+    });
+  }
+
+  /** New starts a fresh picture immediately. Resize previews the dimensions
+      on the same presets and never replaces the current picture. */
+  function setupPaperChoices() {
+    const cm = window.CanvasManager;
+    const form = document.getElementById('paperResize');
+    const width = document.getElementById('paperWidth');
+    const height = document.getElementById('paperHeight');
+    const hint = document.getElementById('paperSizeHint');
+    const choices = document.querySelectorAll('#paperModal [data-paper]');
+    let original;
+    let followScreen = false;
+
+    function preview(choice) {
+      followScreen = choice === 'screen';
+      for (const button of choices) {
+        if (form.hidden) button.removeAttribute('aria-pressed');
+        else {
+          const [w, h] = button.dataset.paper.split(':').map(Number);
+          const selected = followScreen ? button.dataset.paper === 'screen' : width.valueAsNumber * h === height.valueAsNumber * w;
+          button.setAttribute('aria-pressed', String(selected));
+        }
+      }
+      hint.classList.remove('error');
+      const pixels = (field) => Math.floor(field.valueAsNumber * cm.getDPR());
+      if (followScreen) {
+        width.value = original.width;
+        height.value = original.height;
+        hint.textContent = 'Paper follows your screen. Type a size to keep it fixed.';
+      } else if (!form.checkValidity()) {
+        hint.textContent = `Choose whole numbers from ${width.min} to ${width.max}.`;
+      } else {
+        hint.textContent = `Your picture stays centered. Export size ${pixels(width)} × ${pixels(height)} px.`;
+      }
+    }
+
+    function open(resizing) {
+      if (paperChangeInFlight || isConfirmOpen()) return;
+      interruptStroke(true);
+      form.hidden = !resizing;
+      document.getElementById('paperModal').classList.toggle('resizing', resizing);
+      document.getElementById('paperAction').textContent = resizing ? 'Resize canvas' : 'Pick your paper';
+      document.getElementById('paperKeepNote').hidden = resizing || !cm.isDirty();
+      if (resizing) {
+        original = cm.getPaperSize();
+        width.value = original.width;
+        height.value = original.height;
+      }
+      preview(resizing && original.followsScreen ? 'screen' : null);
+      closeActionPopover?.();
+      openModal('paperModal');
+      window.AudioManager.play('click');
+    }
+
+    document.getElementById('btn-new').addEventListener('click', () => open(false));
+    document.getElementById('btn-resize').addEventListener('click', () => open(true));
+    for (const button of choices) {
+      button.addEventListener('click', () => {
+        const choice = button.dataset.paper;
+        const [w, h] = choice.split(':').map(Number);
+        if (form.hidden) {
+          closeModal('paperModal');
+          startNewPaper(w / h);   // NaN for "My screen"
+        } else {
+          // Add margins around the current picture. Only a typed size trims them.
+          if (choice !== 'screen') {
+            const unit = Math.ceil(Math.max(original.width / w, original.height / h));
+            width.value = w * unit;
+            height.value = h * unit;
+          }
+          preview(choice);
+        }
+      });
+    }
+    form.addEventListener('input', () => preview());
+    form.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') closeModal('paperModal');
+    });
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (form.hidden || paperChangeInFlight) return;
+      try {
+        if (followScreen) cm.resizePaper();
+        else cm.resizePaper(width.valueAsNumber, height.valueAsNumber);
+      } catch (error) {
+        hint.classList.add('error');
+        hint.textContent = error.message;
+        return;
+      }
+      closeModal('paperModal');
+      window.showToast('Canvas resized');
     });
   }
 
@@ -2765,6 +2879,19 @@
 
       if (e.ctrlKey || e.metaKey) return;
 
+      // Leave the browser's own shortcuts alone. These also work when the
+      // toolbars are hidden, and Escape brings them back.
+      if (!e.altKey && !state.isDrawing) {
+        switch (e.key) {
+          case '+': case '=': window.Zoom.zoomIn(); return;
+          case '-': window.Zoom.zoomOut(); return;
+          case '0': window.Zoom.resetZoom(); return;
+          case '\\':
+            if (!e.repeat) toggleTools();
+            return;
+        }
+      }
+
       // Tool shortcuts
       switch (e.key) {
         case 'b': setTool('paintbrush'); break;
@@ -2786,6 +2913,10 @@
         case 's': setTool('stamp'); break;
         case 'e': setTool('eraser'); break;
         case 'Escape':
+          if (toolsHidden() && !document.querySelector('.modal-overlay.visible, #textPopup.visible')) {
+            toggleTools();
+            return;
+          }
           document.getElementById('textPopup')?.classList.remove('visible');
           closeModal('galleryModal');
           closeModal('templateModal');
@@ -2821,7 +2952,7 @@
     canvasArea.addEventListener('pointermove', (e) => {
       const toolName = state.currentTool;
       // On touch the ring sits under the finger — pure noise, hide it
-      if (e.pointerType === 'touch' || HIDE_TOOLS.includes(toolName)) {
+      if (e.pointerType === 'touch' || e.target !== mainCanvas || HIDE_TOOLS.includes(toolName)) {
         preview.style.display = 'none';
         return;
       }
@@ -2922,7 +3053,7 @@
   /** The starter cards wait until the last drawing has been looked for: they
       must not flash up over a picture that is about to come back. */
   function syncInvitation() {
-    document.getElementById('paperInvitation').hidden = !deskReady || window.CanvasManager.isDirty();
+    document.getElementById('paperInvitation').hidden = !deskReady || !!paper.freeDraw || window.CanvasManager.isDirty();
   }
 
   // ─── Undo/Redo State ─────────────────────────────────────
@@ -3396,15 +3527,41 @@
     updateToggleVisibility();
   }
 
+  // ─── Drawing with the tools out of the way ───────────────
+  function toolsHidden() {
+    return document.body.classList.contains('tools-hidden');
+  }
+
+  function toggleTools() {
+    interruptStroke(true);
+    window.Zoom.cancelPinch();
+    closeActionPopover?.();
+    closeVariantPopover();
+    if (isOverlayPanel()) closePanel();
+    const hidden = document.body.classList.toggle('tools-hidden');
+    const toggle = document.getElementById('toolsToggle');
+    toggle.setAttribute('aria-expanded', String(!hidden));
+    document.getElementById('toolsToggleLabel').textContent = hidden ? 'Show tools' : 'Hide tools';
+    toggle.focus({ preventScroll: true });
+    window.CanvasManager.resize();
+  }
+
+  function setupToolsToggle() {
+    document.getElementById('toolsToggle').addEventListener('click', toggleTools);
+  }
+
   // ─── Fullscreen ───────────────────────────────────────────
   function setupFullscreen() {
     const btn = document.getElementById('fullscreenBtn');
     if (!btn) return;
+    if (!document.fullscreenEnabled || !document.documentElement.requestFullscreen) {
+      btn.hidden = true;
+      return;
+    }
 
     btn.addEventListener('click', () => {
       if (!document.fullscreenElement) {
-        document.documentElement.requestFullscreen().catch(() => {});
-        window.showToast('🖼️ Fullscreen mode!');
+        document.documentElement.requestFullscreen().catch(() => window.showToast('Fullscreen isn’t available here.'));
       } else {
         document.exitFullscreen();
       }
@@ -3413,6 +3570,8 @@
 
     document.addEventListener('fullscreenchange', () => {
       btn.textContent = document.fullscreenElement ? '✕' : '⛶';
+      btn.dataset.tooltip = document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen';
+      btn.setAttribute('aria-label', btn.dataset.tooltip);
     });
   }
 
@@ -3593,6 +3752,9 @@
       document.getElementById('ideaEmoji').textContent = emoji;
       document.getElementById('ideaText').textContent = prompt;
       document.getElementById('ideaButton').setAttribute('aria-label', prompt + '. Tap for another idea.');
+      if (!document.getElementById('ideaText').getClientRects().length) {
+        window.showToast(emoji + ' ' + prompt, 3000);
+      }
       window.AudioManager.play('click');
     });
 

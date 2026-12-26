@@ -14,6 +14,8 @@ The build stages tracked files under `tests/ci/site/` using the current Firebase
 
 Playwright serves that directory on loopback and simulates Firebase clean URL redirects. Fresh desktop and phone-sized Chromium sessions reload offline before running the art desk checks. Separate sessions test editable projects, movable stickers and crash recovery both online and offline. The drawing safety suite folds and unfolds the screen, sends real touches and reloads mid-drawing; it only runs through `browser.mjs`. So does `paper-shape`, which turns the screen around a drawing and tries every shape of paper.
 
+`node browser.mjs canvas-view paper-shape` checks pinch, pan, Fit, hidden tools and resizing in both modes. It verifies that turning a device or changing the paper preserves artwork, layers, stickers and undo history.
+
 `safe-area.mjs` emulates device insets (status bar, side camera column, home indicator) at iPhone, iPhone Duo and iPad sizes and checks that controls and paper stay clear of them. Without insets the paper must keep its recorded sizes. On a Duo the tools must be in the clock's column, clear of whatever iOS reports there. `ONLY=duo-outer node safe-area.mjs` checks just the layouts with that name. `SHOTS=<folder> node safe-area.mjs` also saves a picture of every screen.
 
 `native-web.mjs` builds the iOS app's web folder, checks what may go in, and runs the app from it under its Content-Security-Policy. It also empties the web storage and checks that the art comes back from the app's files.

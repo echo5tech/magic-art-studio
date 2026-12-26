@@ -1580,6 +1580,7 @@ summary:focus-visible,
 }
 
 .drawing-canvas {
+  flex: none;
   background: #FFFFFF;
   /* Hairline ring + contact + ambient: reads as a lifted sheet of paper */
   box-shadow:
@@ -2135,23 +2136,24 @@ summary:focus-visible,
 /* ============================================================
    Zoom Controls — frosted floating pill
    ============================================================ */
+.canvas-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  z-index: 50;
+}
+
 .zoom-controls {
-  position: absolute;
-  /* Wholly on the paper, which sits up to 24px inside the canvas area
-     (itself already clear of the device edges) */
-  bottom: calc(2 * var(--space-lg));
-  right: calc(2 * var(--space-lg));
   display: flex;
   align-items: center;
-  gap: var(--space-xs);
   background: var(--material-thick);
   -webkit-backdrop-filter: blur(20px) saturate(180%);
   backdrop-filter: var(--material-blur);
   border: 1px solid var(--border-light);
   border-radius: var(--radius-pill);
-  padding: var(--space-xs);
+  padding: 2px;
   box-shadow: var(--shadow-medium);
-  z-index: 50;
 }
 
 @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
@@ -3715,12 +3717,6 @@ summary:focus-visible,
     height: 48px;
     font-size: var(--icon-lg);
   }
-}
-
-/* Belt-and-suspenders: kids mode never shows zoom, and short viewports
-   never show the bottom bar — even if JS state lags a rotation. */
-.mode-kids .zoom-controls {
-  display: none !important;
 }
 
 @media (max-height: 500px) {

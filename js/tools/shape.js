@@ -503,9 +503,17 @@ window.Tools.Shape = (() => {
     /** Everything on the paper moved by (dx, dy) logical px, this shape too. */
     /** isStepGone: the latest undo step went with the paper it was on. The handles
         must go too, or they would take back an older step. */
-    movePaper(dx, dy, isStepGone) {
+    movePaper(dx, dy, isStepGone, previousRevision) {
       if (isStepGone) forgetShape();
-      if (pendingShape) pendingShape = { ...pendingShape, cx: pendingShape.cx + dx, cy: pendingShape.cy + dy };
+      if (!pendingShape) return;
+      // An explicit resize gets saved, but the same shape is still on top.
+      if (previousRevision !== undefined) {
+        const committed = pendingShape.committedRevision ?? pendingShape.baseRevision + 1;
+        if (committed !== previousRevision) return forgetShape();
+        pendingShape.committedRevision = manager().getRevision();
+      }
+      pendingShape.cx += dx;
+      pendingShape.cy += dy;
     },
 
     // ── Pointer handlers ──────────────────────────────────────────

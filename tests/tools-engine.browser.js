@@ -1,7 +1,7 @@
 /* Tool, sound and zoom regression checks for a DISPOSABLE localhost session.
    Run: npx agent-browser open 'http://127.0.0.1:4173/?mode=studio'
         npx agent-browser eval --stdin < tests/tools-engine.browser.js
-   Studio mode only: Little Artist mode has no eyedropper and no pinch zoom. Works at any
+   Studio mode only: Little Artist mode has no eyedropper. Works at any
    viewport size, with or without reduced motion. Puts back the brush, tool, shape, mirror,
    zoom and mute settings, but clears the paper and adds to the recent colors. */
 (async () => {

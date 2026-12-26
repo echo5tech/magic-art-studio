@@ -296,7 +296,7 @@
   let added = null; // the layer this run adds (Studio)
 
   // Expected visible controls for this mode and layout
-  const zoomTargets = ['#zoomControls button', studio ? (overlayPanel ? 3 : 4) : 0];
+  const zoomTargets = ['.canvas-actions button', studio && !overlayPanel ? 5 : 4];
   const pocketTargets = ['.pocket-color', !overlayPanel ? 0 : matchMedia('(max-width: 359px)').matches ? 7 : 8];
   // Narrow layouts leave the current-color dot out: color lives in the panel there
   const dotTarget = ['#currentColorDot', matchMedia('(max-width: 767px)').matches ? 0 : 1];
@@ -431,7 +431,7 @@
       'Fullscreen sits in the zoom pill, after Reset', full.parentElement?.id);
     check(full.classList.contains('zoom-btn') && full.classList.contains('fullscreen-btn'),
       'Fullscreen is styled as a zoom button', full.className);
-    check(shown(pill) === studio, `The zoom pill is ${studio ? 'shown in Studio' : 'hidden in kids mode'}`, shown(pill));
+    check(shown(pill) && shown($('#toolsToggle')), 'Both modes have zoom and a way to hide tools');
     const fullExpected = studio && !overlayPanel;
     check(shown(full) === fullExpected, `Fullscreen is ${fullExpected ? 'shown' : 'hidden'} in this mode and layout`, shown(full));
     if (fullExpected) check(sizeOf(full) === '44×44', 'Fullscreen is 44×44', sizeOf(full));

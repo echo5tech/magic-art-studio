@@ -159,7 +159,7 @@ function edgeProblems({ taken, rail, topline }) {
 const DUO_CLOCK = { 'duo-outer': [382, 0, 466, 150], 'duo-inner-land': [867, 25, 951, 98], 'duo-inner-land-mirrored': [0, 25, 84, 98],
   'duo-inner-port': [540, 20, 669, 70], 'duo-half-right': [391, 25, 475, 98], 'duo-half-left': [0, 25, 84, 98] };
 
-const DESK = '.toolbar, .tool-dock, .desk-footer, .pocket-palette, .zoom-controls, .panel-collapse-btn, .studio-scrub-rail, .side-panel, .canvas-area';
+const DESK = '.toolbar, .tool-dock, .desk-footer, .pocket-palette, .panel-collapse-btn, .studio-scrub-rail, .side-panel, .canvas-area';
 // Everything that opens over the desk
 const click = id => page => page.evaluate(id => document.getElementById(id).click(), id);
 const show = id => page => page.evaluate(id => document.getElementById(id).classList.add('visible'), id);
@@ -184,6 +184,8 @@ const SURFACES = [
   ['grownups', show('grownupsModal'), '#grownupsModal', hide('grownupsModal')],
   ['gate', page => page.evaluate(() => { window.ParentGate.request(); }), '#parentGate, .parent-gate', click('parentGateCancel')],
   ['paper', show('paperModal'), '#paperModal', hide('paperModal')],
+  ['resize', click('btn-resize'), '#paperModal', click('paperClose'), { onScreen: '.resize-apply' }],
+  ['hidden', click('toolsToggle'), DESK, click('toolsToggle'), { onScreen: '#toolsToggle' }],
   ['confirm', show('confirmDialog'), '#confirmDialog', hide('confirmDialog')],
   ['welcome', show('welcomeOverlay'), '#welcomeOverlay', hide('welcomeOverlay')],
   ['mixer', page => page.evaluate(() => window.PaintMixer.open('#9173C9', () => {})), '#paintMixerModal',
@@ -196,7 +198,10 @@ const SURFACES = [
     document.getElementById('stickerSize').hidden = true;
   })],
   ['panel', page => page.evaluate(() => document.querySelector('.pocket-more').click()), '#sidePanel', click('panelClose'), { when: 'overlay' }],
-  ['collapsed', click('panelCollapseBtn'), DESK, click('scrubExpandBtn'), { when: 'studio-docked' }],
+  ['collapsed', click('panelCollapseBtn'), DESK, page => page.evaluate(() => {
+    const expand = document.getElementById('scrubExpandBtn');
+    (expand.offsetWidth ? expand : document.getElementById('panelCollapseBtn')).click();
+  }), { when: 'docked' }],
   ['brushes-first', brushes('first'), '#toolVariantPopover', hide('toolVariantPopover')],
   ['brushes-last', brushes('last'), '#toolVariantPopover', hide('toolVariantPopover')],
   // As far into the corner as the paper goes
@@ -293,7 +298,7 @@ for (const mode of ['kids', 'studio']) {
       for (const [surface, show, scope, close, { when, onScreen } = {}] of SURFACES) {
         if (when === 'overlay' && !overlay) continue;
         if (when?.startsWith('studio') && mode !== 'studio') continue;
-        if (when === 'studio-docked' && overlay) continue;
+        if (when === 'docked' && overlay) continue;
         await show(page);
         await settle(page, surface === 'collapsed');
         report(label + ' ' + surface, await page.evaluate(inspect, { scope, insets, minTarget, duo: name.startsWith('duo') }));
@@ -306,6 +311,24 @@ for (const mode of ['kids', 'studio']) {
       await context.close();
     });
   }
+}
+
+// Narrow split windows have no room for a vertical dock. Check both sets
+// of presets and make sure the form can be submitted without scrolling.
+for (const [mode, width, height] of [['kids', 480, 320], ['studio', 390, 330], ['studio', 320, 320]]) {
+  jobs.push(async () => {
+    const label = `${width}x${height} ${mode} compact`;
+    const insets = [0, 0, 0, 0];
+    const { context, page } = await open(width, height, insets, mode);
+    for (const id of ['zoomOut', 'zoomIn', 'zoomReset', 'toolsToggle']) {
+      if (!await page.evaluate(inView, '#' + id)) report(label, [id + ' is not in view']);
+    }
+    await click('btn-resize')(page);
+    await settle(page);
+    report(label, await page.evaluate(inspect, { scope: '#paperModal', insets, minTarget: true }));
+    if (!await page.evaluate(inView, '.resize-apply')) report(label, ['resize button is not in view']);
+    await context.close();
+  });
 }
 
 // Short screens have no insets to blame: the picker scrolls to its last button
