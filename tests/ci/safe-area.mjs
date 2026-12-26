@@ -127,6 +127,17 @@ function inView(selector) {
   return r.bottom <= innerHeight && [r.top + 2, r.bottom - 2].every(y => e.contains(document.elementFromPoint(r.left + r.width / 2, y)));
 }
 
+// A newly opened sheet must accept taps at both edges of the button. Wait
+// for hit testing to catch up with the layout without scrolling it into view.
+async function checkInView(page, selector, label) {
+  try {
+    await page.waitForFunction(inView, selector, { timeout: 2000 });
+  } catch (error) {
+    if (error.name !== 'TimeoutError') throw error;
+    report(label, [selector + ' is not in view']);
+  }
+}
+
 /** Runs in the page: tools that the open brush picker lies over. */
 function coveredTools() {
   const picker = document.getElementById('toolVariantPopover');
@@ -303,7 +314,7 @@ for (const mode of ['kids', 'studio']) {
         await settle(page, surface === 'collapsed');
         report(label + ' ' + surface, await page.evaluate(inspect, { scope, insets, minTarget, duo: name.startsWith('duo') }));
         if (surface.startsWith('brushes')) report(label + ' ' + surface, await page.evaluate(coveredTools));
-        if (onScreen && !await page.evaluate(inView, onScreen)) report(label + ' ' + surface, [onScreen + ' is not in view']);
+        if (onScreen) await checkInView(page, onScreen, label + ' ' + surface);
         await shot('-' + surface);
         await close(page);
         await settle(page);
@@ -326,7 +337,7 @@ for (const [mode, width, height] of [['kids', 480, 320], ['studio', 390, 330], [
     await click('btn-resize')(page);
     await settle(page);
     report(label, await page.evaluate(inspect, { scope: '#paperModal', insets, minTarget: true }));
-    if (!await page.evaluate(inView, '.resize-apply')) report(label, ['resize button is not in view']);
+    await checkInView(page, '.resize-apply', label);
     await context.close();
   });
 }
