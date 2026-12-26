@@ -11,7 +11,7 @@ or updates outside the App Store.
 | `ios/App/App/` | The app: SwiftUI shell, photo picker, privacy manifest, icon |
 | `ios/App/AppUITests/` | Draws with real touches, kills the app, checks that the drawing is back |
 | `render-icon.mjs` | Renders `assets/icon.svg` into the 1024 px app icon |
-| `ci/` | Scripts shared by the two workflows |
+| `ci/` | Simulator, packaging and TestFlight release scripts |
 | `../js/native.js` | The only code in the web app that talks to the shell |
 
 ## Never change after the first release
@@ -160,6 +160,11 @@ enough. Do this in a folder outside the repository.
    | Variable | Value |
    |---|---|
    | `APP_STORE_APP_ID` | The number from step 6 |
+   | `TESTFLIGHT_FAMILIES_GROUP_ID` | The ID after `/testflight/groups/` in the URL of the external **Families** group |
+
+   In App Store Connect, complete the TestFlight test information and beta
+   review contact details. Keep the existing Families group and its public
+   link. The release script checks the group ID, name, type and app.
 
 9. **Store the files.** Keep the `.key`, `.p12` and `.p8` in a password manager and
    delete the folder. They must never be committed, and this repository is public.
@@ -169,14 +174,31 @@ enough. Do this in a folder outside the repository.
 ## Every release
 
 1. Raise the version if the last one is already in the App Store.
-2. In GitHub choose Actions, **iOS release**, Run workflow, on `master`. Approve it.
-3. After processing, the build appears under TestFlight in App Store Connect. Try
-   the list below on real devices, then choose the build for the App Store version.
+2. In GitHub Actions, run **iOS release** on `master`. Optionally enter instructions
+   for testers in **What to Test**. If left blank, the workflow supplies a short
+   drawing, zoom and recovery checklist. Approve the protected release as usual.
+3. After Apple validates the upload, the workflow finds that exact iOS version
+   and build, fills in missing English test notes, enables automatic notification,
+   adds Families and submits for TestFlight Beta App Review. It preserves existing
+   tester groups and notes. The run summary distinguishes a pending review from
+   an approved build. Apple makes the build available to Families after approval.
+4. Try the list below on real devices. Public App Store review and release stay
+   manual. The certificate and profile last one year. Repeat steps 1 to 3, 5 and
+   8 above with new ones before they expire.
 
-The workflow uploads and nothing more. Submitting for review stays a decision
-made by hand in App Store Connect. The certificate and the profile last one year:
-repeat steps 1 to 3, 5 and 8 with new ones. Apps already in the store are not
-affected.
+### Check or resume an existing TestFlight build
+
+If the upload succeeded but submission failed, use **TestFlight existing build**
+on `master` with the exact version and build number from the release summary.
+Leave **Submit to Families** unchecked for a read-only check. Select it to
+finish an interrupted submission or submit a build uploaded separately, such
+as from Xcode. Separate uploads do not trigger the GitHub release workflow.
+This action uses the same protected environment and never signs or reuploads.
+Rerunning **iOS release** would produce a different build.
+
+Resolve any missing compliance information, Apple rejection or review limit
+in App Store Connect before retrying. The workflow never cancels another
+review, changes the public link or submits an internal-only build.
 
 ## Try on real devices
 

@@ -21,7 +21,10 @@ function run(...args) {
   });
 }
 
-const parts = [['native-web.mjs'], ['browser.mjs', '--untimed'], ['safe-area.mjs'], ['sw-upgrade.mjs']];
+const parts = [
+  ['--test', '../../native/ci/testflight.test.mjs'], ['native-web.mjs'],
+  ['browser.mjs', '--untimed'], ['safe-area.mjs'], ['sw-upgrade.mjs']
+];
 let passed = await run('build.mjs');
 if (passed) {
   const results = [];
