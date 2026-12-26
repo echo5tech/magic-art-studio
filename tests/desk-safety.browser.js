@@ -638,6 +638,8 @@
     await wait(300);
     // Blank paper is rebuilt at the new size, so the chosen spot has to move with it
     pointer('pointerdown', [.5, .75]);
+    assert(!visible('#textPopup'), 'A touch waits for a tap before opening the keyboard');
+    pointer('pointerup', [.5, .75]);
     $('#textInput').value = 'I';
     await resizeTo(INNER);
     await wait(300);

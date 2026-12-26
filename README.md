@@ -16,6 +16,16 @@ A playful drawing app for kids that runs in the browser, installs like an app, a
 - **Photos, sharing, and printing:** draw on a photo, export a PNG, share, or print.
 - **No accounts, ads, or analytics.** See the [privacy policy](https://magic-art-studio.web.app/privacy).
 
+## Working with the canvas
+
+In either mode, spread two fingers to zoom in, pinch them together to zoom out, or drag them together to pan. Tap **Fit** to center the whole page. A quick two-finger tap undoes a step and a three-finger tap redoes it.
+
+**Hide tools** gives the paper the whole workspace. Tap **Show tools** at the edge to bring everything back. On larger screens, the arrow beside the colors panel slides just that panel away.
+
+With a keyboard, use `+` and `-` for zoom, `0` for Fit, and `\` to toggle the tools. Escape also brings them back. On a computer, use a trackpad pinch or hold Ctrl or Command while scrolling over the paper.
+
+Zoom leaves saved images alone. To change the actual page, open **••• → Resize canvas**. Choose a shape or enter the width and height in drawing units. The preview shows the exported pixel dimensions. Blank margins can be trimmed safely, and **My screen** lets the paper follow the available space again.
+
 ## Tech stack
 
 Plain HTML, CSS, and JavaScript, with no framework, dependencies, or build step.

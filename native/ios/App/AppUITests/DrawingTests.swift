@@ -37,8 +37,7 @@ final class DrawingTests: XCTestCase {
 
         // Nothing is tapped from here on. A child who cannot read must not have
         // to answer a question to get the picture back.
-        app.launch()
-        XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 120))
+        launchDesk(timeout: 120)
         var difference = 1.0
         let deadline = Date(timeIntervalSinceNow: 30)
         repeat {
@@ -138,11 +137,21 @@ final class DrawingTests: XCTestCase {
 
     // MARK: - Steps
 
-    private func openPaper() {
+    /// A cold simulator can show the cream launch background for a while
+    /// after the web view exists. Fit is on the desk with or without artwork.
+    private func launchDesk(timeout: TimeInterval) {
         app.launch()
-        // The first launch on a new simulator can take minutes
-        XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 300), "The web view never appeared")
+        guard app.buttons["Fit canvas"].firstMatch.waitForExistence(timeout: timeout) else {
+            attachScreens("desk-not-ready")
+            XCTFail("The canvas controls never appeared")
+            return
+        }
         waitForLitScreen()
+    }
+
+    private func openPaper() {
+        // The first launch on a new simulator can take minutes
+        launchDesk(timeout: 300)
         // Empty paper offers three cards that lie where scribble() draws. They
         // are not there when an earlier test has left a drawing.
         let freeDraw = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Free draw'")).firstMatch
@@ -250,7 +259,11 @@ private struct Pixels {
     }
 
     var brightness: Double {
-        Double(bytes.reduce(0) { $0 + Int($1) }) / Double(bytes.count * 255)
+        // Opaque black has full alpha. Only the colour channels measure light.
+        let total = stride(from: 0, to: bytes.count, by: 4).reduce(0) { sum, i in
+            sum + Int(bytes[i]) + Int(bytes[i + 1]) + Int(bytes[i + 2])
+        }
+        return Double(total) / Double(Self.side * Self.side * 3 * 255)
     }
 
     private func share(where matches: (Int) -> Bool) -> Double {

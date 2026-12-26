@@ -367,11 +367,104 @@ button:focus-visible, input:focus-visible { scroll-margin: 8px; }
     scroll-behavior: auto !important;
   }
   .paper-invitation, .mirror-switch::before { transition: none; }
+  /* The global duration otherwise starts a transition on every inset and
+     transform. Fit and hit testing need the new geometry immediately. */
+  .canvas-area, .canvas-container, .drawing-canvas { transition-property: none; }
+  /* Fade the paper picker in place instead of sliding the form past focus. */
+  #paperModal .paper-modal { transition-property: opacity; }
 }
 @media print {
   .tool-dock, .desk-heading, .desk-footer, .pocket-palette { display: none !important; }
 }
-.zoom-btn { width: 44px; height: 44px; }
+/* Canvas controls stay at finger size, whichever way the paper is turned. */
+.canvas-area { container-type: size; }
+.zoom-controls { gap: 2px; }
+.zoom-btn { width: 44px; height: 44px; font: 700 22px/1 var(--font-display); color: var(--text-primary); }
+.zoom-level { color: var(--text-primary); font-size: 12px; font-weight: 800; }
+#zoomReset { font-size: 13px; background: var(--bg-secondary); }
+.tools-toggle {
+  min-height: 46px; display: flex; align-items: center; justify-content: center;
+  gap: 6px; padding: 0 12px; border: 1px solid #CCE0CD; border-radius: 24px;
+  box-shadow: 0 2px 8px #3D44331A; background: #EDF5EA; color: #395B43;
+  font: 800 12px/1.1 var(--font-display); white-space: nowrap; cursor: pointer;
+}
+.tools-toggle svg { width: 19px; height: 19px; }
+.tools-hide { fill: none; stroke: currentColor; stroke-width: 2.25; stroke-linecap: round; }
+.tools-show { display: none; }
+.tools-toggle:active { background: #D5E6D0; }
+.canvas-actions button:focus-visible { outline-offset: -3px; }
+@media (min-height: 501px), (max-width: 559px) {
+  .desk-footer { justify-content: space-between; gap: 6px; padding: 0 4px; }
+  .desk-footer:not(.has-sticker) { container-type: inline-size; }
+  @container (max-width: 860px) {
+    .desk-note { display: none; }
+  }
+  @container (max-width: 540px) {
+    .canvas-actions { gap: 5px; }
+    .tools-toggle { padding: 0 8px; }
+    .tools-hide, .idea-shuffle { display: none; }
+    .idea-button { min-width: 44px; padding: 2px 4px; gap: 4px; }
+  }
+  @container (max-width: 408px) {
+    #ideaText { display: none; }
+    #ideaEmoji { font-size: 19px; }
+    .idea-button { border-radius: 50%; background: #F4F0E4; }
+  }
+  @container (max-width: 318px) {
+    .tools-toggle { padding: 0 4px; font-size: 11px; }
+    .canvas-actions { gap: 3px; }
+    .zoom-level { min-width: 36px; }
+  }
+}
+/* The sticker controls and landscape palette need the whole footer. */
+.desk-footer.has-sticker .canvas-actions {
+  position: absolute; right: 12px; bottom: calc(100% + 22px);
+}
+body:has(.desk-footer.has-sticker) .paper-invitation { display: none !important; }
+@media (max-width: 380px) {
+  .has-sticker .tools-hide { display: none; }
+}
+@media (max-height: 500px) and (min-width: 560px) {
+  .desk-footer .canvas-actions, .desk-footer.has-sticker .canvas-actions {
+    position: fixed; right: calc(var(--desk-right) + var(--push-right) + 22px);
+    bottom: calc(72px + var(--push-bottom));
+  }
+}
+/* Small split windows can be too narrow for the landscape tool column. */
+@media (max-height: 500px) and (max-width: 559px) {
+  :root, .mode-kids, .mode-studio { --toolbar-height: 52px; --toolbar-row: 52px; }
+  .desk-heading, .tool-dock .dock-tool .family-btn__label { display: none; }
+  .canvas-area { top: var(--header-h); bottom: calc(154px + var(--push-bottom)); }
+  .tool-dock { height: calc(52px + var(--push-bottom)); padding-block: 3px calc(4px + var(--push-bottom)); }
+  .tool-dock .toolbar__tools, .tool-dock .dock-tool { height: 44px; }
+  .pocket-palette { bottom: calc(52px + var(--push-bottom)); height: 46px; }
+  .desk-footer { bottom: calc(100px + var(--push-bottom)); }
+  .side-panel { bottom: calc(56px + var(--push-bottom)); }
+}
+
+/* Keep the dock measurable so folding or turning can still reflow it. */
+.tools-hidden .tool-dock { visibility: hidden; }
+.tools-hidden .desk-footer { display: contents; }
+.tools-hidden .desk-footer > :not(.canvas-actions),
+.tools-hidden :is(.toolbar, .desk-heading, .pocket-palette, .side-panel,
+  .panel-collapse-btn, .panel-overlay, .studio-scrub-rail, .zoom-controls, .paper-invitation),
+.view-adjusted .paper-invitation { display: none !important; }
+body.tools-hidden .canvas-area {
+  inset: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+  border-radius: 0;
+}
+.tools-hidden .desk-footer .canvas-actions {
+  position: fixed; right: var(--safe-right); bottom: calc(var(--safe-bottom) + 8px);
+}
+.tools-hidden .tools-toggle {
+  flex-direction: column; gap: 1px; min-width: 52px; padding: 5px 8px;
+  border-radius: 16px 0 0 16px; border-right: 0; font-size: 10px;
+}
+.tools-hidden .tools-hide { display: none; }
+.tools-hidden .tools-show { display: block; width: 25px; height: 25px; }
+@media (prefers-reduced-motion: no-preference) {
+  .tools-hidden .tools-toggle { animation: scrubRailIn 180ms var(--ease-sheet); }
+}
 .mode-kids #fullscreenBtn { display: none; }
 .template-item { font-family: var(--font-display); text-align: center; }
 .template-item:focus-visible { outline: 3px solid #6A85BA; outline-offset: 3px; }
@@ -409,17 +502,64 @@ button:focus-visible, input:focus-visible { scroll-margin: 8px; }
 .paper-choice__device { fill: #64705C; }
 .paper-choice__paper { fill: #FFF; }
 .paper-choice__arrows { fill: none; stroke: #6A8E72; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.resizing .paper-choice__space { height: 68px; }
+.resizing .paper-choice__space > * { transform: scale(.65); }
+.paper-choice[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--accent-ink); }
+.paper-resize { margin-top: 18px; display: grid; gap: 12px; text-align: center; }
+.paper-dimensions { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: 10px; }
+.paper-dimensions > span { line-height: 44px; }
+.paper-dimensions label { text-align: left; font: 800 13px var(--font-display); }
+.paper-dimensions input {
+  width: 100%; min-width: 0; height: 44px; margin-top: 4px; padding: 0 10px;
+  color: var(--text-primary); font: 700 16px var(--font-display); background: var(--bg-secondary);
+  border-radius: 12px; border: 1px solid var(--border-medium); user-select: text;
+}
+#paperSizeHint { font-size: 13px; }
+#paperSizeHint.error { color: #A34838; font-weight: 800; }
+.resize-apply {
+  min-height: 46px; border-radius: 14px; border: 0; cursor: pointer;
+  background: #51775F; color: white; font: 800 15px var(--font-display);
+}
 .mode-kids .studio-only { display: none; }
+@media (min-height: 501px) and (max-height: 640px) {
+  .resizing .modal__header { padding-block: 16px 12px; }
+  .resizing .modal__body { padding: 12px 18px; }
+  .resizing .paper-choice__space { height: 58px; }
+  .paper-resize { margin-top: 12px; gap: 8px; }
+}
 @media (max-height: 500px) {
   .paper-modal .modal__body { padding-top: 12px; padding-bottom: 12px; }
   .paper-choice__space { height: 84px; }
   .paper-choice__space svg { width: 76px; height: 76px; }
   .paper-choice__sheet { zoom: .85; }
+  #paperModal.resizing {
+    align-items: center;
+    padding: max(8px, var(--safe-top)) max(8px, var(--safe-right)) max(8px, var(--safe-bottom)) max(8px, var(--safe-left));
+  }
+  .resizing .paper-modal { max-width: 680px; max-height: 100%; padding: 0; }
+  .resizing .paper-modal::before { display: none; }
+  .resizing .modal__header { padding: 6px 18px; }
+  .resizing .modal__body {
+    display: grid; grid-template-columns: 1.1fr 1fr; padding: 12px 16px 16px; gap: 16px;
+  }
+  .resizing .paper-choices { gap: 8px; align-content: center; }
+  .mode-kids .resizing .paper-choices { grid-template-columns: 1fr 1fr; }
+  .resizing .paper-choice__space { height: 54px; }
+  .resizing .template-item__label { font-size: 11px; padding-inline: 0; }
+  .paper-resize { margin: 0; gap: 8px; align-content: center; }
+}
+@media (max-height: 500px) and (max-width: 519px) {
+  .resizing .modal__body { grid-template-columns: minmax(120px, .85fr) minmax(0, 1.15fr); gap: 12px; padding: 10px; }
+  .resizing .paper-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .resizing .paper-choice { min-height: 46px; padding: 0; }
+  .resizing .paper-choice__space { display: none; }
+  .paper-dimensions { gap: 4px; }
+  .paper-dimensions input { padding-inline: 4px; }
 }
 
 /* Smaller / Bigger stand in for the footer while a sticker is selected. */
 .desk-footer.has-sticker { justify-content: center; }
-.desk-footer.has-sticker > :not(.sticker-size) { display: none; }
+.desk-footer.has-sticker > :not(.sticker-size, .canvas-actions) { display: none; }
 .sticker-size { display: flex; gap: 10px; }
 .sticker-size__btn { min-width: 120px; height: 48px; padding: 0 16px; display: flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid #C9D9C2; border-radius: 15px; background: #E9EFE3; color: #496042; cursor: pointer; font: 800 13px var(--font-display); }
 .sticker-size__btn > span:first-child { font-size: 26px; line-height: 1; }
@@ -559,24 +699,29 @@ button:focus-visible, input:focus-visible { scroll-margin: 8px; }
   .paper-invitation:has(.starter-cards) h1 { margin: 0; }
   .starter-cards { margin-top: 8px; }
   .starter-card__preview { height: 40px; }
-  /* Studio: stay above the zoom pill */
-  .mode-studio .paper-invitation:not([hidden]):has(.starter-cards) { bottom: 88px; }
-}
-@media (max-width: 340px), (max-height: 340px) {
-  /* Too small for both: there is nothing to zoom into yet */
-  .mode-studio .paper-invitation:not([hidden]):has(.starter-cards) { bottom: 12px; }
-  .canvas-area:has(.paper-invitation:not([hidden]) .starter-cards) .zoom-controls { display: none; }
 }
 @media (max-width: 767px), (max-height: 500px) {
   .paper-invitation:has(.starter-cards) h1 { font-size: 17px; }
 }
 @media (max-height: 500px) and (min-width: 560px) {
   /* Short landscape: speak buttons sit beside their cards, saving a row */
+  .paper-invitation:not([hidden]):has(.starter-cards) { bottom: 70px; }
   .starter-cards, .starter-cards:has(> .starter-speak-btn ~ .starter-speak-btn) { display: flex; justify-content: center; align-items: stretch; gap: 6px; }
   .starter-cards > :where(:not(.starter-card, .starter-speak-btn)) { flex-direction: row; }
   .starter-card, .starter-cards > * > :where(.starter-card) { width: 76px; flex: 0 1 76px; }
-  /* The paper is scaled to ~0.92 on the shortest of these, so 44px on screen needs 48 */
-  .starter-speak-btn { width: 48px; height: 48px; min-width: 48px; }
+}
+@container (max-height: 250px) {
+  .paper-invitation:not([hidden]):has(.starter-cards) { top: 2px; }
+  .starter-card__prompt { display: none; }
+}
+@container (max-height: 206px) {
+  .paper-invitation:has(.starter-cards) h1 { display: none; }
+  .starter-cards { margin-top: 0; }
+  .starter-card__preview { height: 30px; }
+}
+@container (max-height: 145px) {
+  .starter-card__preview { display: none; }
+  .paper-invitation:not([hidden]):has(.starter-cards) { bottom: 2px; }
 }
 
 /* ── Phone header: six buttons, the brand gives way ────────── */
@@ -618,10 +763,10 @@ button:focus-visible, input:focus-visible { scroll-margin: 8px; }
 .studio-theme-toggle[aria-pressed="true"] { border-color: #A0BC93; background: #EFF4E7; color: #415D3E; }
 .mode-kids #section-studio-theme { display: none; }
 
-/* ── Collapsible panel and scrub rail (Studio, docked panel) ── */
+/* ── Collapsible panel, with a quick brush rail in Studio ── */
 .panel-collapse-btn, .studio-scrub-rail { display: none; }
 @media (min-width: 768px) and (min-height: 501px) {
-  .mode-studio .panel-collapse-btn {
+  .panel-collapse-btn {
     display: flex; align-items: center; justify-content: center;
     position: absolute; z-index: 105; top: calc(var(--header-h) + 14px); right: calc(26px + var(--push-right)); width: 44px; height: 44px; padding: 0;
     border: 1px solid #E8E9DF; border-radius: 14px; background: #FEFDFB; color: #626B5D; cursor: pointer;
@@ -634,16 +779,17 @@ button:focus-visible, input:focus-visible { scroll-margin: 8px; }
   #section-symmetry .shape-grid--labeled { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .panel-collapse-btn svg, .scrub-btn svg { overflow: visible; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
   .panel-collapse-btn[aria-expanded="false"] svg { transform: rotate(180deg); }
-  .mode-studio:not(.panel-collapsed) .desk-heading { padding-right: 54px; }
+  body:not(.panel-collapsed) .desk-heading, .mode-kids.panel-collapsed .desk-heading { padding-right: 54px; }
 
   /* Only compositor properties move; visibility waits for the slide to end
      so the hidden panel also leaves the tab order */
-  .mode-studio .side-panel {
+  .side-panel {
     transition: transform 300ms var(--ease-sheet), opacity var(--duration-normal) var(--ease-sheet), visibility 0s linear;
   }
   body.mode-studio.panel-collapsed { --desk-right: 96px; }
-  .mode-studio.panel-collapsed .panel-collapse-btn { transform: none; }
-  .mode-studio.panel-collapsed .side-panel {
+  body.mode-kids.panel-collapsed { --desk-right: 26px; }
+  .panel-collapsed .panel-collapse-btn { transform: none; }
+  .panel-collapsed .side-panel {
     transform: translateX(calc(100% + 40px + var(--push-right))); visibility: hidden;
     transition: transform 300ms var(--ease-sheet), opacity var(--duration-normal) var(--ease-sheet), visibility 0s linear 300ms;
   }
@@ -672,7 +818,7 @@ button:focus-visible, input:focus-visible { scroll-margin: 8px; }
   .scrub-slider::-moz-range-thumb { width: 22px; height: 12px; border: 3px solid #FFF; border-radius: 9px; background: #5F8267; box-shadow: 0 0 0 1px #5F8267, 0 2px 6px #3D443333; }
   .scrub-slider:focus-visible { outline: 3px solid #6A85BA; outline-offset: -2px; border-radius: 12px; }
   @media (hover: hover) {
-    .mode-studio .panel-collapse-btn:hover, .scrub-btn:hover { background: #EEEEE5; }
+    .panel-collapse-btn:hover, .scrub-btn:hover { background: #EEEEE5; }
   }
 }
 @keyframes scrubRailIn { from { opacity: 0; transform: translateX(16px); } }
@@ -846,6 +992,8 @@ body.mode-studio.theme-slate {
 .mode-studio.theme-slate .tool-variant-popover,
 .mode-studio.theme-slate .text-input-popup,
 .mode-studio.theme-slate .zoom-controls { background: #272A30; border-color: #FFFFFF1F; }
+.mode-studio.theme-slate .tools-toggle { background: #34503F; color: #F3F4F0; border-color: #6F9E80; }
+.mode-studio.theme-slate #paperSizeHint.error { color: #FFBCAD; }
 .mode-studio.theme-slate .tool-variant-popover .tool-btn:not(.active) { background: #2F333B; }
 .mode-studio.theme-slate .tool-variant-popover .tool-btn.active { border-color: #9FD3B2; }
 .mode-studio.theme-slate .variant-swatch { --edge: #F3F4F08C; }

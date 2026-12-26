@@ -110,6 +110,12 @@
   assert(ink() === inkDrawn && picture() === drawn, 'The picture itself keeps every pixel, and its shape until the new paper is used');
   assert(cm.getRevision() === revision && undoCount() === 1, 'Turning is neither a change nor an undo step');
   const wide = size();
+  click('#btn-resize');
+  assert(same([$('#paperWidth').valueAsNumber, $('#paperHeight').valueAsNumber], tall),
+    'Resize starts with the saved picture size, without spare paper from rotation');
+  click('[data-paper="1:1"]');
+  assert($('#paperWidth').valueAsNumber === Math.max(...tall), 'Square fits the picture without extra margins');
+  click('#paperClose');
   await turn(TALL);
   assert(same(size(), tall) && picture() === drawn, 'Turning back gives the same paper', size());
   for (let i = 0; i < 3; i++) { await turn(WIDE, 260); await turn(TALL, 260); }
@@ -301,6 +307,12 @@
   await waitFor(() => cm.getOutlineLayer()?.visible, 'the coloring page');
   const walls = () => cm.getOutlineMask().reduce((n, wall) => n + wall, 0);
   const lines = walls(), page = picture();
+  const coloringSize = size();
+  cm.resizePaper(coloringSize[0] + 32, coloringSize[1] + 32);
+  assert(walls() === lines, 'A larger sheet keeps the coloring page and its mask');
+  cm.resizePaper(...coloringSize);
+  assert(walls() === lines, 'Removing blank borders keeps the coloring page');
+  cm.resizePaper();
   await turn(WIDE);
   assert(walls() === lines && cm.getOutlineMask().length === layerPixels().data.length && coverage() > .9, 'A coloring page gets paper beside it, lines and all');
   assert(picture() === page, 'and is still the same page');
@@ -310,6 +322,70 @@
   assert(cm.getOutlineLayer().magicLines, 'Magic Lines stays on');
   await turn(TALL);
   assert(walls() === lines, 'The lines survive turning back');
+  // ── Resize the current picture, including work that is not visible ──
+  await fresh();
+  cm.resizePaper(400, 400);
+  await turn(WIDE);
+  assert(same(size(), [400, 400]) && !cm.isDirty(), 'A blank custom sheet survives a turn');
+  await turn(TALL);
+  stroke([.35, .35], [.65, .65]);
+  const first = picture();
+  const extra = cm.addLayer('Details');
+  stroke([.35, .65], [.65, .35]);
+  const cross = picture();
+  cm.holdSticker(cm.newSticker('⭐', 180, 210, 36, 1));
+  cm.releaseSticker(true);
+  const withSticker = cm.snapshotProject(), all = picture();
+  const steps = undoCount();
+  cm.resizePaper(451, 463);
+  const larger = cm.snapshotProject();
+  assert(larger.width === 451 && larger.height === 463 && larger.layers.length === 2 &&
+    near(larger.stickers[0], { x: 205.5, y: 241.5 }, 1) && undoCount() === steps,
+    'Resize adds paper around the layers and sticker without adding ink');
+  assert(larger.layers.every((l, i) => l.image !== withSticker.layers[i].image),
+    'A larger project replaces every cached layer PNG');
+  cm.resizePaper(400, 400);
+  assert(picture() === all && same(cm.snapshotProject(), withSticker), 'Growing then shrinking is pixel exact');
+  cm.undo();
+  assert(picture() === cross, 'Undo still removes only the sticker');
+  cm.undo();
+  assert(picture() === first, 'Then just the second layer stroke');
+  cm.redo();
+  cm.redo();
+  assert(picture() === all, 'Redo puts both back on the same pixels');
+
+  const refusesCrop = why => {
+    const current = cm.getRevision(), full = picture(), history = cm.getHistoryStats();
+    let message;
+    try { cm.resizePaper(240, 240); } catch (error) { message = error.message; }
+    assert(message?.includes('cut off') && same(size(), [400, 400]) && current === cm.getRevision() &&
+      picture() === full && same(cm.getHistoryStats(), history), 'A rejected resize preserves ' + why);
+  };
+  stroke([.04, .5], [.08, .55]);
+  cm.setLayerVisible(extra.id, false);
+  refusesCrop('hidden ink');
+  cm.setLayerVisible(extra.id, true);
+  cm.undo();
+  refusesCrop('ink in a redo step');
+  cm.holdSticker(cm.newSticker('⭐', 40, 200, 36, 1));
+  cm.releaseSticker(true);
+  refusesCrop('an edge sticker');
+  cm.undo();
+  refusesCrop('a sticker in a redo step');
+  cm.commitProject(await cm.prepareProject(larger));
+  assert(same(size(), [451, 463]) && same(cm.snapshotProject(), larger), 'Reopening keeps custom dimensions and layers');
+  cm.resizePaper(240, 240);
+  assert(same(size(), [240, 240]), 'Unused paper can be trimmed');
+
+  if (studio) {
+    await fresh();
+    cm.resizePaper(400, 400);
+    click('#tool-shape');
+    stroke([.3, .3], [.6, .5]);
+    cm.resizePaper(512, 448);
+    const handles = window.Tools.Shape.getPendingHandles();
+    assert(handles && near(handles.center, inkCentre(), 3), 'Explicit resizing keeps adjustable shapes in place');
+  }
 
   // ── Growing has a limit ──────────────────────────────────
   await fresh();

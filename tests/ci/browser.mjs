@@ -6,6 +6,7 @@ import { extname } from 'node:path';
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import { parentGateChecks } from './parent-gate.mjs';
+import { canvasViewChecks } from './canvas-view.mjs';
 
 process.chdir(import.meta.dirname);
 const types = { '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.html': 'text/html', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2' };
@@ -203,6 +204,19 @@ try {
 
   // Folding needs real viewport changes and real touches, and recovery needs reloads.
   for (const mode of ['kids', 'studio']) {
+    job('canvas-view ' + mode, async () => {
+      const { context, page, errors } = await session(390, 844, mode, true, {
+        isMobile: true, hasTouch: true, deviceScaleFactor: mode === 'kids' ? 2 : 2.625, reducedMotion: 'reduce'
+      });
+      try {
+        assert((await page.reload()).fromServiceWorker());
+        await canvasViewChecks(page);
+        assert.deepEqual(errors, []);
+      } finally {
+        await context.close();
+      }
+    });
+
     job('desk-safety ' + mode, async () => {
       const { context, page, errors } = await session(466, 678, mode, false);
       const cdp = await context.newCDPSession(page);

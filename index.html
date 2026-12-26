@@ -10,8 +10,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <title>Rainbow Attic ✨</title>
-  <link rel="stylesheet" href="styles.css?v=19">
-  <link rel="stylesheet" href="studio.css?v=12">
+  <link rel="stylesheet" href="styles.css?v=20">
+  <link rel="stylesheet" href="studio.css?v=13">
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-title" content="Rainbow Attic">
@@ -53,10 +53,11 @@
         <button class="tool-btn" id="btn-more" aria-label="More actions" data-tooltip="More" aria-expanded="false" aria-controls="actionPopover">•••</button>
       </div>
     </header>
-    <nav class="tool-dock" aria-label="Art tools"><span class="dock-caption">LET’S MAKE</span><div class="toolbar__tools" role="group" aria-label="Tools"><button class="family-btn dock-tool active" id="family-draw" data-family="draw" aria-label="Brush" aria-pressed="true" aria-haspopup="true" aria-expanded="false" aria-controls="toolVariantPopover"><svg class="studio-icon " aria-hidden="true"><use href="#icon-brush"/></svg><span class="family-btn__label">Brush</span></button><button class="tool-btn dock-tool" id="dock-crayon" data-tool="crayon" aria-label="Crayon" aria-pressed="false"><svg class="studio-icon " aria-hidden="true"><use href="#icon-crayon"/></svg><span class="family-btn__label">Crayon</span></button><button class="family-btn dock-tool" id="family-magic" data-family="magic" aria-label="Magic" aria-pressed="false" aria-haspopup="true" aria-expanded="false" aria-controls="toolVariantPopover"><svg class="studio-icon " aria-hidden="true"><use href="#icon-rainbow"/></svg><span class="family-btn__label">Magic</span></button><button class="family-btn dock-tool" id="family-make" data-family="make" aria-label="Stickers" aria-pressed="false" aria-haspopup="true" aria-expanded="false" aria-controls="toolVariantPopover"><svg class="studio-icon " aria-hidden="true"><use href="#icon-sticker"/></svg><span class="family-btn__label">Stickers</span></button><button class="tool-btn dock-tool" id="dock-shapes" data-tool="shape" aria-label="Shapes" aria-pressed="false"><svg class="studio-icon " aria-hidden="true"><use href="#icon-shapes"/></svg><span class="family-btn__label">Shapes</span></button><button class="family-btn dock-tool" id="family-fill" data-family="fill" aria-label="Fill" aria-pressed="false"><svg class="studio-icon " aria-hidden="true"><use href="#icon-fill"/></svg><span class="family-btn__label">Fill</span></button><button class="family-btn dock-tool" id="family-eraser" data-family="eraser" aria-label="Eraser" aria-pressed="false"><svg class="studio-icon " aria-hidden="true"><use href="#icon-eraser"/></svg><span class="family-btn__label">Eraser</span></button></div><span class="dock-flower" aria-hidden="true">✿</span></nav>
+    <nav class="tool-dock" id="toolDock" aria-label="Art tools"><span class="dock-caption">LET’S MAKE</span><div class="toolbar__tools" role="group" aria-label="Tools"><button class="family-btn dock-tool active" id="family-draw" data-family="draw" aria-label="Brush" aria-pressed="true" aria-haspopup="true" aria-expanded="false" aria-controls="toolVariantPopover"><svg class="studio-icon " aria-hidden="true"><use href="#icon-brush"/></svg><span class="family-btn__label">Brush</span></button><button class="tool-btn dock-tool" id="dock-crayon" data-tool="crayon" aria-label="Crayon" aria-pressed="false"><svg class="studio-icon " aria-hidden="true"><use href="#icon-crayon"/></svg><span class="family-btn__label">Crayon</span></button><button class="family-btn dock-tool" id="family-magic" data-family="magic" aria-label="Magic" aria-pressed="false" aria-haspopup="true" aria-expanded="false" aria-controls="toolVariantPopover"><svg class="studio-icon " aria-hidden="true"><use href="#icon-rainbow"/></svg><span class="family-btn__label">Magic</span></button><button class="family-btn dock-tool" id="family-make" data-family="make" aria-label="Stickers" aria-pressed="false" aria-haspopup="true" aria-expanded="false" aria-controls="toolVariantPopover"><svg class="studio-icon " aria-hidden="true"><use href="#icon-sticker"/></svg><span class="family-btn__label">Stickers</span></button><button class="tool-btn dock-tool" id="dock-shapes" data-tool="shape" aria-label="Shapes" aria-pressed="false"><svg class="studio-icon " aria-hidden="true"><use href="#icon-shapes"/></svg><span class="family-btn__label">Shapes</span></button><button class="family-btn dock-tool" id="family-fill" data-family="fill" aria-label="Fill" aria-pressed="false"><svg class="studio-icon " aria-hidden="true"><use href="#icon-fill"/></svg><span class="family-btn__label">Fill</span></button><button class="family-btn dock-tool" id="family-eraser" data-family="eraser" aria-label="Eraser" aria-pressed="false"><svg class="studio-icon " aria-hidden="true"><use href="#icon-eraser"/></svg><span class="family-btn__label">Eraser</span></button></div><span class="dock-flower" aria-hidden="true">✿</span></nav>
     <!-- Overflow popover for secondary actions (phones) -->
     <div class="action-popover" id="actionPopover" role="group" aria-label="More actions">
       <div id="actionsSecondary" class="toolbar__actions-secondary">
+        <button type="button" class="tool-btn" id="btn-resize" aria-label="Resize canvas" aria-haspopup="dialog" aria-controls="paperModal">📐</button>
         <button class="tool-btn" id="btn-share" aria-label="Export or share drawing">📤</button>
         <button class="tool-btn" id="btn-photo" aria-label="Add a photo to draw on">📷</button>
         <button class="tool-btn" id="btn-print" aria-label="Print drawing">🖨️</button>
@@ -325,8 +326,8 @@
     </aside>
 
     <div class="desk-heading"><span class="artwork-name">My masterpiece <span aria-hidden="true">✧</span></span><span class="save-status" id="saveStatus" role="status">Let’s make something!</span></div>
-    <!-- Studio, docked panel only: fold the panel away for more paper -->
-    <button type="button" class="panel-collapse-btn" id="panelCollapseBtn" aria-label="Collapse studio panel" aria-expanded="true"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m7 6 6 6-6 6m6-12 6 6-6 6"/></svg></button>
+    <!-- Fold the docked panel away for more paper -->
+    <button type="button" class="panel-collapse-btn" id="panelCollapseBtn" aria-label="Hide colors and options" aria-expanded="true" aria-controls="sidePanel"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m7 6 6 6-6 6m6-12 6 6-6 6"/></svg></button>
     <!-- Stands in for the folded panel: color, brush size and opacity -->
     <div class="studio-scrub-rail" id="studioScrubRail" role="region" aria-label="Quick brush size and opacity">
       <button type="button" class="scrub-btn" id="scrubColorBtn" aria-label="Expand panel for colors"><span class="scrub-swatch" aria-hidden="true"></span></button>
@@ -336,30 +337,35 @@
     </div>
     <!-- ===== Canvas Area ===== -->
     <main class="canvas-area" id="canvasArea">
-      <div class="canvas-container" id="canvasContainer">
-        <!-- Canvas elements created by JS -->
-        <div class="paper-invitation" id="paperInvitation" aria-hidden="true">
-          <svg viewBox="0 0 240 145" class="invitation-doodle">
-            <path d="M41 103c-18-37 4-53 20-26 14 24 27 22 35-5 12-39 29-16 35 3" stroke="#D6CBEA" stroke-width="11" fill="none" stroke-linecap="round"/>
-            <g transform="translate(136 6) rotate(19 24 54)"><path d="m11 33 13-27 13 27v83H11Z" fill="#AAC6B0"/><path d="m19 17 5-11 6 11Z" fill="#678A72"/><path d="M11 46h26v48H11Z" fill="#D3E2CC"/><path d="M12 51h24M12 88h24" stroke="#91AF96" stroke-width="3"/></g>
-            <path d="m50 35 3-10 3 10 10 3-10 3-3 10-3-10-10-3Z" fill="#EBC875"/><path d="m204 93 2-8 3 8 8 3-8 2-3 8-2-8-8-2Z" fill="#D7BADB"/>
-            <path d="M40 127q78 5 160-1" stroke="#EEEAE3" stroke-width="3" fill="none" stroke-linecap="round"/>
-          </svg>
-          <h1>What will you make today?</h1><p>Pick a color. Let your imagination play.</p>
-        </div>
-      </div>
-
-      <!-- Zoom Controls -->
-      <div class="zoom-controls" id="zoomControls" role="group" aria-label="Zoom and fullscreen">
-        <button class="zoom-btn" id="zoomOut" data-tooltip="Zoom Out" aria-label="Zoom out">−</button>
-        <span class="zoom-level" id="zoomLevel">100%</span>
-        <button class="zoom-btn" id="zoomIn" data-tooltip="Zoom In" aria-label="Zoom in">+</button>
-        <button class="zoom-btn" id="zoomReset" data-tooltip="Reset" aria-label="Reset zoom">⟲</button>
-        <button class="zoom-btn fullscreen-btn" id="fullscreenBtn" type="button" data-tooltip="Fullscreen" aria-label="Fullscreen">⛶</button>
+      <div class="canvas-container" id="canvasContainer"></div>
+      <div class="paper-invitation" id="paperInvitation" aria-hidden="true">
+        <svg viewBox="0 0 240 145" class="invitation-doodle">
+          <path d="M41 103c-18-37 4-53 20-26 14 24 27 22 35-5 12-39 29-16 35 3" stroke="#D6CBEA" stroke-width="11" fill="none" stroke-linecap="round"/>
+          <g transform="translate(136 6) rotate(19 24 54)"><path d="m11 33 13-27 13 27v83H11Z" fill="#AAC6B0"/><path d="m19 17 5-11 6 11Z" fill="#678A72"/><path d="M11 46h26v48H11Z" fill="#D3E2CC"/><path d="M12 51h24M12 88h24" stroke="#91AF96" stroke-width="3"/></g>
+          <path d="m50 35 3-10 3 10 10 3-10 3-3 10-3-10-10-3Z" fill="#EBC875"/><path d="m204 93 2-8 3 8 8 3-8 2-3 8-2-8-8-2Z" fill="#D7BADB"/>
+          <path d="M40 127q78 5 160-1" stroke="#EEEAE3" stroke-width="3" fill="none" stroke-linecap="round"/>
+        </svg>
+        <h1>What will you make today?</h1><p>Pick a color. Let your imagination play.</p>
       </div>
     </main>
 
-    <footer class="desk-footer"><span class="desk-note"><span aria-hidden="true">♡</span> There’s no wrong way to make art.</span><button class="idea-button" id="ideaButton" aria-label="Give me a drawing idea"><span aria-hidden="true" id="ideaEmoji">💡</span><span id="ideaText">Need an idea?</span><span class="idea-shuffle" aria-hidden="true">⤨</span></button>
+    <footer class="desk-footer">
+      <div class="canvas-actions">
+        <div class="zoom-controls" id="zoomControls" role="group" aria-label="Canvas view">
+          <button type="button" class="zoom-btn" id="zoomOut" data-tooltip="Zoom out (−)" aria-label="Zoom out" aria-describedby="zoomLevel" aria-keyshortcuts="-">−</button>
+          <span class="zoom-level" id="zoomLevel">100%</span>
+          <button type="button" class="zoom-btn" id="zoomIn" data-tooltip="Zoom in (+)" aria-label="Zoom in" aria-describedby="zoomLevel" aria-keyshortcuts="Plus">+</button>
+          <button type="button" class="zoom-btn" id="zoomReset" data-tooltip="Fit canvas (0)" aria-label="Fit canvas" aria-keyshortcuts="0">Fit</button>
+          <button type="button" class="zoom-btn fullscreen-btn" id="fullscreenBtn" data-tooltip="Fullscreen" aria-label="Fullscreen">⛶</button>
+        </div>
+        <button type="button" class="tools-toggle" id="toolsToggle" aria-expanded="true"
+                aria-controls="toolbar toolDock sidePanel pocketPalette zoomControls studioScrubRail" aria-keyshortcuts="&#92;">
+          <svg class="tools-hide" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10 5a11 11 0 0 1 12 7 15 15 0 0 1-3 4M6 6a15 15 0 0 0-4 6c3 6 9 9 16 6m-9-9a4 4 0 0 0 6 6"/></svg>
+          <svg class="tools-show" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-palette"/></svg>
+          <span id="toolsToggleLabel">Hide tools</span>
+        </button>
+      </div>
+      <span class="desk-note"><span aria-hidden="true">♡</span> There’s no wrong way to make art.</span><button class="idea-button" id="ideaButton" aria-label="Give me a drawing idea"><span aria-hidden="true" id="ideaEmoji">💡</span><span id="ideaText">Need an idea?</span><span class="idea-shuffle" aria-hidden="true">⤨</span></button>
       <!-- Takes the footer's place while a sticker is selected -->
       <div class="sticker-size" id="stickerSize" role="group" aria-label="Selected sticker" hidden>
         <button class="sticker-size__btn" id="stickerSmaller" type="button" aria-label="Smaller sticker"><span aria-hidden="true">−</span><span class="sticker-size__label">Smaller</span></button>
@@ -402,11 +408,11 @@
       </div>
     </div>
 
-    <!-- ===== New Paper Modal ===== -->
+    <!-- ===== New paper and resizing the current canvas ===== -->
     <div class="modal-overlay" id="paperModal" role="dialog" aria-modal="true" aria-labelledby="paperTitle">
       <div class="modal paper-modal">
         <div class="modal__header">
-          <h2 class="modal__title" id="paperTitle"><span aria-hidden="true">📄</span> Pick your paper</h2>
+          <h2 class="modal__title" id="paperTitle"><span aria-hidden="true">📄</span> <span id="paperAction">Pick your paper</span></h2>
           <button class="modal__close" id="paperClose" aria-label="Keep drawing">✕</button>
         </div>
         <div class="modal__body">
@@ -437,6 +443,15 @@
               <span class="template-item__label">Extra wide</span>
             </button>
           </div>
+          <form class="paper-resize" id="paperResize" hidden>
+            <div class="paper-dimensions">
+              <label>Width<input id="paperWidth" type="number" inputmode="numeric" required min="220" max="4000"></label>
+              <span aria-hidden="true">×</span>
+              <label>Height<input id="paperHeight" type="number" inputmode="numeric" required min="220" max="4000"></label>
+            </div>
+            <p id="paperSizeHint" role="status"></p>
+            <button type="submit" class="resize-apply">Resize canvas</button>
+          </form>
         </div>
       </div>
     </div>
@@ -474,7 +489,9 @@
           <section class="grownups-section">
             <h3>Two ways to play</h3>
             <p><strong>🧸 Little Artist:</strong> simple. Big buttons and a small set of tools.<br>
-               <strong>🎛️ Studio Artist:</strong> all the tools, plus layers, zoom and opacity.</p>
+               <strong>🎛️ Studio Artist:</strong> all the tools, plus layers and opacity.</p>
+            <p>In both modes, pinch to zoom or drag with two fingers to move the paper.
+              Tap Fit to see the whole picture. Hide tools gives you more room to draw.</p>
             <button class="grownups-btn" id="grownupsPickMode" type="button">🎨 Choose who's drawing again</button>
           </section>
           <section class="grownups-section">
@@ -525,7 +542,7 @@
 
   <!-- Scripts -->
   <script src="js/native.js?v=2"></script>
-  <script src="js/canvas-manager.js?v=18"></script>
+  <script src="js/canvas-manager.js?v=19"></script>
   <script src="js/stickers.js?v=6"></script>
   <script src="js/tools/paintbrush.js?v=6"></script>
   <script src="js/tools/pencil.js?v=6"></script>
@@ -540,7 +557,7 @@
   <script src="js/tools/eraser.js?v=6"></script>
   <script src="js/tools/fill.js?v=6"></script>
   <script src="js/tools/eyedropper.js?v=2"></script>
-  <script src="js/tools/shape.js?v=8"></script>
+  <script src="js/tools/shape.js?v=9"></script>
   <script src="js/tools/spray.js?v=4"></script>
   <script src="js/tools/glow-brush.js?v=4"></script>
   <script src="js/tools/text.js?v=3"></script>
@@ -549,13 +566,13 @@
   <script src="js/gallery.js?v=10"></script>
   <script src="js/cloud.js?v=3"></script>
   <script src="js/layers.js?v=8"></script>
-  <script src="js/zoom.js?v=9"></script>
+  <script src="js/zoom.js?v=10"></script>
   <script src="js/templates.js?v=7"></script>
   <script src="js/audio.js?v=7"></script>
   <script src="js/paint-mixer.js?v=1"></script>
   <script src="js/starter-cards.js?v=1"></script>
   <script src="js/parent-gate.js?v=1"></script>
-  <script src="js/app.js?v=34"></script>
+  <script src="js/app.js?v=35"></script>
   <script src="js/pwa.js?v=2"></script>
 </body>
 </html>
