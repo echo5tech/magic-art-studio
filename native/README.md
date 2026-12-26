@@ -191,14 +191,38 @@ enough. Do this in a folder outside the repository.
 If the upload succeeded but submission failed, use **TestFlight existing build**
 on `master` with the exact version and build number from the release summary.
 Leave **Submit to Families** unchecked for a read-only check. Select it to
-finish an interrupted submission or submit a build uploaded separately, such
-as from Xcode. Separate uploads do not trigger the GitHub release workflow.
-This action uses the same protected environment and never signs or reuploads.
+finish an interrupted submission or submit a specific build immediately. This
+action uses the same protected environment and never signs or reuploads.
 Rerunning **iOS release** would produce a different build.
 
 Resolve any missing compliance information, Apple rejection or review limit
 in App Store Connect before retrying. The workflow never cancels another
 review, changes the public link or submits an internal-only build.
+
+### Uploads from Xcode, Transporter and other services
+
+**Families TestFlight uploads** checks App Store Connect every 15 minutes and
+can also be run by hand on `master`. It looks for unexpired, validated iOS
+uploads since `TESTFLIGHT_FROM`. It waits until each upload is five minutes old
+to give the release workflow time to add custom notes. It checks Apple's state
+again on every run, including after a missed run or a temporary failure.
+Already configured builds require no writes. A build marked **TestFlight
+Internal Only** cannot go to Families.
+
+This check uses a separate GitHub environment called `testflight-families`.
+Restrict it to the branch `master`, with no tag patterns. It needs the same
+two app and group variables as above and a UTC start time in `TESTFLIGHT_FROM`
+(format `YYYY-MM-DDTHH:MM:SSZ`). Set the three `APP_STORE_CONNECT_*` secrets
+using a separate App Manager team key. Do not put the signing certificate,
+password, provisioning profile or protected release key in this environment.
+Apple team keys cover all apps on the team. The script checks the bundle ID,
+app and group before submitting a build.
+
+Set the **repository** variable `FAMILIES_SCAN_ENABLED` to `true` to turn on
+the check or `false` to pause it. A pause doesn't stop **iOS release** from
+submitting its own builds. GitHub may delay scheduled runs and can disable
+schedules after 60 days without activity in a public repository. To resume,
+open the workflow under Actions, enable it and run it once.
 
 ## Try on real devices
 

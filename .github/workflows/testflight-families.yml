@@ -1,0 +1,43 @@
+name: Families TestFlight uploads
+
+# Catch valid iOS builds uploaded outside the GitHub release job. This uses
+# its own branch-restricted credentials and has no signing files.
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testflight-families-uploads
+  cancel-in-progress: false
+
+jobs:
+  distribute:
+    name: Check for new iOS uploads
+    if: github.ref == 'refs/heads/master' && vars.FAMILIES_SCAN_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    environment:
+      name: testflight-families
+      deployment: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: native/ci
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - name: Submit eligible uploads to Families
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          APP_ID: ${{ vars.APP_STORE_APP_ID }}
+          GROUP_ID: ${{ vars.TESTFLIGHT_FAMILIES_GROUP_ID }}
+          TESTFLIGHT_FROM: ${{ vars.TESTFLIGHT_FROM }}
+        run: node native/ci/testflight.mjs --scan

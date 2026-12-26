@@ -38,6 +38,33 @@ export function appleClient({ KEY_ID, ISSUER_ID, PRIVATE_KEY }, send = fetch) {
   };
 }
 
+// Retry transient reads. An interrupted write is only retried by starting
+// another run, which first checks whether Apple already applied it.
+function reader(api, wait) {
+  return async path => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await api('GET', path);
+      } catch (error) {
+        const transient = error.status === 429 || error.status >= 500 ||
+          error.name === 'TimeoutError' || error.cause?.code?.startsWith('UND_ERR_');
+        if (!transient || attempt >= 3) throw error;
+        await wait(10000 * (attempt + 1));
+      }
+    }
+  };
+}
+
+async function checkGroup(get, { APP_ID, GROUP_ID }) {
+  required(/^\d+$/.test(APP_ID) && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(GROUP_ID),
+    'Check APP_STORE_APP_ID and TESTFLIGHT_FAMILIES_GROUP_ID in the GitHub environment');
+  const group = await get('betaGroups/' + GROUP_ID + '?include=app&fields[apps]=bundleId');
+  const app = group.included?.find(item => item.type === 'apps');
+  required(group.data.id === GROUP_ID && group.data.attributes.name === 'Families' &&
+    group.data.attributes.isInternalGroup === false && app?.id === APP_ID &&
+    app.attributes.bundleId === 'net.saturnhq.artstudio', 'Expected the external Families group for Rainbow Attic');
+}
+
 // One build only. Build numbers can be reused across marketing versions.
 async function readBuild(get, { APP_ID, VERSION, BUILD, GROUP_ID }) {
   const query = new URLSearchParams({
@@ -77,32 +104,13 @@ async function readBuild(get, { APP_ID, VERSION, BUILD, GROUP_ID }) {
 }
 
 export async function distribute(env, api, submit = false, wait = sleep) {
-  const { APP_ID, VERSION, BUILD, GROUP_ID, WHAT_TO_TEST } = env;
+  const { VERSION, BUILD, GROUP_ID, WHAT_TO_TEST } = env;
   const notes = WHAT_TO_TEST?.trim() || DEFAULT_NOTES;
-  required(/^\d+$/.test(APP_ID) && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(GROUP_ID),
-    'Check APP_STORE_APP_ID and TESTFLIGHT_FAMILIES_GROUP_ID in the app-store environment');
   const validNumber = value => /^\d+(?:\.\d+){0,2}$/.test(value);
   required(validNumber(VERSION) && validNumber(BUILD), 'Specify an exact numeric version and build');
   required(notes.length <= 4000, 'What to Test exceeds 4,000 characters');
-  // Retry transient reads. An interrupted write is only retried by starting
-  // another run, which first checks whether Apple already applied it.
-  async function get(path) {
-    for (let attempt = 0; ; attempt++) {
-      try {
-        return await api('GET', path);
-      } catch (error) {
-        const transient = error.status === 429 || error.status >= 500 ||
-          error.name === 'TimeoutError' || error.cause?.code?.startsWith('UND_ERR_');
-        if (!transient || attempt >= 3) throw error;
-        await wait(10000 * (attempt + 1));
-      }
-    }
-  }
-  const group = await get('betaGroups/' + GROUP_ID + '?include=app&fields[apps]=bundleId');
-  const app = group.included?.find(item => item.type === 'apps');
-  required(group.data.id === GROUP_ID && group.data.attributes.name === 'Families' &&
-    group.data.attributes.isInternalGroup === false && app?.id === APP_ID &&
-    app.attributes.bundleId === 'net.saturnhq.artstudio', 'Expected the external Families group for Rainbow Attic');
+  const get = reader(api, wait);
+  await checkGroup(get, env);
 
   // Re-read Apple's state after each set of writes. Never send a second review
   // request just because the first one has not appeared in a read yet.
@@ -120,7 +128,7 @@ export async function distribute(env, api, submit = false, wait = sleep) {
     }
   }
 
-  let buildId;
+  let buildId = env.EXPECTED_BUILD_ID;
   for (let attempt = 0; attempt < 31; attempt++) {
     if (attempt) await wait(10000);
     const build = await readBuild(get, env);
@@ -165,11 +173,74 @@ export async function distribute(env, api, submit = false, wait = sleep) {
   throw new Error('Timed out waiting for Apple to confirm TestFlight distribution. Check the existing build.');
 }
 
+// Pick up uploads from Xcode, Transporter and other services. Re-scan the
+// unexpired window so a delayed build or a missed run is picked up next time.
+export async function scan(env, api, wait = sleep, now = Date.now()) {
+  const start = Date.parse(env.TESTFLIGHT_FROM);
+  required(Number.isFinite(start) && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(env.TESTFLIGHT_FROM),
+    'Set TESTFLIGHT_FROM to the UTC time when automatic distribution started');
+  const get = reader(api, wait);
+  await checkGroup(get, env);
+  const query = new URLSearchParams({
+    'filter[app]': env.APP_ID, 'filter[preReleaseVersion.platform]': 'IOS',
+    'filter[expired]': 'false', 'filter[processingState]': 'VALID',
+    'filter[buildAudienceType]': 'APP_STORE_ELIGIBLE',
+    include: 'preReleaseVersion,buildBetaDetail,betaGroups', 'limit[betaGroups]': '50',
+    sort: '-uploadedDate', limit: '100'
+  });
+  const candidates = new Map();
+  let blocked = 0;
+  for (;;) {
+    const { data, included = [], links } = await get('builds?' + query);
+    const lookup = new Map(included.map(item => [item.type + '/' + item.id, item.attributes]));
+    let older = false;
+    for (const { id, attributes: build, relationships } of data) {
+      const uploaded = Date.parse(build.uploadedDate);
+      required(Number.isFinite(uploaded), 'Build has no upload date');
+      if (uploaded < start) { older = true; continue; }
+      // Give the release job first chance to apply its own What to Test text.
+      if (now - uploaded < 5 * 60 * 1000 || build.expired || build.processingState !== 'VALID' ||
+          build.buildAudienceType !== 'APP_STORE_ELIGIBLE') continue;
+      const release = lookup.get('preReleaseVersions/' + relationships.preReleaseVersion?.data?.id);
+      const detail = lookup.get('buildBetaDetails/' + relationships.buildBetaDetail?.data?.id);
+      required(release && detail, 'Missing TestFlight build information');
+      if (release.platform !== 'IOS') continue;
+      const state = detail.externalBuildState;
+      if (state !== 'READY_FOR_BETA_SUBMISSION') {
+        if (![...approved, ...pending].includes(state)) { blocked++; continue; }
+        const assigned = relationships.betaGroups?.data?.some(group => group.id === env.GROUP_ID);
+        if (assigned && detail.autoNotifyEnabled) continue;
+      }
+      candidates.set(id, { VERSION: release.version, BUILD: build.version, EXPECTED_BUILD_ID: id });
+    }
+    if (older || !links?.next) break;
+    // Only use the pagination cursor. Keep the Apple host and app filters fixed.
+    const cursor = new URL(links.next).searchParams.get('cursor');
+    required(cursor && cursor !== query.get('cursor'), 'Invalid build pagination cursor');
+    query.set('cursor', cursor);
+  }
+  const results = [];
+  let failed = 0;
+  for (const target of [...candidates.values()].reverse()) {
+    try {
+      results.push(await distribute({ ...env, ...target }, api, true, wait));
+    } catch (error) {
+      // One build awaiting attention must not prevent other uploads from being tested.
+      console.error('TestFlight build', target.BUILD, error.message);
+      failed++;
+    }
+  }
+  if (blocked) results.push(blocked + ' build(s) ineligible for automatic submission. Check App Store Connect.');
+  if (failed) throw new Error(failed + ' TestFlight build(s) could not be distributed. See the errors above.');
+  return results.join('\n') || 'Families — no new eligible iOS builds need submission.';
+}
+
 if (import.meta.main) {
   try {
     const mode = process.argv[2];
-    required(['--check', '--submit'].includes(mode), 'Use --check or --submit');
-    const result = await distribute(process.env, appleClient(process.env), mode === '--submit');
+    required(['--check', '--submit', '--scan'].includes(mode), 'Use --check, --submit or --scan');
+    const api = appleClient(process.env);
+    const result = mode === '--scan' ? await scan(process.env, api) : await distribute(process.env, api, mode === '--submit');
     console.log(result);
     if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, result + '\n');
   } catch (error) {

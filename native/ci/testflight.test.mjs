@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, verify } from 'node:crypto';
 import test from 'node:test';
-import { appleClient, distribute } from './testflight.mjs';
+import { appleClient, distribute, scan } from './testflight.mjs';
 
 const env = {
   APP_ID: '123456', GROUP_ID: 'b34a02de-b60a-4738-b986-5f59f3498c7f',
@@ -206,4 +206,75 @@ test('stops on mismatches, ambiguous results, rejection and compliance issues wi
     await assert.rejects(distribute(env, f.api, true, noWait), /Expected|Unexpected|Expired|processing|Ambiguous|Check the build/);
     assert.equal(f.writes.length, 0);
   }
+});
+
+const scanEnv = { ...env, TESTFLIGHT_FROM: '2026-12-26T07:07:20Z' };
+const now = Date.parse('2026-12-26T08:00:00Z');
+
+function listPage(f, { date = '2026-12-26T07:12:00Z', next } = {}) {
+  const page = structuredClone(f.available);
+  const row = page.data[0];
+  row.attributes.uploadedDate = date;
+  row.relationships.preReleaseVersion = { data: { type: 'preReleaseVersions', id: 'release' } };
+  row.relationships.buildBetaDetail = { data: { type: 'buildBetaDetails', id: 'detail' } };
+  if (next) page.links = { next };
+  return page;
+}
+
+function listing(f, list) {
+  return (method, path, data) => {
+    const query = new URLSearchParams(path.split('?')[1]);
+    if (method === 'GET' && path.startsWith('builds?') && !query.has('filter[version]')) {
+      assert.equal(query.get('filter[app]'), env.APP_ID);
+      assert.equal(query.get('filter[preReleaseVersion.platform]'), 'IOS');
+      assert.equal(query.get('filter[processingState]'), 'VALID');
+      assert.equal(query.get('filter[buildAudienceType]'), 'APP_STORE_ELIGIBLE');
+      assert.equal(query.get('filter[expired]'), 'false');
+      assert.equal(query.get('sort'), '-uploadedDate');
+      return list(query);
+    }
+    return f.api(method, path, data);
+  };
+}
+
+test('finds a separate upload on a later page, submits it once, then leaves it alone', async () => {
+  const f = fixture();
+  const api = listing(f, query => {
+    if (!query.has('cursor')) {
+      return listPage(f, { date: '2026-12-26T07:59:00Z', next: 'https://api.appstoreconnect.apple.com/v1/builds?cursor=second' });
+    }
+    assert.equal(query.get('cursor'), 'second');
+    return listPage(f);
+  });
+  assert.match(await scan(scanEnv, api, noWait, now), /submitted/);
+  assert.match(await scan(scanEnv, api, noWait, now), /no new eligible/);
+  assert.equal(f.writes.length, 4);
+});
+
+test('the scan excludes old, new-in-progress, expired, internal-only and blocked uploads', async () => {
+  for (const change of [
+    f => { f.attrs.expired = true; }, f => { f.attrs.buildAudienceType = 'INTERNAL_ONLY'; },
+    f => { f.attrs.processingState = 'PROCESSING'; }, f => { f.release.platform = 'MAC_OS'; },
+    f => { f.detail.externalBuildState = 'BETA_REJECTED'; },
+    f => { f.detail.externalBuildState = 'MISSING_EXPORT_COMPLIANCE'; },
+    f => { f.detail.externalBuildState = 'IN_EXPORT_COMPLIANCE_REVIEW'; },
+    () => '2026-12-26T07:07:19Z', () => '2026-12-26T07:59:01Z'
+  ]) {
+    const f = fixture();
+    const date = change(f);
+    await scan(scanEnv, listing(f, () => listPage(f, { date })), noWait, now);
+    assert.equal(f.writes.length, 0);
+  }
+});
+
+test('the scan needs a cutoff and rechecks the precise Apple build ID before any write', async t => {
+  const f = fixture();
+  const other = listPage(f);
+  other.data[0].id = 'different-upload';
+  const api = listing(f, () => other);
+  const log = t.mock.method(console, 'error', () => {});
+  await assert.rejects(scan(env, api, noWait, now), /TESTFLIGHT_FROM/);
+  await assert.rejects(scan(scanEnv, api, noWait, now), /1 TestFlight build/);
+  assert.match(log.mock.calls[0].arguments.join(' '), /different build/);
+  assert.equal(f.writes.length, 0);
 });

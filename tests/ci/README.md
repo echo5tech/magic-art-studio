@@ -20,7 +20,7 @@ Playwright serves that directory on loopback and simulates Firebase clean URL re
 
 `native-web.mjs` builds the iOS app's web folder, checks what may go in, and runs the app from it under its Content-Security-Policy. It also empties the web storage and checks that the art comes back from the app's files.
 
-`node --test ../../native/ci/testflight.test.mjs` exercises Families distribution with simulated App Store Connect responses and an ephemeral key. It checks exact build selection, automatic notification, beta review, verification and retries without access to any release secrets.
+`node --test ../../native/ci/testflight.test.mjs` exercises Families distribution with simulated App Store Connect responses and an ephemeral key. It checks exact build selection, discovery of separately uploaded builds, automatic notification, beta review, verification and retries without access to any release secrets.
 
 `npm run check` runs these parts side by side on a computer with 8 or more cores, and one after another otherwise. Each part also runs by itself after `node build.mjs`. `node browser.mjs <name>` runs only the suites whose name contains it.
 
