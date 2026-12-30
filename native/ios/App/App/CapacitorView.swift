@@ -24,11 +24,12 @@ final class ArtBridgeViewController: CAPBridgeViewController {
     }
 
     /// During a turn iOS can still give the areas of the way the device was held
-    /// before, so they are read again when it is done.
+    /// before, and CSS its edges. So the page always reads both again when it is
+    /// done, or it could keep a passing answer and lose the tools beside the camera.
     override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
         coordinator.animate(alongsideTransition: nil) { [weak self] _ in
-            (self?.webView as? ArtWebView)?.noteTakenAreas()
+            (self?.webView as? ArtWebView)?.onTakenAreasChange?()
         }
     }
 }
@@ -67,11 +68,23 @@ final class ArtWebView: WKWebView {
     func noteTakenAreas() {
         let areas = takenAreas()
         guard areas != lastTakenAreas else { return }
+        remember(areas)
+        onTakenAreasChange?()
+    }
+
+    /// The answer to the page. It is remembered too: asked during a turn, it can be
+    /// one that lasts only a moment, and the next reading must count as a change.
+    func tellTakenAreas() -> [CGRect] {
+        let areas = takenAreas()
+        remember(areas)
+        return areas
+    }
+
+    private func remember(_ areas: [CGRect]) {
         lastTakenAreas = areas
         #if DEBUG
         accessibilityIdentifier = "taken " + areas.map { "\($0)" }.joined(separator: " ")   // for the UI tests
         #endif
-        onTakenAreasChange?()
     }
 
     override func buildMenu(with builder: any UIMenuBuilder) {

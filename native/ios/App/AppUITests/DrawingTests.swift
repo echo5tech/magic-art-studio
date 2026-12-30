@@ -80,6 +80,7 @@ final class DrawingTests: XCTestCase {
         let size = app.windows.firstMatch.frame.size
         attach("portrait-again")
         XCTAssertGreaterThan(size.height, size.width, "The app must turn back")
+        assertToolsBesideTheCamera("portrait-again", .portrait)
     }
 
     /// A folded Duo keeps a column free beside its camera, which is on the right
@@ -92,16 +93,14 @@ final class DrawingTests: XCTestCase {
         let crayon = app.switches["Crayon"].firstMatch
         let eraser = app.switches["Eraser"].firstMatch
         XCTAssertTrue(crayon.waitForExistence(timeout: 20))
-        for (name, orientation) in [("upright", UIDeviceOrientation.portrait), ("side", .landscapeLeft), ("other-side", .landscapeRight)] {
+        for (name, orientation) in [("upright", UIDeviceOrientation.portrait), ("side", .landscapeLeft), ("other-side", .landscapeRight),
+                                    // Turning back lost the column about every third time
+                                    ("upright-2", .portrait), ("side-2", .landscapeLeft), ("upright-3", .portrait)] {
             try rotate(orientation)
             attach("tools-\(name)")
             let window = app.windows.firstMatch.frame
             XCTAssertEqual(window.width > window.height, orientation != .portrait, "\(name): the app did not turn")
-            if orientation == .landscapeLeft {
-                XCTAssertLessThan(crayon.frame.maxX, 90, "\(name): the tools are not in the column")
-            } else {
-                XCTAssertGreaterThan(crayon.frame.minX, window.width - 90, "\(name): the tools are not in the column")
-            }
+            assertToolsBesideTheCamera(name, orientation)
             // Neither opens a panel, which would lie over the tools
             for tool in [eraser, crayon, eraser, crayon] {
                 tool.tap()
@@ -142,6 +141,7 @@ final class DrawingTests: XCTestCase {
                 pause(1)
             }
             attach("stickers-\(name)")
+            assertToolsBesideTheCamera(name, orientation)
             XCTAssertTrue(undo.isEnabled, "\(name): tapping a sticker added nothing")
             if hasTray { XCTAssertTrue(done.isHittable, "\(name): the tray closed by itself") }
         }
@@ -224,6 +224,17 @@ final class DrawingTests: XCTestCase {
     private func rotate(_ orientation: UIDeviceOrientation) throws {
         try turn(orientation)
         pause(DuoTurn.isDuo ? 5 : 3)
+    }
+
+    /// Only a folded Duo has a column beside its camera for the tools.
+    private func assertToolsBesideTheCamera(_ name: String, _ orientation: UIDeviceOrientation) {
+        guard DuoTurn.isDuo else { return }
+        let tool = app.switches["Crayon"].firstMatch.frame
+        if orientation == .landscapeLeft {
+            XCTAssertLessThan(tool.maxX, 90, "\(name): the tools are not in the column")
+        } else {
+            XCTAssertGreaterThan(tool.minX, app.windows.firstMatch.frame.width - 90, "\(name): the tools are not in the column")
+        }
     }
 
     private func pause(_ seconds: TimeInterval) {
