@@ -124,6 +124,10 @@ final class DrawingTests: XCTestCase {
         let stickers = control("Stickers")
         XCTAssertTrue(stickers.waitForExistence(timeout: 20))
         stickers.tap()
+        // Animals come first
+        let originals = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label ENDSWITH %@", " Originals")).firstMatch
+        XCTAssertTrue(originals.waitForExistence(timeout: 20), "The stickers did not open")
+        originals.tap()
         let sun = control("Smiling Sun sticker")
         let dino = control("Friendly Dino sticker")
         let undo = app.buttons["Undo"].firstMatch
