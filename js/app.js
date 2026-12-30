@@ -324,6 +324,16 @@
     document.querySelector('[data-starter="draw"]')?.addEventListener('click', () => {
       paper.freeDraw = true;
     });
+    document.querySelector('[data-starter="garden"]')?.addEventListener('click', () => {
+      paper.freeDraw = true;
+      syncInvitation();
+      showStickerCategory('garden');
+      setTool('stamp');
+      if (isOverlayPanel()) openPanel();
+      else setPanelCollapsed(false);
+      // The card is gone, so the keyboard continues in the tray it opened
+      document.querySelector('#stickerGrid .sticker-item')?.focus({ preventScroll: true });
+    });
 
     // Initialize audio on first interaction
     document.addEventListener('pointerdown', initAudioOnce, { once: true });
@@ -1870,15 +1880,19 @@
       tab.dataset.cat = catName;
 
       tab.addEventListener('click', () => {
-        currentStickerCat = catName;
-        syncPressed('.sticker-tab', (t) => t === tab);
-        renderStickerCategory(currentStickerCat);
+        showStickerCategory(catName);
       });
 
       categoryList.appendChild(tab);
     });
 
     renderStickerCategory(currentStickerCat);
+  }
+
+  function showStickerCategory(catName) {
+    currentStickerCat = catName;
+    syncPressed('.sticker-tab', (t) => t.dataset.category === catName);
+    renderStickerCategory(catName);
   }
 
   function renderStickerCategory(categoryName) {
@@ -3742,7 +3756,8 @@
       ['🐟', 'A fish with polka dots'], ['🏡', 'A tiny house for a ladybug'],
       ['🦋', 'A butterfly in your favorite colors'], ['👾', 'A friendly, funny monster'],
       ['🌈', 'A rainbow for someone you love'], ['🌳', 'A tree that grows candy'],
-      ['⭐', 'A sky full of sleepy stars'], ['🐻', 'A teddy bear having a picnic']
+      ['⭐', 'A sky full of sleepy stars'], ['🐻', 'A teddy bear having a picnic'],
+      ['🌻', 'What lives in this garden?']
     ];
     let ideaIndex = -1;
     document.getElementById('ideaButton').addEventListener('click', () => {

@@ -272,6 +272,22 @@ function paperProblems(p, width, height, [top, right, bottom, left]) {
   return problems;
 }
 
+/** All four starter cards and the speaker are whole, apart and on the paper. */
+function cardProblems() {
+  const area = document.getElementById('paperInvitation').parentElement.getBoundingClientRect();
+  const cards = [...document.querySelectorAll('.starter-card, .starter-speak-btn')].map(card => [card.dataset.starter || 'speaker', card.getBoundingClientRect(), card]);
+  const problems = cards.length === 5 ? [] : [cards.length + ' starter controls instead of 5'];
+  cards.forEach(([name, a, card], i) => {
+    if (a.width < 44 || a.height < 44) problems.push(`${name} card is ${a.width}x${a.height}`);
+    if (a.left < area.left || a.right > area.right || a.top < area.top || a.bottom > area.bottom) problems.push(name + ' card leaves the paper');
+    if (card.scrollWidth > card.clientWidth + 1 || card.scrollHeight > card.clientHeight + 1) problems.push(name + ' card cuts off its content');
+    for (const [other, b] of cards.slice(i + 1)) {
+      if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > .5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > .5) problems.push(`${name} card covers ${other}`);
+    }
+  });
+  return problems;
+}
+
 const jobs = [];
 for (const mode of ['kids', 'studio']) {
   for (const [width, height, paperWidth, paperHeight] of only ? [] : BASELINE) {
@@ -300,6 +316,7 @@ for (const mode of ['kids', 'studio']) {
       };
       report(label, paperProblems(await page.evaluate(paper), width, height, insets));
       report(label, await page.evaluate(inspect, { scope: DESK, insets, minTarget, duo: name.startsWith('duo') }));
+      report(label, await page.evaluate(cardProblems));
       report(label, await page.evaluate(edgeProblems, {
         taken: DUO_CLOCK[name] ? [DUO_CLOCK[name]] : [],
         rail: insets[1] === 84 ? 'right' : insets[3] === 84 ? 'left' : '',

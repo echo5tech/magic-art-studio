@@ -18,6 +18,7 @@ window.Tools.Stamp = (() => {
   // ── Configurable properties ───────────────────────────────────────
   let currentSticker = '⭐';
   let currentSvgId = null;    // set when the sticker is one of our own drawings
+  let currentScale = 1;       // starting size compared with other stickers
 
   // { kind, sticker, x, y, dragging }: kind is move | resize | rotate, and
   // sticker is how it was when the finger landed
@@ -57,10 +58,11 @@ window.Tools.Stamp = (() => {
     return angle - turn * Math.ceil((angle - Math.PI) / turn);
   }
 
-  function choose(emoji, svgId) {
+  function choose(emoji, svgId, scale) {
     if (typeof emoji !== 'string' || !emoji.trim()) return;
     currentSticker = emoji.trim();
     currentSvgId = svgId || null;
+    currentScale = scale > 0 ? scale : 1;
   }
 
   function begin(kind, sticker, x, y) {
@@ -94,11 +96,12 @@ window.Tools.Stamp = (() => {
 
     /**
      * Change the active sticker to a tray item.
-     * @param {{emoji: string, svgId?: string}} item  svgId picks one of our own
-     *   drawings; the emoji stands in where that drawing is unavailable
+     * @param {{emoji: string, svgId?: string, scale?: number}} item  svgId picks
+     *   one of our own drawings; the emoji stands in where that drawing is
+     *   unavailable. scale makes it start bigger or smaller than other stickers
      */
     setStickerItem(item) {
-      if (item) choose(item.emoji, item.svgId);
+      if (item) choose(item.emoji, item.svgId, item.scale);
     },
 
     getCursor() {
@@ -123,7 +126,7 @@ window.Tools.Stamp = (() => {
       if (handle) { begin(handle, cm().getSelectedSticker(), x, y); return; }
 
       const sticker = cm().stickerAt(x, y, TOUCH_REACH / cm().getViewScale())
-        || cm().newSticker(currentSticker, x, y, state.size * 3, state.opacity, currentSvgId);
+        || cm().newSticker(currentSticker, x, y, state.size * 3 * currentScale, state.opacity, currentSvgId);
       if (sticker) begin('move', sticker, x, y);
       else sayFull();
     },

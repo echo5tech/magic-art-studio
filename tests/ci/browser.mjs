@@ -141,6 +141,43 @@ try {
     console.log('beta page draws on both sides');
   });
 
+  // Dragging redraws every sticker, so many detailed pieces must still keep up.
+  // The bound is loose because this browser paints without a graphics chip.
+  job('garden-kit drag time', async () => {
+    const { context, page, errors } = await session(1024, 768, 'kids', false, { deviceScaleFactor: 2 });
+    const { count, median } = await page.evaluate(async () => {
+      const cm = window.CanvasManager, items = window.Stickers.getCategory('garden').items;
+      const project = cm.snapshotProject();
+      for (const layer of project.layers) layer.image = await layer.image;
+      project.stickers = Array.from({ length: 60 }, (_, i) => {
+        const { emoji, svgId, scale } = items[i % items.length];
+        return { emoji, svgId, size: 60 * scale, opacity: 1, x: cm.getWidth() * (.08 + i % 10 * .09), y: cm.getHeight() * (.1 + Math.floor(i / 10) * .15) };
+      });
+      cm.commitProject(await cm.prepareProject(project));
+      document.getElementById('tool-stamp').click();
+      const canvas = cm.getCanvas(), rect = canvas.getBoundingClientRect(), times = [];
+      const send = (type, step) => canvas.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, pointerId: 3, pointerType: 'touch', pressure: .5, buttons: type === 'pointerup' ? 0 : 1,
+        clientX: rect.left + rect.width * (.89 - step * .01), clientY: rect.top + rect.height * (.85 - step * .01)
+      }));
+      send('pointerdown', 0);
+      for (let step = 1; step <= 50; step++) {
+        const start = performance.now();
+        send('pointermove', step);
+        await new Promise(requestAnimationFrame);
+        cm.getDisplayCtx().getImageData(0, 0, 1, 1);   // wait for the paint
+        times.push(performance.now() - start);
+      }
+      send('pointerup', 50);
+      return { count: cm.snapshotProject().stickers.length, median: times.sort((a, b) => a - b)[25] };
+    });
+    assert.equal(count, 60, 'The drag moves a piece and adds none');
+    assert(median < 50, 'Dragging among 60 garden pieces took ' + median.toFixed(1) + ' ms a step');
+    assert.deepEqual(errors, []);
+    await context.close();
+    console.log('garden-kit drag among 60 pieces', median.toFixed(1), 'ms a step');
+  }, true);
+
   // A slow launch must show neither a page that is not laid out nor, over a
   // drawing that is about to come back, the cards for empty paper.
   job('launch', async () => {
@@ -389,6 +426,10 @@ try {
     [1366, 900, 'wave3-artbook-studio', 'studio'],
     [390, 844, 'wave3-artbook-studio', 'kids'],
     [1366, 900, 'art-files', 'studio'],
+    [1024, 768, 'garden-kit', 'kids'],
+    [390, 844, 'garden-kit', 'kids'],
+    [320, 568, 'garden-kit', 'kids'],
+    [844, 390, 'garden-kit', 'studio'],
     [390, 844, 'native-bridge', 'kids'],
     [375, 667, 'parent-gate', 'kids'],
     [1366, 900, 'parent-gate', 'studio'],
