@@ -153,7 +153,10 @@ final class DrawingTests: XCTestCase {
     }
 
     /// The name under the icon. Whether iOS shortens it is only in the picture.
-    func testNameOnTheHomeScreen() throws {
+    /// Z, because tests run by name and this one must be last: showing the home
+    /// screen makes a Duo simulator draw dozens of wallpapers, and an app
+    /// launched meanwhile may not start for minutes.
+    func testZNameOnTheHomeScreen() throws {
         openPaper()
         if DuoTurn.isDuo {
             // Up to Xcode 27.2 the home button does nothing on a folded Duo
