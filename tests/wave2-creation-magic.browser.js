@@ -200,6 +200,9 @@
     'Originals shows twelve named SVG sticker buttons');
   assert(stickers.every(touchTarget) && fitsPanel(), 'Originals has 44px targets without horizontal overflow');
   stickers[0].click();
+  assert(cm.snapshotProject().stickers?.length === 1 && cm.getSelectedSticker()?.svgId, 'One tap in the tray adds the sticker');
+  cm.undo();
+  if (document.body.classList.contains('sticker-tray')) click('#trayDone');
   const stickerCount = () => cm.snapshotProject().stickers?.length || 0;
   const handles = () => cm.getStickerHandlePositions();
   const beforeSticker = picture();

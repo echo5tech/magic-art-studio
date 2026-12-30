@@ -127,6 +127,7 @@ window.CanvasManager = (function () {
   const MAX_FIT = 2;           // enlarging further only shows the pixels
   let fitScale = 1;            // the scale last handed to Zoom
   let refitFrame = null;
+  let paperHeld = null;        // the space without the sticker tray while it is open: see holdPaper
   let beforeRefitCb = null;
 
   // ── Paper shape ────────────────────────────────────────────
@@ -225,8 +226,10 @@ window.CanvasManager = (function () {
     // The floor stays low: on short viewports a taller one just forces
     // letterboxing that shrinks the visible paper instead of protecting it.
     const side = (n) => Math.max(MIN_SIDE, Math.min(Math.floor(n), MAX_SIDE));
-    const spaceW = canvasContainer.clientWidth - padding * 2;
-    const spaceH = canvasContainer.clientHeight - padding * 2;
+    // New paper made behind the tray gets the space it will have afterwards
+    const free = paperHeld?.screen === window.innerWidth + 'x' + window.innerHeight ? paperHeld : null;
+    const spaceW = (free ? free.width : canvasContainer.clientWidth) - padding * 2;
+    const spaceH = (free ? free.height : canvasContainer.clientHeight) - padding * 2;
     // In a space lower than the floor both sides grow, so the paper still fills it
     const enlarge = clamp(MIN_SIDE / Math.max(1, Math.min(spaceW, spaceH)), 1, 2);
     let width = side(spaceW * enlarge);
@@ -287,8 +290,21 @@ window.CanvasManager = (function () {
     displayCanvas.height = canvasHeight * dpr;
   }
 
+  /** While held, the paper keeps its size and only the view is fitted: a tray
+      that borrows some of its space must not leave the child with less paper.
+      Call it with true before the tray takes its space, with false once it is gone. */
+  function holdPaper(on) {
+    if (!!paperHeld === !!on || !canvasContainer) return;
+    paperHeld = on ? {
+      width: canvasContainer.clientWidth, height: canvasContainer.clientHeight,
+      screen: window.innerWidth + 'x' + window.innerHeight
+    } : null;
+    if (!on) settle?.();
+  }
+
   function resize() {
     if (!canvasContainer || !displayCanvas) return;
+    if (paperHeld) { refitView(); return; }
 
     // Once the user has drawn, a viewport change (URL bar collapse, keyboard,
     // rotation) must never rebuild the paper: that would wipe the picture and
@@ -1139,6 +1155,34 @@ window.CanvasManager = (function () {
       ...(isSvgId(svgId) ? { svgId } : {}),
       ...(Number.isFinite(rotation) && rotation !== 0 ? { rotation } : {})
     };
+  }
+
+  /** Where the next sticker shows best: the free spot nearest the middle of the
+      paper on screen, or the emptiest one when it is full. */
+  function openSpot(size) {
+    const paper = displayCanvas.getBoundingClientRect();
+    const space = canvasContainer.parentElement.getBoundingClientRect();
+    const span = (from, to, room) => {
+      const inset = Math.min(size / 2, (to - from) / 2, room / 2);
+      return [from + inset, to - inset];
+    };
+    const topLeft = screenToCanvas(Math.max(paper.left, space.left), Math.max(paper.top, space.top));
+    const bottomRight = screenToCanvas(Math.min(paper.right, space.right), Math.min(paper.bottom, space.bottom));
+    const [left, right] = span(clamp(topLeft.x, 0, canvasWidth), clamp(bottomRight.x, 0, canvasWidth), canvasWidth);
+    const [top, bottom] = span(clamp(topLeft.y, 0, canvasHeight), clamp(bottomRight.y, 0, canvasHeight), canvasHeight);
+    let best = null;
+    const STEPS = 6;
+    for (let row = 0; row <= STEPS; row++) {
+      for (let col = 0; col <= STEPS; col++) {
+        const x = left + (right - left) * col / STEPS, y = top + (bottom - top) * row / STEPS;
+        // 1: touching no other sticker. A hill or a tree may be overlapped a little.
+        const free = stickers.reduce((least, s) =>
+          Math.min(least, Math.hypot(s.x - x, s.y - y) / ((s.size + size) / 2)), 1);
+        const score = free - Math.hypot(col / STEPS - .5, row / STEPS - .5) * .1;
+        if (!best || score > best.score) best = { x, y, score };
+      }
+    }
+    return { x: best.x, y: best.y };
   }
 
   /** A sticker that is not in the picture yet. Null when the paper is full. */
@@ -2353,6 +2397,8 @@ window.CanvasManager = (function () {
     init,
     resize,
     resizePaper,
+    holdPaper,
+    refitView,
     getPaperSize,
     onBeforeRefit,
     onPaperMoved,
@@ -2382,6 +2428,7 @@ window.CanvasManager = (function () {
     getViewScale,
     onStickersChanged,
     stickerAt,
+    openSpot,
     newSticker,
     holdSticker,
     releaseSticker,

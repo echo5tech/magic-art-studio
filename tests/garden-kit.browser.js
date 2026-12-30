@@ -14,6 +14,13 @@
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   for (let attempt = 0; attempt < 100 && !$('.starter-card--garden')?.getClientRects().length; attempt++) await wait(50);
   const cm = window.CanvasManager;
+  // A tap in the tray also adds the sticker: take that one away again. On small
+  // screens the tray stays open beside the paper until Done.
+  const pickSticker = (button = '#stickerGrid .sticker-item') => {
+    (typeof button === 'string' ? document.querySelector(button) : button).click();
+    window.CanvasManager.undo();
+    if (document.body.classList.contains('sticker-tray')) document.getElementById('trayDone').click();
+  };
   if (!cm?.getCanvas() || cm.isDirty() || (await Gallery.getAll()).length) throw new Error('Start with blank paper and fresh browser storage.');
   await wait(300);
   const layer = () => cm.getLayers()[0];
@@ -84,7 +91,7 @@
   const place = (category, index, where) => {
     if (!$(`#stickerTabs [data-category="${category}"]`)) throw new Error('No tab ' + category);
     $(`#stickerTabs [data-category="${category}"]`).click();
-    tray()[index].click();
+    pickSticker(tray()[index]);
     gesture(where);
     return stickers().at(-1);
   };

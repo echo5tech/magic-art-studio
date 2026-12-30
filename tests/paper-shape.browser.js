@@ -27,6 +27,13 @@
   await waitFor(() => window.CanvasManager?.getCanvas(), 'app initialization');
   await waitFor(() => Gallery.getAll().then(() => true, () => false), 'gallery storage');
   const cm = window.CanvasManager;
+  // A tap in the tray also adds the sticker: take that one away again. On small
+  // screens the tray stays open beside the paper until Done.
+  const pickSticker = (button = '#stickerGrid .sticker-item') => {
+    (typeof button === 'string' ? document.querySelector(button) : button).click();
+    window.CanvasManager.undo();
+    if (document.body.classList.contains('sticker-tray')) document.getElementById('trayDone').click();
+  };
   const canvas = cm.getCanvas();
   const studio = document.body.classList.contains('mode-studio');
   if (cm.isDirty() || (await Gallery.getAll()).length || await Gallery.getAutosave()) {
@@ -163,7 +170,7 @@
   await fresh();
   await turn(TALL);
   click('#family-make');
-  click('#stickerGrid .sticker-item');
+  pickSticker();
   stroke([.3, .4]);
   stroke([.7, .7]);
   const chosen = cm.getSelectedSticker();
@@ -207,7 +214,7 @@
   await fresh();
   await turn(TALL);
   click('#family-make');
-  click('#stickerGrid .sticker-item');
+  pickSticker();
   stroke([.98, .5]);   // cut off by the edge of the paper
   // As far out as a finger can drag it
   cm.holdSticker({ ...cm.getSelectedSticker(), x: 1e6 });

@@ -112,6 +112,42 @@ final class DrawingTests: XCTestCase {
         }
     }
 
+    /// Stickers stay at hand while a child adds one after another, whichever way
+    /// the device is turned. Phones and a Duo have a tray, an iPad a panel.
+    func testStickersStayAtHand() throws {
+        openPaper()
+        // By name only: WebKit gives buttons that can stay pressed, or that also
+        // open a menu, a type of their own
+        func control(_ label: String) -> XCUIElement {
+            app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
+        }
+        let stickers = control("Stickers")
+        XCTAssertTrue(stickers.waitForExistence(timeout: 20))
+        stickers.tap()
+        let sun = control("Smiling Sun sticker")
+        let dino = control("Friendly Dino sticker")
+        let undo = app.buttons["Undo"].firstMatch
+        let done = app.buttons["Done with stickers"].firstMatch
+        let hasTray = UIDevice.current.userInterfaceIdiom != .pad
+        XCTAssertTrue(sun.waitForExistence(timeout: 20), "No stickers to pick")
+        for (name, orientation) in [("upright", UIDeviceOrientation.portrait), ("side", .landscapeLeft), ("upright-again", .portrait)] {
+            try rotate(orientation)
+            for sticker in [sun, dino] {
+                XCTAssertTrue(sticker.isHittable, "\(name): \(sticker.label) is out of reach")
+                sticker.tap()
+                pause(1)
+            }
+            attach("stickers-\(name)")
+            XCTAssertTrue(undo.isEnabled, "\(name): tapping a sticker added nothing")
+            if hasTray { XCTAssertTrue(done.isHittable, "\(name): the tray closed by itself") }
+        }
+        if hasTray {
+            done.tap()
+            XCTAssertTrue(app.buttons["Fit canvas"].firstMatch.waitForExistence(timeout: 20), "Done did not bring the desk back")
+            attach("stickers-done")
+        }
+    }
+
     /// The name under the icon. Whether iOS shortens it is only in the picture.
     func testNameOnTheHomeScreen() throws {
         openPaper()

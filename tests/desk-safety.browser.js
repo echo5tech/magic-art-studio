@@ -40,6 +40,13 @@
   await waitFor(() => window.CanvasManager?.getCanvas(), 'app initialization');
   await waitFor(() => Gallery.getAll().then(() => true, () => false), 'gallery storage');
   const cm = window.CanvasManager;
+  // A tap in the tray also adds the sticker: take that one away again. On small
+  // screens the tray stays open beside the paper until Done.
+  const pickSticker = (button = '#stickerGrid .sticker-item') => {
+    (typeof button === 'string' ? document.querySelector(button) : button).click();
+    window.CanvasManager.undo();
+    if (document.body.classList.contains('sticker-tray')) document.getElementById('trayDone').click();
+  };
   const canvas = cm.getCanvas();
   const kids = document.body.classList.contains('mode-kids');
 
@@ -188,7 +195,7 @@
     // ── Many folds ──
     await resizeTo(OUTER);
     click('#family-make');
-    click('#stickerGrid .sticker-item');
+    pickSticker();
     stroke([[.7, .7]]);
     click('#dock-crayon');
     stroke([[.2, .6], [.6, .65]]);

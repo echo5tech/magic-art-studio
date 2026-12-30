@@ -284,6 +284,16 @@ try {
     });
   }
 
+  for (const mode of ['kids', 'studio']) {
+    job('sticker-tray ' + mode, async () => {
+      const { context, page, errors } = await session(466, 678, mode, false);
+      await page.exposeFunction('testViewport', (width, height) => page.setViewportSize({ width, height }));
+      await run(page, 'sticker-tray');
+      assert.deepEqual(errors, []);
+      await context.close();
+    });
+  }
+
   // Turning needs real viewport changes too, and device pixels that don't divide evenly
   for (const [width, height, mode, deviceScaleFactor] of [[466, 678, 'kids', 1], [402, 874, 'kids', 3], [412, 915, 'studio', 2.625], [820, 1180, 'studio', 2]]) {
     job('paper-shape ' + width + ' ' + mode, async () => {

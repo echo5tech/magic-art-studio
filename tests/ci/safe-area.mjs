@@ -39,6 +39,24 @@ const CASES = [
   ['iphone-se-zoomed', 320, 568, [20, 0, 0, 0]],
   ['iphone-se-land-zoomed', 568, 320, [0, 0, 0, 0]],
   ['ipad-land', 1376, 1032, [32, 0, 20, 0]],
+  // Android foldables and tablets. Sizes as published by device lists, not measured
+  // on a device; edges are Android's usual status and gesture bars
+  ['fold7-cover', 412, 960, [32, 0, 24, 0]],
+  ['fold7-inner', 984, 1092, [32, 0, 24, 0]],
+  ['fold7-inner-land', 1092, 984, [32, 0, 24, 0]],
+  ['fold7-half', 491, 1092, [32, 0, 24, 0]],
+  ['fold6-cover', 323, 792, [32, 0, 24, 0]],
+  ['fold6-inner', 619, 720, [32, 0, 24, 0]],
+  ['pixel-fold-inner', 791, 820, [32, 0, 24, 0]],
+  ['pixel-fold-inner-scaled', 692, 717, [32, 0, 24, 0]],
+  ['flip', 360, 840, [32, 0, 24, 0]],
+  ['ipad-mini', 744, 1133, [24, 0, 20, 0]],
+  ['ipad-mini-land', 1133, 744, [24, 0, 20, 0]],
+  ['ipad-11', 834, 1194, [24, 0, 20, 0]],
+  ['ipad-11-land', 1194, 834, [24, 0, 20, 0]],
+  ['ipad-11-third', 375, 834, [24, 0, 20, 0]],
+  ['android-tablet', 800, 1280, [24, 0, 24, 0]],
+  ['android-tablet-land', 1280, 800, [24, 0, 24, 0]],
   // Small windows with room for one column of tools
   ['window', 599, 480, [0, 0, 0, 0]],
   ['window-smaller', 560, 400, [0, 0, 0, 0]],
@@ -79,6 +97,8 @@ function inspect({ scope, insets, minTarget, duo }) {
       if (s.overflowX !== 'visible' || s.overflowY !== 'visible') {
         const q = p.getBoundingClientRect();
         if (/auto|scroll/.test(s.overflowY) && p.scrollHeight > p.clientHeight + 1 && !p.matches('.toolbar__tools')) scrolls = true;
+        // The tray's row of tabs is swiped sideways: trayProblems checks that all can be reached
+        if (p.id === 'stickerCategories' && /auto|scroll/.test(s.overflowX)) scrolls = true;
         v.left = Math.max(v.left, q.left); v.top = Math.max(v.top, q.top);
         v.right = Math.min(v.right, q.right); v.bottom = Math.min(v.bottom, q.bottom);
       }
@@ -288,6 +308,40 @@ function cardProblems() {
   return problems;
 }
 
+/** The stickers are beside the paper, big enough, and the way out is in view. */
+function trayProblems({ overlay, insets: [top, right, bottom, left] }) {
+  const problems = [];
+  const at = e => e.getBoundingClientRect();
+  const overlap = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+  if (document.body.classList.contains('sticker-tray') !== overlay) return ['the tray is ' + (overlay ? 'missing' : 'open')];
+  const panel = at(document.getElementById('sidePanel')), paper = at(document.getElementById('mainCanvas'));
+  if (overlap(panel, paper)) problems.push('the stickers cover the paper');
+  const share = paper.width * paper.height / (innerWidth * innerHeight);
+  if (share < (overlay ? .16 : .25)) problems.push('paper beside the stickers is only ' + (share * 100).toFixed(1) + '% of the screen');
+  if (paper.left < left || paper.top < top || paper.right > innerWidth - right || paper.bottom > innerHeight - bottom) problems.push('paper reaches into an inset');
+  const grid = document.getElementById('stickerGrid'), items = [...grid.children].map(at);
+  if (items.some(r => r.width < 44 || r.height < 44)) problems.push('a sticker is smaller than 44px');
+  if (items.some((a, i) => items.slice(i + 1).some(b => overlap(a, b)))) problems.push('stickers overlap');
+  const columns = items.filter(r => Math.abs(r.top - items[0].top) < 2).length;
+  if (columns % 2) problems.push(columns + ' columns: one lies on the fold');
+  if (!overlay) return problems;
+  const view = at(grid);
+  if (view.height < items[0].height) problems.push('not one whole row of stickers is in view');
+  if ([...document.querySelectorAll('.sticker-tab')].map(at).some(r => r.width < 44 || r.height < 44)) problems.push('a tab is smaller than 44px');
+  const list = document.getElementById('stickerCategories'), rest = [list.scrollLeft, list.scrollTop];
+  for (const tab of list.children) {
+    tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const t = at(tab), l = at(list);
+    if (t.left < l.left - 1 || t.right > l.right + 1 || t.top < l.top - 1 || t.bottom > l.bottom + 1) problems.push(tab.textContent + ' cannot be scrolled into view');
+  }
+  [list.scrollLeft, list.scrollTop] = rest;
+  const done = document.getElementById('trayDone'), d = at(done);
+  if (d.width < 44 || d.height < 44 || d.right > innerWidth - right || d.bottom > innerHeight - bottom || d.left < left) problems.push('Done is out of reach');
+  if (document.elementFromPoint(d.left + d.width / 2, d.top + d.height / 2) !== done) problems.push('Done is covered');
+  if (document.body.classList.contains('rail') && overlap(panel, at(document.querySelector('.tool-dock')))) problems.push('the tray covers the tools');
+  return problems;
+}
+
 const jobs = [];
 for (const mode of ['kids', 'studio']) {
   for (const [width, height, paperWidth, paperHeight] of only ? [] : BASELINE) {
@@ -336,6 +390,11 @@ for (const mode of ['kids', 'studio']) {
         await close(page);
         await settle(page);
       }
+      await click('tool-stamp')(page);
+      await settle(page, true);
+      report(label + ' stickers', await page.evaluate(inspect, { scope: '#sidePanel', insets, minTarget, duo: name.startsWith('duo') }));
+      report(label + ' stickers', await page.evaluate(trayProblems, { overlay, insets }));
+      await shot('-stickers');
       await context.close();
     });
   }
