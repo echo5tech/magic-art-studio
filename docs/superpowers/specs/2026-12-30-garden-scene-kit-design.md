@@ -1,6 +1,6 @@
 # Garden scene kit: design
 
-**Status: proposed, waiting for the owner's approval.** Covers item 6 of `docs/NEXT-LEVEL-ROADMAP.md`, first kit only.
+**Status: approved by the owner on 2026-12-30.** The art sample still needs its own approval (see Order of work). Covers item 6 of `docs/NEXT-LEVEL-ROADMAP.md`, first kit only.
 
 ## Intent
 Give children a small set of matching garden pieces to build their own world from, and an open question to start with: "What lives in this garden?" There is no right answer and nothing to complete. The kit also sets the art style and the code pattern for later kits.
