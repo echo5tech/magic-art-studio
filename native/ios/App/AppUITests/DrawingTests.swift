@@ -80,6 +80,7 @@ final class DrawingTests: XCTestCase {
         let size = app.windows.firstMatch.frame.size
         attach("portrait-again")
         XCTAssertGreaterThan(size.height, size.width, "The app must turn back")
+        assertToolsBesideTheCamera("portrait-again", .portrait)
     }
 
     /// A folded Duo keeps a column free beside its camera, which is on the right
@@ -92,16 +93,14 @@ final class DrawingTests: XCTestCase {
         let crayon = app.switches["Crayon"].firstMatch
         let eraser = app.switches["Eraser"].firstMatch
         XCTAssertTrue(crayon.waitForExistence(timeout: 20))
-        for (name, orientation) in [("upright", UIDeviceOrientation.portrait), ("side", .landscapeLeft), ("other-side", .landscapeRight)] {
+        for (name, orientation) in [("upright", UIDeviceOrientation.portrait), ("side", .landscapeLeft), ("other-side", .landscapeRight),
+                                    // Turning back lost the column about every third time
+                                    ("upright-2", .portrait), ("side-2", .landscapeLeft), ("upright-3", .portrait)] {
             try rotate(orientation)
             attach("tools-\(name)")
             let window = app.windows.firstMatch.frame
             XCTAssertEqual(window.width > window.height, orientation != .portrait, "\(name): the app did not turn")
-            if orientation == .landscapeLeft {
-                XCTAssertLessThan(crayon.frame.maxX, 90, "\(name): the tools are not in the column")
-            } else {
-                XCTAssertGreaterThan(crayon.frame.minX, window.width - 90, "\(name): the tools are not in the column")
-            }
+            assertToolsBesideTheCamera(name, orientation)
             // Neither opens a panel, which would lie over the tools
             for tool in [eraser, crayon, eraser, crayon] {
                 tool.tap()
@@ -112,8 +111,52 @@ final class DrawingTests: XCTestCase {
         }
     }
 
+    /// Stickers stay at hand while a child adds one after another, whichever way
+    /// the device is turned. Phones and a Duo have a tray, an iPad a panel.
+    func testStickersStayAtHand() throws {
+        openPaper()
+        // By name only: WebKit gives buttons that can stay pressed, or that also
+        // open a menu, a type of their own
+        func control(_ label: String) -> XCUIElement {
+            app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
+        }
+        let stickers = control("Stickers")
+        XCTAssertTrue(stickers.waitForExistence(timeout: 20))
+        stickers.tap()
+        // Animals come first
+        let originals = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label ENDSWITH %@", " Originals")).firstMatch
+        XCTAssertTrue(originals.waitForExistence(timeout: 20), "The stickers did not open")
+        originals.tap()
+        let sun = control("Smiling Sun sticker")
+        let dino = control("Friendly Dino sticker")
+        let undo = app.buttons["Undo"].firstMatch
+        let done = app.buttons["Done with stickers"].firstMatch
+        let hasTray = UIDevice.current.userInterfaceIdiom != .pad
+        XCTAssertTrue(sun.waitForExistence(timeout: 20), "No stickers to pick")
+        for (name, orientation) in [("upright", UIDeviceOrientation.portrait), ("side", .landscapeLeft), ("upright-again", .portrait)] {
+            try rotate(orientation)
+            for sticker in [sun, dino] {
+                XCTAssertTrue(sticker.isHittable, "\(name): \(sticker.label) is out of reach")
+                sticker.tap()
+                pause(1)
+            }
+            attach("stickers-\(name)")
+            assertToolsBesideTheCamera(name, orientation)
+            XCTAssertTrue(undo.isEnabled, "\(name): tapping a sticker added nothing")
+            if hasTray { XCTAssertTrue(done.isHittable, "\(name): the tray closed by itself") }
+        }
+        if hasTray {
+            done.tap()
+            XCTAssertTrue(app.buttons["Fit canvas"].firstMatch.waitForExistence(timeout: 20), "Done did not bring the desk back")
+            attach("stickers-done")
+        }
+    }
+
     /// The name under the icon. Whether iOS shortens it is only in the picture.
-    func testNameOnTheHomeScreen() throws {
+    /// Z, because tests run by name and this one must be last: showing the home
+    /// screen makes a Duo simulator draw dozens of wallpapers, and an app
+    /// launched meanwhile may not start for minutes.
+    func testZNameOnTheHomeScreen() throws {
         openPaper()
         if DuoTurn.isDuo {
             // Up to Xcode 27.2 the home button does nothing on a folded Duo
@@ -181,6 +224,17 @@ final class DrawingTests: XCTestCase {
     private func rotate(_ orientation: UIDeviceOrientation) throws {
         try turn(orientation)
         pause(DuoTurn.isDuo ? 5 : 3)
+    }
+
+    /// Only a folded Duo has a column beside its camera for the tools.
+    private func assertToolsBesideTheCamera(_ name: String, _ orientation: UIDeviceOrientation) {
+        guard DuoTurn.isDuo else { return }
+        let tool = app.switches["Crayon"].firstMatch.frame
+        if orientation == .landscapeLeft {
+            XCTAssertLessThan(tool.maxX, 90, "\(name): the tools are not in the column")
+        } else {
+            XCTAssertGreaterThan(tool.minX, app.windows.firstMatch.frame.width - 90, "\(name): the tools are not in the column")
+        }
     }
 
     private func pause(_ seconds: TimeInterval) {

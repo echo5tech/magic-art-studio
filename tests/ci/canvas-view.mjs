@@ -86,6 +86,14 @@ export async function canvasViewChecks(page) {
   for (const key of ['t', 'f', 's', 'u']) {
     await page.keyboard.press(key);
     if (await visible('#panelOverlay.visible')) await tap('#panelClose');
+    // The sticker tray leaves the paper free, so two fingers work beside it too
+    if (key === 's') {
+      assert(await visible('#trayDone'), 'the sticker tray opens');
+      await pinch(40, 60);
+      await checkArt();
+      await tap('#trayDone');
+      await tap('#zoomReset');
+    }
     await pinch(40, 60);
     assert(!await visible('#textPopup'));
     await tap('#zoomReset');

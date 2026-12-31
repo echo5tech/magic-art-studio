@@ -19,6 +19,13 @@
   for (let attempt = 0; attempt < 100 && !window.CanvasManager?.getCanvas(); attempt++) await wait(50);
   if (!window.CanvasManager?.getCanvas()) throw new Error('Drawing app did not initialize');
   const cm = window.CanvasManager;
+  // A tap in the tray also adds the sticker: take that one away again. On small
+  // screens the tray stays open beside the paper until Done.
+  const pickSticker = (button = '#stickerGrid .sticker-item') => {
+    (typeof button === 'string' ? document.querySelector(button) : button).click();
+    window.CanvasManager.undo();
+    if (document.body.classList.contains('sticker-tray')) document.getElementById('trayDone').click();
+  };
   const picture = () => cm.exportDataURL();
   const draw = (points, pointerType = 'pen') => {
     const canvas = $('#mainCanvas');
@@ -113,7 +120,7 @@
 
   click('#family-make');
   assert($('#tool-stamp').classList.contains('active'), 'Stickers are directly accessible');
-  click('#stickerGrid .sticker-item');
+  pickSticker();
   const beforeSticker = picture();
   draw([[.5,.7], [.5,.7], [.5,.7]]);
   assert(picture() !== beforeSticker, 'A sticker is painted through the pointer pipeline');

@@ -16,7 +16,7 @@ Playwright serves that directory on loopback and simulates Firebase clean URL re
 
 `node browser.mjs canvas-view paper-shape` checks pinch, pan, Fit, hidden tools and resizing in both modes. It verifies that turning a device or changing the paper preserves artwork, layers, stickers and undo history.
 
-`safe-area.mjs` emulates device insets (status bar, side camera column, home indicator) at iPhone, iPhone Duo and iPad sizes and checks that controls and paper stay clear of them. Without insets the paper must keep its recorded sizes. On a Duo the tools must be in the clock's column, clear of whatever iOS reports there. `ONLY=duo-outer node safe-area.mjs` checks just the layouts with that name. `SHOTS=<folder> node safe-area.mjs` also saves a picture of every screen.
+`safe-area.mjs` emulates device insets (status bar, side camera column, home indicator) at iPhone, iPhone Duo, iPad, Android foldable and Android tablet sizes (the Android ones come from published device lists, not from devices) and checks that controls and paper stay clear of them. Without insets the paper must keep its recorded sizes. On a Duo the tools must be in the clock's column, clear of whatever iOS reports there. `ONLY=duo-outer node safe-area.mjs` checks just the layouts with that name. `SHOTS=<folder> node safe-area.mjs` also saves a picture of every screen.
 
 `native-web.mjs` builds the iOS app's web folder, checks what may go in, and runs the app from it under its Content-Security-Policy. It also empties the web storage and checks that the art comes back from the app's files.
 

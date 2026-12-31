@@ -20,6 +20,13 @@
   for (let attempt = 0; attempt < 100 && !window.CanvasManager?.getCanvas(); attempt++) await wait(50);
   if (!window.CanvasManager?.getCanvas()) throw new Error('Drawing app did not initialize');
   const cm = window.CanvasManager;
+  // A tap in the tray also adds the sticker: take that one away again. On small
+  // screens the tray stays open beside the paper until Done.
+  const pickSticker = (button = '#stickerGrid .sticker-item') => {
+    (typeof button === 'string' ? document.querySelector(button) : button).click();
+    window.CanvasManager.undo();
+    if (document.body.classList.contains('sticker-tray')) document.getElementById('trayDone').click();
+  };
   const stats = () => cm.getHistoryStats();
 
   // ── Pixels ───────────────────────────────────────────────
@@ -201,7 +208,7 @@
       if (stats().lastEntryTiles !== 0 || stats().lastEntryBytes !== 0) throw new Error('A sticker step should store no pixels');
     };
     click('#tool-stamp');
-    click('#stickerGrid .sticker-item');
+    pickSticker();
     replay('Stickers and strokes interleaved', [
       () => stroke([.2, .3], [.7, .3]),
       sticker([.3, .4], [.3, .4]),   // place

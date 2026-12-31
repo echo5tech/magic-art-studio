@@ -1,7 +1,8 @@
 /**
  * Stamp / Sticker Tool — Rainbow Attic
  *
- * Tap empty paper to place a sticker, scaled by `state.size`. Tap a sticker to
+ * Tapping a sticker in the tray adds it (addToPaper). Tap empty paper to place
+ * another one there, scaled by `state.size`. Tap a sticker on the paper to
  * select it, or drag it to move it. The selected sticker has handles to copy,
  * remove, resize and (Studio) turn it. Stickers are objects owned by
  * CanvasManager, so nothing here draws on the layer context.
@@ -102,6 +103,17 @@ window.Tools.Stamp = (() => {
      */
     setStickerItem(item) {
       if (item) choose(item.emoji, item.svgId, item.scale);
+    },
+
+    /** Put the active sticker in a free spot, selected. False when there are too many. */
+    addToPaper(state) {
+      if (gesture) return false;
+      const size = state.size * 3 * currentScale;
+      const { x, y } = cm().openSpot(size);
+      const sticker = cm().newSticker(currentSticker, x, y, size, state.opacity, currentSvgId);
+      if (!sticker) { sayFull(); return false; }
+      cm().holdSticker(sticker);
+      return cm().releaseSticker(true);
     },
 
     getCursor() {

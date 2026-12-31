@@ -24,7 +24,7 @@ final class ScreenAreasPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func taken(_ call: CAPPluginCall) {
         DispatchQueue.main.async { [self] in
-            let areas = (bridge?.webView as? ArtWebView)?.takenAreas() ?? []
+            let areas = (bridge?.webView as? ArtWebView)?.tellTakenAreas() ?? []
             call.resolve(["areas": areas.map { area in
                 ["x": area.minX, "y": area.minY, "width": area.width, "height": area.height].mapValues(Double.init)
             }])

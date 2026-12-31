@@ -1318,6 +1318,7 @@
   }
 
   function updatePanelSections(toolName) {
+    const trayWasOpen = stickerTrayOpen();
     const sectionColors = document.getElementById('section-colors');
     const sectionSize = document.getElementById('section-size');
     const sectionStickers = document.getElementById('section-stickers');
@@ -1392,6 +1393,9 @@
       sectionSize.style.display = 'none';
       panelTitle.textContent = 'Color Picker';
     }
+    // The tray belongs to the stickers. Tools with choices of their own keep the panel.
+    if (trayWasOpen && !['stamp', 'shape', 'sparkle', 'kaleido'].includes(toolName)) closePanel();
+    else syncStickerTray();
   }
 
   // ─── Toolbar Events ──────────────────────────────────────
@@ -1554,6 +1558,11 @@
 
   function setupPanelEvents() {
     document.getElementById('panelClose')?.addEventListener('click', closePanel);
+    document.getElementById('trayDone')?.addEventListener('click', () => {
+      closePanel();
+      document.getElementById('family-make')?.focus({ preventScroll: true });
+      window.AudioManager.play('click');
+    });
     panelOverlay?.addEventListener('click', closePanel);
     document.getElementById('magicLinesToggle')?.addEventListener('click', () => {
       window.CanvasManager.setMagicLines(!window.CanvasManager.getMagicLines?.());
@@ -1566,8 +1575,11 @@
     // gets the screen; entering rail mode (tablet/portrait) restores it.
     onMQChange(overlayPanelMq, (e) => {
       if (e.matches) {
+        // Folding in the middle of a sticker picture keeps the stickers at hand
+        const keep = state.panelOpen && !isPanelCollapsed() && stickersShown();
         setPanelCollapsed(false);
-        closePanel();
+        if (keep) syncStickerTray();
+        else closePanel();
       } else {
         openPanel();
       }
@@ -1578,7 +1590,7 @@
     // Crossing INTO a short viewport with the sheet open would leave it
     // covering most of the screen — tuck it away; landscape is canvas-first.
     onMQChange(shortViewportMq, (e) => {
-      if (e.matches && state.panelOpen && isOverlayPanel()) {
+      if (e.matches && state.panelOpen && isOverlayPanel() && !stickerTrayOpen()) {
         closePanel();
       }
     });
@@ -1594,20 +1606,42 @@
     }
   }
 
+  // ─── Sticker tray ────────────────────────────────────────
+  // Where the panel would cover the paper, the stickers get a tray beside or
+  // under it instead (studio.css, body.sticker-tray). It stays open until Done.
+  function stickersShown() {
+    return document.getElementById('section-stickers').style.display !== 'none';
+  }
+
+  function stickerTrayOpen() {
+    return document.body.classList.contains('sticker-tray');
+  }
+
+  function syncStickerTray() {
+    const open = isOverlayPanel() && state.panelOpen && stickersShown();
+    const changed = open !== stickerTrayOpen();
+    panelOverlay.classList.toggle('visible', isOverlayPanel() && state.panelOpen && !open);
+    if (!changed) return;
+    const cm = window.CanvasManager;
+    if (open) cm.holdPaper(true);
+    document.body.classList.toggle('sticker-tray', open);
+    if (!open) cm.holdPaper(false);
+    cm.refitView();   // now, so that no touch lands on paper that is about to move
+    if (open) showCurrentTab();
+  }
+
   function openPanel() {
     if (isOverlayPanel() && toolsHidden()) return;
     state.panelOpen = true;
+    syncStickerTray();   // first, so that a tray is there at once and can take the focus
     sidePanel.classList.add('open');
-    if (isOverlayPanel()) {
-      panelOverlay.classList.add('visible');
-    }
     updateToggleVisibility();
   }
 
   function closePanel() {
     state.panelOpen = false;
     sidePanel.classList.remove('open');
-    panelOverlay.classList.remove('visible');
+    syncStickerTray();
     updateToggleVisibility();
   }
 
@@ -1875,7 +1909,12 @@
       const chosen = catName === currentStickerCat;
       tab.className = 'sticker-tab' + (chosen ? ' active' : '');
       tab.setAttribute('aria-pressed', String(chosen));
-      tab.textContent = cat.label;
+      // '🌻 Garden': the tray shows a big picture above the word
+      const [emoji, ...name] = cat.label.split(' ');
+      const picture = document.createElement('span');
+      picture.className = 'sticker-tab__picture';
+      picture.textContent = emoji;
+      tab.append(picture, ' ' + name.join(' '));
       tab.dataset.category = catName;
       tab.dataset.cat = catName;
 
@@ -1892,7 +1931,17 @@
   function showStickerCategory(catName) {
     currentStickerCat = catName;
     syncPressed('.sticker-tab', (t) => t.dataset.category === catName);
+    showCurrentTab();
     renderStickerCategory(catName);
+  }
+
+  /** In the tray the tabs scroll: bring the chosen one into view. */
+  function showCurrentTab() {
+    const list = document.getElementById('stickerCategories');
+    const tab = list?.querySelector('.sticker-tab.active');
+    if (!tab || !stickerTrayOpen()) return;
+    list.scrollLeft = tab.offsetLeft - (list.clientWidth - tab.offsetWidth) / 2;
+    list.scrollTop = tab.offsetTop - (list.clientHeight - tab.offsetHeight) / 2;
   }
 
   function renderStickerCategory(categoryName) {
@@ -1903,6 +1952,7 @@
     if (!cat) return;
 
     grid.innerHTML = '';
+    grid.scrollTop = 0;
 
     cat.items.forEach((item, i) => {
       const btn = document.createElement('button');
@@ -1928,8 +1978,8 @@
 
         if (state.currentTool !== 'stamp') setTool('stamp');
 
+        if (!state.isDrawing && stamp?.addToPaper?.(state)) updateUndoRedoState();
         window.AudioManager.play('click');
-        if (isOverlayPanel()) closePanel();
       });
 
       grid.appendChild(btn);
@@ -2277,6 +2327,7 @@
     }
 
     if (!state.panelOpen) openPanel();
+    else syncStickerTray();
   }
 
   function refreshLayersIfVisible() {
@@ -2346,6 +2397,7 @@
     const modal = document.getElementById(id);
     if (!modal) return;
     modalOpener = document.activeElement;
+    if (stickerTrayOpen()) closePanel();   // another picture gets the whole space
     modal.classList.add('visible');
     const close = modal.querySelector('.modal__close');
     close?.focus();

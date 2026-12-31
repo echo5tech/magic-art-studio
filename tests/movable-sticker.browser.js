@@ -45,6 +45,13 @@
   await waitFor(() => Gallery.getAll().then(() => true, () => false), 'gallery storage initialization');
   await wait(500); // initial layout resize and any recovery prompt
   const cm = window.CanvasManager;
+  // A tap in the tray also adds the sticker: take that one away again. On small
+  // screens the tray stays open beside the paper until Done.
+  const pickSticker = (button = '#stickerGrid .sticker-item') => {
+    (typeof button === 'string' ? document.querySelector(button) : button).click();
+    window.CanvasManager.undo();
+    if (document.body.classList.contains('sticker-tray')) document.getElementById('trayDone').click();
+  };
   must(document.body.classList.contains('mode-kids'), 'Open the app with ?mode=kids');
   must(!cm.isDirty() && !visible('#confirmDialog') && !document.querySelector('.modal-overlay.visible'),
     'Needs a fresh session: blank paper, no recovery prompt, no open dialog');
@@ -138,7 +145,7 @@
   const useStickers = async () => {
     click('#family-make');
     must($('#tool-stamp').classList.contains('active'), 'Stickers tool did not activate');
-    click('#stickerGrid .sticker-item'); // also closes the options sheet on phones
+    pickSticker();
     await wait(60);
   };
   // A resize button counts only when a child could really press it right now.
