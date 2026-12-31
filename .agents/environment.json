@@ -1,0 +1,9 @@
+{
+  "install": "if [ -z \"${NVM_DIR:-}\" ]; then if [ -s /opt/nvm/nvm.sh ]; then export NVM_DIR=/opt/nvm; elif [ -s \"$HOME/.nvm/nvm.sh\" ]; then export NVM_DIR=\"$HOME/.nvm\"; fi; fi; if [ -n \"${NVM_DIR:-}\" ] && [ -s \"$NVM_DIR/nvm.sh\" ]; then . \"$NVM_DIR/nvm.sh\"; nvm which 26 >/dev/null 2>&1 || nvm install 26; nvm use 26 >/dev/null; nvm alias default 26 >/dev/null; NODE26_BIN=\"$(dirname \"$(nvm which 26)\")\"; NODE26_DIR=\"$(dirname \"$NODE26_BIN\")\"; if [ -w \"$NVM_DIR\" ]; then ln -sfn \"$NODE26_DIR\" \"$NVM_DIR/current\"; NODE_PATH_LINE=\"export PATH=\\\"$NVM_DIR/current/bin:\\$PATH\\\"\"; else NODE_PATH_LINE=\"export PATH=\\\"$NODE26_BIN:\\$PATH\\\"\"; fi; if [ -f \"$HOME/.bashrc\" ]; then sed -i '/case \\$- in/,/esac/d' \"$HOME/.bashrc\" 2>/dev/null || true; grep -qxF \"$NODE_PATH_LINE\" \"$HOME/.bashrc\" || echo \"$NODE_PATH_LINE\" >> \"$HOME/.bashrc\"; fi; fi; if [ -f \"$HOME/.bashrc\" ]; then sed -i '/case \\$- in/,/esac/d' \"$HOME/.bashrc\" 2>/dev/null || true; grep -qxF 'export CAP_TELEMETRY_DISABLED=1' \"$HOME/.bashrc\" || echo 'export CAP_TELEMETRY_DISABLED=1' >> \"$HOME/.bashrc\"; fi; export CAP_TELEMETRY_DISABLED=1; npm --prefix tests/ci ci --ignore-scripts --no-audit --no-fund && ./tests/ci/node_modules/.bin/playwright install chromium --only-shell && npm --prefix native ci --ignore-scripts --no-audit --no-fund",
+  "terminals": [
+    {
+      "name": "Web Dev Server",
+      "command": "python3 -m http.server 4173 --bind 127.0.0.1"
+    }
+  ]
+}
