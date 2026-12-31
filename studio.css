@@ -158,7 +158,11 @@ body.starting { opacity: 0; animation: show-page 1ms 8s forwards; }
 .sticker-grid { grid-template-columns: repeat(auto-fit, minmax(max(44px, calc(25% - 4px)), 1fr)); gap: 5px; }
 .sticker-item, .mode-kids .sticker-item { min-width: 44px; min-height: 44px; font-size: 26px; }
 .sticker-item svg { display: block; width: 86%; height: auto; max-height: 100%; pointer-events: none; }
+/* Inside the edge, where the scrolling grid cannot cut it off */
+.sticker-item.active, .mode-kids .sticker-item.active { box-shadow: inset 0 0 0 2.5px #4F7A58; }
 #stickerCategories { display: contents; }
+.sticker-tab__picture { display: block; flex: none; width: 31px; height: 31px; }
+.sticker-tab__picture svg { display: block; width: 100%; height: 100%; pointer-events: none; }
 .sticker-tabs { gap: 3px; flex-wrap: wrap; }
 .sticker-tab, .mode-kids .sticker-tab { font-size: 11px; padding: 6px 8px; min-height: 44px; }
 .shape-grid { grid-template-columns: repeat(3, minmax(0,1fr)); gap: 8px; }
@@ -1119,6 +1123,33 @@ body.topline { --toolbar-row: 0px; --toolbar-height: max(68px, var(--safe-top));
 .edge-probe--x { width: var(--safe-left); height: var(--safe-right); }
 .edge-probe--y { width: var(--safe-top); height: var(--safe-bottom); }
 
+/* ── Sticker pages beside the paper ────────────────────────── */
+/* Tablets and larger: the panel has a column of picture tabs next to the
+   stickers. It takes the height that the panel has left, and each side scrolls. */
+@media (min-width: 768px) and (min-height: 501px) {
+  #section-stickers {
+    flex: 1 1 560px; min-height: 300px; max-height: 590px;
+    display: grid; grid-template: minmax(0, 1fr) / 68px minmax(0, 1fr); gap: 0 8px;
+  }
+  #section-stickers .panel-section__title { display: none; }   /* the panel's own title says it */
+  #section-stickers .sticker-tabs { display: block; margin: 0; padding: 0; min-height: 0; overflow: hidden; }
+  #section-stickers #stickerCategories {
+    display: flex; flex-direction: column; gap: 4px; height: 100%; padding: 2px; position: relative;
+    overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none;
+  }
+  #section-stickers #stickerCategories::-webkit-scrollbar { display: none; }
+  #section-stickers .sticker-tab {
+    flex: 1 0 47px; max-height: 60px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    width: 64px; padding: 1px 2px; border-radius: 14px; font-size: 11px; line-height: 1.2;
+  }
+  #section-stickers .sticker-tab.active { box-shadow: inset 0 0 0 2px #7E9974; }
+  #section-stickers .sticker-tab:focus-visible { outline: 3px solid #6A85BA; outline-offset: -3px; }
+  #section-stickers .sticker-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: max-content; gap: 6px;
+    min-height: 0; max-height: none; padding: 2px 3px 8px 2px;
+  }
+}
+
 /* ── Sticker tray ──────────────────────────────────────────── */
 /* Where the panel would lie over the paper (phones, folded and half screens), the
    stickers get a tray of their own: under the paper, or beside it on a short
@@ -1154,7 +1185,7 @@ body.topline { --toolbar-row: 0px; --toolbar-height: max(68px, var(--safe-top));
     flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
     min-width: 66px; height: 58px; padding: 4px 8px; border-radius: 15px; font-size: 12px; line-height: 1.2;
   }
-  .sticker-tray .sticker-tab__picture { font-size: 24px; line-height: 1.15; }
+  .sticker-tray .sticker-tab__picture { width: 32px; height: 32px; }
   .sticker-tray .sticker-tab.active { box-shadow: inset 0 0 0 2px #7E9974; }
   .sticker-tray .tray-done {
     display: block; align-self: center; min-width: 72px; height: 52px; padding: 0 14px; border: 0; border-radius: 16px;
@@ -1196,7 +1227,7 @@ body.topline { --toolbar-row: 0px; --toolbar-height: max(68px, var(--safe-top));
   .sticker-tray .sticker-tabs { grid-area: 1 / 1 / 3 / 2; }
   .sticker-tray #stickerCategories { flex-direction: column; height: 100%; padding: 2px 2px 8px; gap: 4px; overflow: hidden auto; }
   .sticker-tray .sticker-tab { min-width: 0; width: 58px; height: 50px; padding: 2px; font-size: 10.5px; }
-  .sticker-tray .sticker-tab__picture { font-size: 20px; }
+  .sticker-tray .sticker-tab__picture { width: 27px; height: 27px; }
   .sticker-tray .sticker-grid { grid-area: 1 / 2 / 2 / 3; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 2px 3px 8px; }
   .sticker-tray .tray-done { grid-area: 2 / 2 / 3 / 3; align-self: stretch; margin: 4px 0 7px; height: 46px; }
   .sticker-tray .desk-heading { display: none; }

@@ -1909,12 +1909,10 @@
       const chosen = catName === currentStickerCat;
       tab.className = 'sticker-tab' + (chosen ? ' active' : '');
       tab.setAttribute('aria-pressed', String(chosen));
-      // '🌻 Garden': the tray shows a big picture above the word
-      const [emoji, ...name] = cat.label.split(' ');
       const picture = document.createElement('span');
       picture.className = 'sticker-tab__picture';
-      picture.textContent = emoji;
-      tab.append(picture, ' ' + name.join(' '));
+      picture.innerHTML = cat.picture; // Inline artwork from the built-in registry.
+      tab.append(picture, cat.label);
       tab.dataset.category = catName;
       tab.dataset.cat = catName;
 
@@ -1935,11 +1933,11 @@
     renderStickerCategory(catName);
   }
 
-  /** In the tray the tabs scroll: bring the chosen one into view. */
+  /** The tabs can scroll: bring the chosen one into view. */
   function showCurrentTab() {
     const list = document.getElementById('stickerCategories');
     const tab = list?.querySelector('.sticker-tab.active');
-    if (!tab || !stickerTrayOpen()) return;
+    if (!tab) return;
     list.scrollLeft = tab.offsetLeft - (list.clientWidth - tab.offsetWidth) / 2;
     list.scrollTop = tab.offsetTop - (list.clientHeight - tab.offsetHeight) / 2;
   }

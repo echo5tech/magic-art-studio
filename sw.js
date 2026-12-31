@@ -10,7 +10,7 @@
  *    precache offline.
  */
 
-const VERSION = 'v34';
+const VERSION = 'v35';
 const PRECACHE = `magic-art-studio-${VERSION}`;
 // Google Fonts responses kept by versions before the fonts were bundled
 const OLD_FONT_CACHE = 'magic-art-fonts-v1';
@@ -47,6 +47,7 @@ const ASSETS = [
   './js/art-files.js',
   './js/gallery.js',
   './js/layers.js',
+  './js/sticker-art.js',
   './js/stickers.js',
   './js/templates.js',
   './js/starter-cards.js',

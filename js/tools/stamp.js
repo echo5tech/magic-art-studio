@@ -18,7 +18,7 @@ window.Tools.Stamp = (() => {
 
   // ── Configurable properties ───────────────────────────────────────
   let currentSticker = '⭐';
-  let currentSvgId = null;    // set when the sticker is one of our own drawings
+  let currentSvgId = 'nature-star'; // null for a plain emoji
   let currentScale = 1;       // starting size compared with other stickers
 
   // { kind, sticker, x, y, dragging }: kind is move | resize | rotate, and
