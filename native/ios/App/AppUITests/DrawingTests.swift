@@ -152,6 +152,67 @@ final class DrawingTests: XCTestCase {
         }
     }
 
+    #if HINGE
+    /// Unfolding and folding again in the middle of a sticker picture. The picture,
+    /// the page of stickers and the chosen sticker must all still be there.
+    func testFoldingKeepsTheStickers() throws {
+        guard let hinge = XCUIDevice.shared.hinge else { throw XCTSkip("Only a Duo folds") }
+        openPaper()
+        func control(_ label: String) -> XCUIElement {
+            app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
+        }
+        control("Stickers").tap()
+        let page = control("Originals")
+        XCTAssertTrue(page.waitForExistence(timeout: 20), "The stickers did not open")
+        page.tap()
+        let sticker = control("Friendly Dino sticker")
+        let done = app.buttons["Done with stickers"].firstMatch
+        XCTAssertTrue(sticker.waitForExistence(timeout: 20), "No stickers to pick")
+        let blank = try paperPixels()
+        sticker.tap()
+        pause(2)
+        attach("fold-1-outer")
+        let before = try paperPixels()
+        XCTAssertGreaterThan(blank.difference(from: before), 0.01, "Tapping a sticker added nothing")
+
+        func assertStickersAreKept(_ name: String) {
+            for (what, element) in [("page", page), ("sticker", sticker)] {
+                let isChosen = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: element)
+                XCTAssertEqual(XCTWaiter().wait(for: [isChosen], timeout: 30), .completed, "\(name): the \(what) is not chosen any more")
+                XCTAssertTrue(element.isHittable, "\(name): the \(what) is out of reach")
+            }
+            // Shown while a sticker on the paper is selected, but not beside a tray.
+            // There the comparison below also covers the frame around the sticker.
+            if !done.isHittable {
+                XCTAssertTrue(control("Bigger sticker").isHittable, "\(name): the sticker on the paper is not selected any more")
+            }
+        }
+        assertStickersAreKept("outer")
+        let folded = app.windows.firstMatch.frame.size
+
+        for round in 1...2 {
+            hinge.angle = .pi
+            pause(5)
+            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 60), "The app was lost on the inner display")
+            attach("fold-2-inner-\(round)")
+            XCTAssertNotEqual(app.windows.firstMatch.frame.size, folded, "The app did not move to the inner display")
+            assertStickersAreKept("inner \(round)")
+            XCTAssertGreaterThan(try paperPixels().inkShare, 0.005, "The picture is gone on the inner display")
+
+            hinge.angle = 0
+            pause(5)
+            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 60), "The app was lost on the outer display")
+            attach("fold-3-outer-again-\(round)")
+            XCTAssertEqual(app.windows.firstMatch.frame.size, folded, "The app did not move back to the outer display")
+            assertStickersAreKept("outer again \(round)")
+            XCTAssertLessThanOrEqual(try paperPixels().difference(from: before), 0.01, "The picture changed by unfolding and folding")
+        }
+        XCTAssertTrue(done.isHittable, "The tray closed by itself")
+        done.tap()
+        XCTAssertTrue(control("Bigger sticker").waitForExistence(timeout: 20), "The sticker on the paper is not selected any more")
+    }
+    #endif
+
     /// The name under the icon. Whether iOS shortens it is only in the picture.
     /// Z, because tests run by name and this one must be last: showing the home
     /// screen makes a Duo simulator draw dozens of wallpapers, and an app
@@ -264,6 +325,15 @@ final class DrawingTests: XCTestCase {
     }
 
     private func attachScreens(_ name: String) {
+        #if HINGE
+        // Xcode 27.3 also lists the display of a Duo that is off, and a picture of
+        // that one fails the test. Whatever is in front is on the other one.
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let attachment = XCTAttachment(screenshot: (app.state == .runningForeground ? app : home).screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        #else
         let screens = XCUIScreen.screens
         for (index, screen) in screens.enumerated() {
             let attachment = XCTAttachment(screenshot: screen.screenshot())
@@ -271,6 +341,7 @@ final class DrawingTests: XCTestCase {
             attachment.lifetime = .keepAlways
             add(attachment)
         }
+        #endif
     }
 
     /// The part of the web view that is paper on every device.
