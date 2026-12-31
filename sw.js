@@ -10,7 +10,7 @@
  *    precache offline.
  */
 
-const VERSION = 'v35';
+const VERSION = 'v36';
 const PRECACHE = `magic-art-studio-${VERSION}`;
 // Google Fonts responses kept by versions before the fonts were bundled
 const OLD_FONT_CACHE = 'magic-art-fonts-v1';

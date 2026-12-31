@@ -217,6 +217,16 @@ window.CanvasManager = (function () {
     return (canvasContainer.clientWidth < 560 || canvasContainer.clientHeight < 480) ? 12 : 24;
   }
 
+  /** Whether the paper is held and the screen is still the one it was held on. */
+  function isHeldHere() {
+    return paperHeld?.screen === window.innerWidth + 'x' + window.innerHeight;
+  }
+
+  /** The space for the paper, not counting a tray that has borrowed some of it. */
+  function paperSpace() {
+    return isHeldHere() ? paperHeld : { width: canvasContainer.clientWidth, height: canvasContainer.clientHeight };
+  }
+
   function computeSize() {
     home = null;
     // client metrics, NOT getBoundingClientRect: the container carries the
@@ -227,9 +237,9 @@ window.CanvasManager = (function () {
     // letterboxing that shrinks the visible paper instead of protecting it.
     const side = (n) => Math.max(MIN_SIDE, Math.min(Math.floor(n), MAX_SIDE));
     // New paper made behind the tray gets the space it will have afterwards
-    const free = paperHeld?.screen === window.innerWidth + 'x' + window.innerHeight ? paperHeld : null;
-    const spaceW = (free ? free.width : canvasContainer.clientWidth) - padding * 2;
-    const spaceH = (free ? free.height : canvasContainer.clientHeight) - padding * 2;
+    const space = paperSpace();
+    const spaceW = space.width - padding * 2;
+    const spaceH = space.height - padding * 2;
     // In a space lower than the floor both sides grow, so the paper still fills it
     const enlarge = clamp(MIN_SIDE / Math.max(1, Math.min(spaceW, spaceH)), 1, 2);
     let width = side(spaceW * enlarge);
@@ -304,7 +314,12 @@ window.CanvasManager = (function () {
 
   function resize() {
     if (!canvasContainer || !displayCanvas) return;
-    if (paperHeld) { refitView(); return; }
+    if (paperHeld) {
+      refitView();
+      // Folding with the stickers open holds the paper before it has followed.
+      // It still takes the shape it would have here without the tray.
+      if (!isHeldHere() || window.innerWidth === followedWidth) return;
+    }
 
     // Once the user has drawn, a viewport change (URL bar collapse, keyboard,
     // rotation) must never rebuild the paper: that would wipe the picture and
@@ -391,8 +406,9 @@ window.CanvasManager = (function () {
   /** The size the paper should have now, or null if there is no space. */
   function paperForSpace() {
     const padding = fitPadding();
-    const spaceW = canvasContainer.clientWidth - padding * 2;
-    const spaceH = canvasContainer.clientHeight - padding * 2;
+    const space = paperSpace();
+    const spaceW = space.width - padding * 2;
+    const spaceH = space.height - padding * 2;
     if (spaceW <= 0 || spaceH <= 0) return null;
     const fit = (w, h) => Math.min(spaceW / w, spaceH / h, MAX_FIT);
     const share = (w, h) => (w * h * fit(w, h) ** 2) / (spaceW * spaceH);

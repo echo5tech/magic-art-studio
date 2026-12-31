@@ -73,6 +73,34 @@
     pick();   // Undo lets go of the sticker
   }
   assert(undoCount() === steps, 'Folding adds no undo steps');
+  // The paper must not wait for Done to suit the folded screen. Nothing is
+  // touched in between: a tap would make it follow anyway.
+  const visit = async (w, h) => {
+    await window.testViewport(w, h);
+    await wait(400);
+    return size();
+  };
+  const settled = async (w, h) => {   // the shape without a tray
+    await visit(w, h);
+    if (trayOpen()) $('#trayDone').click();
+    await wait(400);
+    const shape = size();
+    $('#family-make').click();
+    await wait(60);
+    return shape;
+  };
+  const inner = await settled(951, 669), outer = await settled(412, 960);
+  assert(inner !== outer, 'Test setup: the two screens want paper of different shapes', [inner, outer]);
+  for (let i = 0; i < 2; i++) {
+    assert(await visit(951, 669) === inner && !trayOpen(), 'Unfolding gives the paper its shape for the inner screen', size());
+    assert(await visit(412, 960) === outer && trayOpen(), 'and folding the one for the outer screen, with the tray still open', size());
+  }
+  const upright = await settled(669, 951);
+  await settled(951, 669);
+  assert(await visit(669, 951) === upright && trayOpen(), 'The same on an inner screen held upright', [upright, size()]);
+  assert(await visit(412, 960) === outer && trayOpen(), 'and from one tray to the next', [outer, size()]);
+  assert($('[data-category="garden"]').getAttribute('aria-pressed') === 'true' && JSON.stringify(stickers()) === before, 'with the same page and picture');
+  await visit(466, 678);
 
   // ── Done ─────────────────────────────────────────────────
   $('#trayDone').click();

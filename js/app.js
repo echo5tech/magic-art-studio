@@ -1585,6 +1585,15 @@
       }
     });
 
+    // Folding or turning with the tray open. Its height alone changes when a
+    // browser bar slides away, and that is no reason to measure again.
+    let trayWidth = window.innerWidth;
+    window.addEventListener('resize', () => {
+      if (window.innerWidth === trayWidth) return;
+      trayWidth = window.innerWidth;
+      moveStickerTray();
+    });
+
     // A portrait phone rotating to landscape stays inside the overlay
     // regime (width arm → height arm), so the listener above never fires.
     // Crossing INTO a short viewport with the sheet open would leave it
@@ -1628,6 +1637,21 @@
     if (!open) cm.holdPaper(false);
     cm.refitView();   // now, so that no touch lands on paper that is about to move
     if (open) showCurrentTab();
+  }
+
+  /** The tray is open on another screen size: measure the space without it again,
+      so that the paper suits this one. Nothing is painted in between. */
+  function moveStickerTray() {
+    if (!stickerTrayOpen()) return;
+    const grid = document.getElementById('stickerGrid'), scrolled = grid.scrollTop;
+    const cm = window.CanvasManager;
+    document.body.classList.remove('sticker-tray');
+    cm.holdPaper(false);
+    cm.holdPaper(true);
+    document.body.classList.add('sticker-tray');
+    cm.refitView();
+    showCurrentTab();
+    grid.scrollTop = scrolled;
   }
 
   function openPanel() {
