@@ -325,6 +325,15 @@ final class DrawingTests: XCTestCase {
     }
 
     private func attachScreens(_ name: String) {
+        #if HINGE
+        // Xcode 27.3 also lists the display of a Duo that is off, and a picture of
+        // that one fails the test. Whatever is in front is on the other one.
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let attachment = XCTAttachment(screenshot: (app.state == .runningForeground ? app : home).screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        #else
         let screens = XCUIScreen.screens
         for (index, screen) in screens.enumerated() {
             let attachment = XCTAttachment(screenshot: screen.screenshot())
@@ -332,6 +341,7 @@ final class DrawingTests: XCTestCase {
             attachment.lifetime = .keepAlways
             add(attachment)
         }
+        #endif
     }
 
     /// The part of the web view that is paper on every device.
