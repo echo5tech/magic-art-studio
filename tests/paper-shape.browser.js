@@ -33,6 +33,9 @@
     (typeof button === 'string' ? document.querySelector(button) : button).click();
     window.CanvasManager.undo();
     if (document.body.classList.contains('sticker-tray')) document.getElementById('trayDone').click();
+    // Pictures from before our own drawings hold emoji. The browser draws those
+    // exactly alike anywhere on the paper, so exact comparisons use one.
+    window.Tools.Stamp.setSticker('🐱');
   };
   const canvas = cm.getCanvas();
   const studio = document.body.classList.contains('mode-studio');
@@ -191,6 +194,31 @@
   const placed = cm.snapshotProject().stickers.length;
   await turn(TALL);
   assert(placed === 3 && cm.snapshotProject().stickers.length === 3 && size()[0] >= wide[0], 'A sticker on the added paper keeps it');
+
+  // Our own drawings: the browser smooths their edges by where they lie on the
+  // paper, so a few edge pixels may differ by an amount that nobody can see
+  await fresh();
+  await turn(TALL);
+  click('#family-make');
+  pickSticker();
+  const pixels = async () => {
+    const image = new Image();
+    image.src = picture();
+    await image.decode();
+    const board = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height });
+    board.getContext('2d').drawImage(image, 0, 0);
+    return board.getContext('2d').getImageData(0, 0, board.width, board.height);
+  };
+  [[.25, .3], [.7, .35], [.4, .7]].forEach(([x, y], i) => {
+    cm.holdSticker(cm.newSticker('🐱', x * cm.getWidth(), y * cm.getHeight(), 72, 1, ['animal-cat', 'garden-bunny', 'smiling-sun'][i]));
+    cm.releaseSticker(true);
+  });
+  const drawnStored = JSON.stringify(cm.snapshotProject().stickers), upright = await pixels();
+  await turn(WIDE);
+  const turned = await pixels();
+  const off = upright.data.map((value, i) => Math.abs(value - turned.data[i]));
+  assert(JSON.stringify(cm.snapshotProject().stickers) === drawnStored && upright.width === turned.width && upright.height === turned.height &&
+    off.every(value => value <= 32) && off.filter(Boolean).length < off.length * .001, 'Drawn stickers look the same after turning', [off.reduce((a, b) => Math.max(a, b)), off.filter(Boolean).length]);
 
   // ── Rubbing out where nothing is ─────────────────────────
   await fresh();

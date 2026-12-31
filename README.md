@@ -56,6 +56,7 @@ js/
   parent-gate.js      Grown-ups check before sharing, photos and settings
   layers.js           Layers panel
   templates.js        Coloring pages
+  sticker-art.js      Sticker drawings
   stickers.js, audio.js, zoom.js
   tools/              One file per drawing tool
 icons/                App icons

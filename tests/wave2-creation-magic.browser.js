@@ -196,8 +196,8 @@
   assert(originals && originals === $('#stickerCategories button'), 'Originals is the first sticker category');
   originals.click();
   const stickers = $$('#stickerGrid button.sticker-item');
-  assert(stickers.length === 12 && stickers.every(btn => btn.querySelector('svg') && btn.getAttribute('aria-label')?.endsWith(' sticker')),
-    'Originals shows twelve named SVG sticker buttons');
+  assert(stickers.length === 20 && stickers.every(btn => btn.querySelector('svg') && btn.getAttribute('aria-label')?.endsWith(' sticker')),
+    'Originals shows twenty named SVG sticker buttons');
   assert(stickers.every(touchTarget) && fitsPanel(), 'Originals has 44px targets without horizontal overflow');
   stickers[0].click();
   assert(cm.snapshotProject().stickers?.length === 1 && cm.getSelectedSticker()?.svgId, 'One tap in the tray adds the sticker');

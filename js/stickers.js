@@ -333,291 +333,22 @@ window.Stickers = (function () {
     }
   ];
 
-  // --- Garden kit ---
-  // One list of parts makes both the tray's SVG and the drawing on the paper.
-  // A part is a path { d } or an ellipse { e: [cx, cy, rx, ry, degrees] } with
-  // fill, stroke and w (line width), in the same 64-unit square as the Originals.
-  // Saved pictures name these pieces: never rename, remove or redraw a released
-  // one into something else.
-  const GARDEN_ITEMS = (function () {
-    const E = (cx, cy, rx, ry, fill, w = 0, deg = 0) => ({ e: [cx, cy, rx, ry, deg], fill, ...(w ? { stroke: INK, w } : {}) });
-    const P = (d, fill, w = 0) => ({ d, fill, ...(w ? { stroke: INK, w } : {}) });
-    const L = (d, stroke, w) => ({ d, stroke, w });
-    const limb = (d, color, w) => [L(d, INK, w + 4), L(d, color, w)];   // outlined stem, arm or leg
-    const dots = (color, r, spots) => spots.map(([x, y]) => E(x, y, r, r, color));
-    const eyes = (x1, x2, y, r = 1.9, ink = INK) => [x1, x2].flatMap((x) => [E(x, y, r, r, ink), E(x + r * .3, y - r * .35, r * .36, r * .36, '#FFFFFF')]);
-    const cheeks = (x1, x2, y, color = '#FF8FA3') => [E(x1, y, 2.7, 1.7, color), E(x2, y, 2.7, 1.7, color)];
-    const smile = (x, y, half = 3, drop = 3) => L(`M${x - half} ${y} Q${x} ${y + drop} ${x + half} ${y}`, INK, 1.8);
-    const grin = (x, y) => P(`M${x - 4} ${y} Q${x} ${y + 1.4} ${x + 4} ${y} Q${x + 3} ${y + 4.2} ${x} ${y + 4.2} Q${x - 3} ${y + 4.2} ${x - 4} ${y} Z`, '#FFFFFF', 1.5);
-    const ring = (count, turn, make) => Array.from({ length: count }, (_, i) => {
-      const degrees = i * 360 / count + turn, a = degrees * Math.PI / 180;
-      return make(Math.sin(a), -Math.cos(a), degrees);
-    });
-    const petals = (fill, turn) => ring(12, turn, (dx, dy, deg) => E(32 + dx * 13.6, 22.5 + dy * 13.6, 4.1, 7.4, fill, 1.8, deg));
-    const blossom = (x, y, color, size = 1) => [
-      ...ring(5, 0, (dx, dy) => E(x + dx * 2.3 * size, y + dy * 2.3 * size, 1.9 * size, 1.9 * size, color, .9)),
-      E(x, y, 1.5 * size, 1.5 * size, '#FFF4B8')
-    ];
-    const tulip = (x, y, color, light) => [
-      P(`M${x - 7.5} ${y - 7} Q${x - 9} ${y + 8} ${x} ${y + 8.5} Q${x + 9} ${y + 8} ${x + 7.5} ${y - 7} L${x + 3.6} ${y - 2} L${x} ${y - 9} L${x - 3.6} ${y - 2} Z`, color, 2.1),
-      L(`M${x - 4.2} ${y + 1} Q${x - 4} ${y + 4} ${x - 1.6} ${y + 5.4}`, light, 1.8)
-    ];
-    const picket = (x) => [
-      P(`M${x - 5} 58 V20 L${x} 12.5 L${x + 5} 20 V58 Q${x} 60 ${x - 5} 58 Z`, '#FFFDF7', 2.2),
-      L(`M${x - 1.8} 22 V31`, '#E6DCC8', 1.6)
-    ];
-    const cloud = 'M12 58 Q2.5 56 3 46.5 Q1.5 36 11 32.5 Q11.5 20 23 19.5 Q32 10 41 19.5 Q52.5 20 53 32.5 Q62.5 36 61 46.5 Q61.5 56 52 58 Z';
+  // The newer pieces are lists of parts in js/sticker-art.js
+  const { pages, find, draw } = window.StickerArt;
+  const originals = [...ORIGINAL_ITEMS, ...pages.originals];
 
-    const item = (id, name, emoji, scale, parts) => ({ svgId: 'garden-' + id, name, emoji, scale, parts, svg: partsToSvg(parts) });
-    return [
-      item('sunflower', 'Sunflower', '🌻', 1.3, [
-        ...limb('M32 36 Q30.5 50 32 60', '#5EC470', 3.4),
-        P('M31.5 57 Q15 60 9.5 46 Q25 42 31.5 57 Z', '#7ED687', 2.2), L('M15.5 49.5 Q23 50.5 27.5 54.5', '#52B866', 1.6),
-        P('M32.5 53 Q48 55 54 42 Q39 38.5 32.5 53 Z', '#7ED687', 2.2), L('M48 45.5 Q41 46.5 36.5 50.5', '#52B866', 1.6),
-        ...petals('#FFA94D', 15), ...petals('#FFD55A', 0),
-        E(32, 22.5, 9.6, 9.6, '#A8714A', 2.2), E(29.5, 19.3, 4.6, 2.8, '#C6905F', 0, -28),
-        ...dots('#6E4830', 1, [[27.5, 24], [31, 27.5], [35.5, 26.5], [37, 22], [34.5, 18.2], [32, 22.8]])
-      ]),
-      item('tulips', 'Tulips', '🌷', 1, [
-        ...limb('M15 32 Q18 48 29 60', '#5EC470', 2.6), ...limb('M49 32 Q46 48 35 60', '#5EC470', 2.6), ...limb('M32 22 V60', '#5EC470', 2.6),
-        P('M31 61 Q14 58 9 43 Q25 44 31 61 Z', '#7ED687', 2.1), P('M33 61 Q50 58 55 43 Q39 44 33 61 Z', '#7ED687', 2.1),
-        L('M15 48.5 Q21 51 25 55.5', '#52B866', 1.5), L('M49 48.5 Q43 51 39 55.5', '#52B866', 1.5),
-        ...tulip(14.5, 25, '#B39DDB', '#D9CCF2'), ...tulip(49.5, 25, '#FFD55A', '#FFF4B8'), ...tulip(32, 14.5, '#FF7B8A', '#FFC2CB')
-      ]),
-      item('berry-bush', 'Berry bush', '🫐', 1.3, [
-        P(cloud, '#5EC470', 2.3), E(23, 27, 7.5, 3.6, '#8FE09A', 0, -24),
-        L('M14 44 Q18 48 23 46 M41 34 Q45 38 50 36 M30 53 Q34 56 39 53', '#43A65A', 1.8),
-        ...[[17, 38], [30, 34.5], [44, 27.5], [37, 45], [51, 47], [22, 52]].flatMap(([x, y]) => [E(x, y, 4.1, 4.1, '#6C7BE0', 1.9), E(x - 1.2, y - 1.3, 1.2, 1.2, '#C9D0FF')])
-      ]),
-      item('apple-tree', 'Apple tree', '🌳', 2, [
-        P('M26.5 38 Q28 52 21.5 60.5 Q32 63 42.5 60.5 Q36 52 37.5 38 Z', '#B07A4B', 2.2), L('M31 46 Q31.5 53 29.5 57', '#8A5A33', 1.6),
-        P('M15 46 Q3 45 4 33.5 Q2 23 12 19.5 Q14 7 27 7.5 Q34 -1.5 43 6.5 Q55 7 55 19.5 Q63 24 60 34 Q60 45 48 46 Q40 50 32 46.5 Q23 50 15 46 Z', '#7ED687', 2.3),
-        E(23, 14.5, 8, 3.6, '#B2EDB8', 0, -22), L('M12 34 Q16 38 21 36 M40 15 Q45 18 49 16 M29 41 Q34 43 38 40', '#52B866', 1.8),
-        ...[[17, 27], [31, 23], [46, 26], [25, 38], [41, 36.5], [54, 35]].flatMap(([x, y]) => [L(`M${x} ${y - 3} Q${x + .5} ${y - 5.5} ${x + 2.4} ${y - 6}`, INK, 1.5), E(x, y, 3.9, 3.8, '#FF6B6B', 1.9), E(x - 1.3, y - 1.2, 1.1, .9, '#FFD0D0')])
-      ]),
-      item('bee', 'Bee', '🐝', .7, [
-        P('M54 36 L62 39.5 L54 43 Z', INK, 1.6),
-        E(33, 17, 8.5, 12.5, '#DDF3FF', 2.1, -16), E(46, 19.5, 7, 11, '#DDF3FF', 2.1, 18), E(31.5, 13.5, 2.4, 5, '#FFFFFF', 0, -16),
-        E(36, 39, 21, 15.5, '#FFD55A', 2.3), L('M35.5 25.6 Q39.5 39 35.5 52.4', INK, 5), L('M46.5 28.5 Q49.5 39 46.5 49.5', INK, 4.6),
-        L('M14.5 25 Q11.5 16 6.5 15.5 M22 23.5 Q21.5 14 16.5 11', INK, 2), ...dots(INK, 2.2, [[6.2, 15.3], [16.2, 10.6]]),
-        E(17, 37.5, 13.8, 13.2, '#FFE48A', 2.3), ...eyes(11.8, 21.6, 35.6, 2.3), ...cheeks(8.6, 25, 41), smile(16.7, 41.5, 3.4, 5)
-      ]),
-      item('ladybug', 'Ladybug', '🐞', .7, [
-        ...[24, 36, 49].map((x) => L(`M${x} 48 L${x - 1.5} 55.5`, INK, 3.2)),
-        P('M13 49 Q13 16 38 15 Q61.5 16 61.5 49 Q38 53.5 13 49 Z', '#FF6B6B', 2.3), L('M39 15.4 Q36 32 38.5 51', INK, 2.1),
-        E(24.5, 24, 5, 2.4, '#FFB0B0', 0, -40), ...dots(INK, 3.6, [[30, 30], [47, 26], [53, 39], [44, 42]]), E(29.5, 42.5, 2.8, 2.8, INK),
-        L('M12 28 Q10 19 4.5 18.5 M19 26.5 Q20 18 15.5 14', INK, 2), ...dots(INK, 2.1, [[4.4, 18.3], [15.2, 13.6]]),
-        E(15.5, 39, 12.6, 12, '#6B5F54', 2.3), E(10.6, 37, 3.6, 3.8, '#FFFFFF'), E(20.2, 37, 3.6, 3.8, '#FFFFFF'),
-        ...eyes(11, 19.8, 37.4, 2, '#241A14'), ...cheeks(6.9, 24, 42.6), L('M12.4 43.5 Q15.5 47 18.6 43.5', '#FFFFFF', 1.8)
-      ]),
-      item('snail', 'Snail', '🐌', .8, [
-        ...limb('M10 30 L6.5 15.5', '#F2C98F', 2.2), ...limb('M18 29 L20 14', '#F2C98F', 2.2),
-        P('M4 37 Q4 27.5 13.5 27.5 Q23 27.5 23.5 37 Q24 47 34 47 L52 47.5 Q60 49 62 56 Q50 58.5 18 57.5 Q4 56 4 37 Z', '#F2C98F', 2.3), L('M22 53.5 H50', '#FBE3BF', 2),
-        E(39.5, 31.5, 18, 17.5, '#FF9B71', 2.3), L('M39.5 48 Q52 46 52 33 Q51 21.5 39.5 21.5 Q29.5 22.5 29.5 32.5 Q30.5 40.5 38.5 40.5 Q45 39.5 44.5 33 Q43.5 28.5 39 29.5', '#C9603C', 2.6),
-        E(29.5, 20.6, 4.6, 2.2, '#FFC7AE', 0, -40),
-        ...[[6.2, 13], [20.4, 11.6]].flatMap(([x, y]) => [E(x, y, 4.4, 4.4, '#FFFFFF', 2), E(x + .3, y + .4, 2, 2, INK)]),
-        ...cheeks(8.2, 19.4, 40.4), smile(13.6, 39.4, 3.2, 4.4)
-      ]),
-      item('caterpillar', 'Caterpillar', '🐛', .8, [
-        ...[27, 37, 47, 56].map((x, i) => L(`M${x} ${[49, 44, 46, 51][i]} V${[57, 54.5, 55, 57.5][i]}`, INK, 3)),
-        E(55, 45, 7.4, 8, '#7ED687', 2.2), E(46.5, 39, 8.6, 9.2, '#B8E986', 2.2), E(36.5, 37, 9.2, 9.8, '#7ED687', 2.2), E(27, 41.5, 8.8, 9.6, '#B8E986', 2.2),
-        ...dots('#FFD55A', 2, [[56, 42], [47.5, 35.5], [37.5, 32.6]]),
-        L('M11.5 24 Q9.5 13 4.5 11.5 M22 23 Q24 13 29.5 11.5', INK, 2.1), E(4.4, 10.8, 2.9, 2.9, '#FF8FA3', 1.8), E(29.8, 10.8, 2.9, 2.9, '#FF8FA3', 1.8),
-        E(17, 36.5, 14.4, 14.6, '#7ED687', 2.3), E(10.5, 27, 4.6, 2.3, '#B2EDB8', 0, -36),
-        ...eyes(11.4, 22.6, 34.6, 2.4), ...cheeks(7.6, 26.4, 40.6), smile(17, 41, 4, 5.6)
-      ]),
-      item('robin', 'Robin', '🐦', .8, [
-        P('M46 40 L62 30.5 L59.5 44.5 L47 50 Z', '#8A6A50', 2.2),
-        L('M27 53 V61 M21.5 61.5 L27 58.5 L31 61.5 M37 53 V61 M31.5 61.5 L37 58.5 L41.5 61.5', '#E08A3C', 2.4),
-        P('M7.5 27 Q7 6 28 5 Q46 5.5 48.5 25 Q57 36 49.5 47.5 Q42 56.5 28 55.5 Q9 53.5 8.5 38 Z', '#A9835F', 2.3), E(33, 10.8, 6, 2.6, '#CDAA86', 0, 20),
-        P('M8.6 33 Q15 26.5 25 29.5 Q36 34 34 45 Q31.5 53.5 26.5 54.2 Q10 52 9.4 38 Z', '#FF8A5B'), E(23, 48.5, 6.5, 4.2, '#FFE3CF'),
-        P('M36 29.5 Q53 27.5 53.5 45 Q43 49.5 36.5 41.5 Q33.5 35 36 29.5 Z', '#8A6A50', 2.1), L('M42 36 Q46.5 37.5 48.5 41.5', '#6B4F3A', 1.6),
-        P('M13.6 23.4 L18.8 21.4 L24 23.4 L18.8 29 Z', '#FFC247', 1.9), ...eyes(11.8, 26, 18.6, 2.4, '#241A14'), ...cheeks(9.9, 30.6, 24.4)
-      ]),
-      item('bunny', 'Bunny', '🐰', 1, [
-        E(47.5, 50, 5.2, 5.2, '#FFF8EC', 2),
-        E(23.5, 14, 5.6, 12, '#E8C9A4', 2.2, -9), E(23.8, 15, 2.6, 8.2, '#FFB3C1', 0, -9),
-        E(40.5, 14, 5.6, 12, '#E8C9A4', 2.2, 9), E(40.2, 15, 2.6, 8.2, '#FFB3C1', 0, 9),
-        E(32, 48.5, 14.5, 12.2, '#E8C9A4', 2.2), E(32, 51, 8.6, 8.2, '#FFF4E2'),
-        E(22.5, 58.4, 6.4, 3.6, '#E8C9A4', 2.1), E(41.5, 58.4, 6.4, 3.6, '#E8C9A4', 2.1),
-        E(32, 31.5, 16.2, 12.6, '#E8C9A4', 2.3), E(25, 24.2, 5, 2.2, '#F6E0C4', 0, -22), E(32, 36.6, 6.6, 4.6, '#FFF4E2'),
-        ...eyes(24.5, 39.5, 30.5, 2.2), ...cheeks(20.6, 43.4, 35.4),
-        P('M29.8 33.4 Q32 32.4 34.2 33.4 Q33.6 35.8 32 36 Q30.4 35.8 29.8 33.4 Z', '#E8718A'), L('M32 36 Q31.6 39 28.8 38.6 M32 36 Q32.4 39 35.2 38.6', INK, 1.7),
-        E(27.4, 46.2, 3.4, 4, '#E8C9A4', 1.9, 18), E(36.6, 46.2, 3.4, 4, '#E8C9A4', 1.9, -18)
-      ]),
-      item('hill', 'Grassy hill', '🌿', 2.5, [
-        P('M1.8 58.5 Q10 31 27 23 Q41 18 51 34 Q59 46 62.2 58.5 Q32 63.5 1.8 58.5 Z', '#7ED687', 2.2), P('M13 44 Q19 31 30 27.5 Q37 26 40 29 Q27 31 20 45 Q16 47 13 44 Z', '#B2EDB8'),
-        L('M22 54 l-1.6 -4.4 M23.4 54 l.2 -5.4 M24.8 54 l2 -4 M46 48 l-1.6 -4.4 M47.4 48 l.2 -5.4 M48.8 48 l2 -4 M36 39 l-1.4 -3.8 M37.2 39 l.2 -4.6 M38.4 39 l1.8 -3.4', '#43A65A', 1.5),
-        ...blossom(13, 53, '#FFFFFF', 1.1), ...blossom(35, 51, '#FF9EB5', 1.1), ...blossom(53.5, 54, '#FFD55A', 1.1), ...blossom(28, 41, '#B39DDB', 1)
-      ]),
-      item('pond', 'Pond', '💧', 1.8, [
-        P('M4 43 Q1 30 16 27 Q24 18 39 22 Q58 21 61 35 Q65 50 48 54 Q34 60 21 54.5 Q6 54.5 4 43 Z', '#6EC6FF', 2.3), P('M10 42 Q8.5 34 19 32 Q26 26 38 28.5 Q51 28 53.5 35 Q40 32 28 36.5 Q16 38.5 10 42 Z', '#B5E8FF'),
-        L('M34 47.5 Q38 45.5 42 47.5 M14 47 Q17 45.4 20 47', '#FFFFFF', 1.8),
-        P('M25 41 L32.5 38.5 Q33.5 44 25 45.5 Q16.5 45 17 40.5 Q18 36.5 27 37 Z', '#5EC470', 1.9), P('M50 41 L56.5 39.5 Q57 44.5 49.5 45.5 Q42.5 44.8 43.5 41 Q45 37.6 52 38 Z', '#5EC470', 1.9),
-        E(20.8, 36.5, 2.4, 4.4, '#FF9EB5', 1.6, -34), E(28, 36.5, 2.4, 4.4, '#FF9EB5', 1.6, 34), E(24.4, 35, 2.8, 5.2, '#FFC2CF', 1.7),
-        E(7, 52, 5, 3.7, '#B8BECB', 2), E(15.5, 56.5, 5.8, 3.6, '#CDD2DC', 2), E(55.5, 53, 6, 4.2, '#B8BECB', 2),
-        ...limb('M57 27 Q57 17 54.5 8', '#5EC470', 1.4), E(54.6, 10.5, 2.5, 5.8, '#A8714A', 1.9, -8), ...limb('M50 24 Q49.5 19 47.5 14.5', '#5EC470', 1.2), E(47.3, 15, 2.2, 4.6, '#A8714A', 1.8, -14)
-      ]),
-      item('fence', 'Fence', '🪵', 1.5, [
-        P('M1.8 27 H62.2 V33.5 H1.8 Z', '#F3E9D6', 2.2), P('M1.8 43.5 H62.2 V50 H1.8 Z', '#F3E9D6', 2.2),
-        ...[9.5, 24.5, 39.5, 54.5].flatMap(picket), ...dots('#B9AE9B', 1.1, [9.5, 24.5, 39.5, 54.5].flatMap((x) => [[x, 36], [x, 47]]))
-      ]),
-      item('watering-child', 'Child with a watering can', '🧒', 1.5, [
-        ...limb('M19 47 V57', '#5C8FD6', 4.6), ...limb('M28.5 47 V57', '#5C8FD6', 4.6),
-        P('M12.5 61.5 Q12 56 17.5 56 H22.4 V61.5 Z', '#FFD166', 2), P('M25.2 61.5 V56 H30 Q35.4 56 35 61.5 Z', '#FFD166', 2),
-        ...limb('M15.5 34 Q9.5 39 10.5 45', '#FF9B71', 3.6), E(10.6, 46.4, 2.7, 2.7, '#F8D3B0', 1.8),
-        P('M14 49.5 L14.8 34 Q15.5 28.5 23.8 28.5 Q32 28.5 32.8 34 L33.6 49.5 Q24 52 14 49.5 Z', '#FF9B71', 2.2), P('M17.4 50.4 V38.5 H30.2 V50.4 Q24 51.6 17.4 50.4 Z', '#5C8FD6', 1.9), L('M18.2 38 L17.6 30.6 M29.4 38 L30 30.6', '#5C8FD6', 2.4),
-        P('M41.5 38.5 H55 L56.2 50.5 Q48.5 53 40.3 50.5 Z', '#63C7B2', 2.1), L('M43.5 38 Q48 28.5 53 38', INK, 2.2), ...limb('M55.4 47 L59.6 38.4', '#63C7B2', 1.7), E(60, 37, 1.7, 3.4, '#63C7B2', 1.6, 62), E(45, 42.5, 1.3, 2.6, '#A8E6D8'),
-        ...dots('#6EC6FF', 1.2, [[61.4, 43], [60.4, 48.5], [62, 54]]),
-        ...limb('M31.5 34 Q36 40.5 43 36.5', '#FF9B71', 3.6), E(44.6, 35.6, 2.7, 2.7, '#F8D3B0', 1.8),
-        P('M10.6 21 Q9 3.4 23.8 2.6 Q38.6 3.4 37 21 L35.5 25 H12 Z', '#C8643A', 2.1), E(23.8, 18, 11.4, 11.2, '#F8D3B0', 2.2),
-        P('M12.6 15.8 Q13.6 6.4 23.8 6.2 Q34 6.4 35 15.8 Q29.5 14.8 26.6 10.8 Q21 15.4 12.6 15.8 Z', '#C8643A', 1.6),
-        ...eyes(19.5, 28.1, 18.8, 2.1), ...cheeks(16.3, 31.3, 22.8), grin(23.8, 22.6), ...dots('#DFA277', .6, [[22.4, 20.8], [25.2, 20.8]])
-      ]),
-      item('wheelchair-child', 'Child in a wheelchair with a flower basket', '🧒', 1.5, [
-        ...limb('M8.5 28.5 L15 28.5 L17.5 46', '#8E9AAF', 1.6), ...limb('M40 47 L46.5 57 L55 57', '#8E9AAF', 1.6),
-        P('M20 45 L20.5 32 Q21 25.5 28.5 25.5 Q36 25.5 36.5 32 L37 45 Z', '#6EC6FF', 2.2), ...limb('M27 43 L42.5 43 L46.5 51.5', '#7A6BB5', 5),
-        P('M43 54.5 Q43 50.8 46.5 50.8 L49 50.8 Q54.5 51.5 54.5 55.5 L43 55.5 Z', '#FF6B6B', 2),
-        { e: [24.5, 48.5, 12.4, 12.4, 0], stroke: INK, w: 5 }, { e: [24.5, 48.5, 12.4, 12.4, 0], stroke: '#FFD166', w: 1.9 },
-        L('M24.5 38 V59 M14 48.5 H35 M17.1 41.1 L31.9 55.9 M31.9 41.1 L17.1 55.9', '#8E9AAF', 1.1), E(24.5, 48.5, 2.6, 2.6, '#FFD166', 1.8), E(41.5, 58, 3.2, 3.2, '#FFD166', 2),
-        ...[[40, 27.5, '#FF8FA3'], [45.5, 25, '#FFD55A'], [51, 27.5, '#B39DDB']].flatMap(([x, y, color]) => [L(`M${x} ${y} L45.5 36`, '#52B866', 2), ...blossom(x, y, color)]),
-        P('M37.5 32.5 H53.5 L51.5 40 Q51 41.5 49.5 41.5 H41.5 Q40 41.5 39.5 40 Z', '#D9A066', 2.1), L('M39.6 36.6 H51.6', '#B57B45', 1.4),
-        ...limb('M26.5 31 Q29 39 38.5 37.5', '#6EC6FF', 3.4), E(39.6, 37.2, 2.7, 2.7, '#A06A45', 1.8),
-        E(18.6, 7.8, 5.6, 5.6, '#33261F', 2), E(38.4, 7.8, 5.6, 5.6, '#33261F', 2), E(28.5, 15.5, 11.2, 10.8, '#A06A45', 2.2),
-        P('M17.4 14.8 Q18 4.7 28.5 4.7 Q39 4.7 39.6 14.8 Q35.5 9.6 28.5 9.8 Q21.5 9.6 17.4 14.8 Z', '#33261F', 1.6), ...dots('#FFD55A', 1.5, [[18.2, 11.6], [38.8, 11.6]]),
-        ...eyes(24.6, 33.4, 15.6, 2.2, '#241A14'), ...cheeks(21.3, 36.7, 19.4, '#C8604F'), grin(29, 19.6)
-      ]),
-      item('grandparent', 'Grandparent gardening', '🧓', 1.5, [
-        ...limb('M24.5 49 V57', '#6B7A99', 4.8), ...limb('M34.5 49 V57', '#6B7A99', 4.8),
-        P('M17.6 61.5 Q17.2 56.4 22.6 56.4 H28 V61.5 Z', '#5EC470', 2), P('M31 61.5 V56.4 H36.4 Q41.6 56.4 41.2 61.5 Z', '#5EC470', 2),
-        ...limb('M20.5 36.5 Q13 40 12.6 45.5', '#B39DDB', 3.6), L('M12.6 47 V52', '#A8714A', 2.8), P('M9.6 51.5 H15.6 Q16 58 12.6 61 Q9.2 58 9.6 51.5 Z', '#B8BECB', 1.9), E(12.6, 46.6, 2.8, 2.8, '#DDA877', 1.8),
-        P('M18.5 51.5 L19.4 37 Q20.4 31.5 29.5 31.5 Q38.6 31.5 39.6 37 L40.5 51.5 Q29.5 54 18.5 51.5 Z', '#B39DDB', 2.2), P('M23 52.4 V39 H36 V52.4 Q29.5 53.6 23 52.4 Z', '#FFF4D2', 1.8), L('M26.5 46 Q29.5 48.4 32.5 46', '#D9C48E', 1.5),
-        L('M51 41 V29', '#52B866', 2.4), P('M51 36 Q44.5 36 43.6 31 Q50 30.4 51 36 Z', '#7ED687', 1.5), P('M51 34 Q57.5 34 58.6 29 Q52 28.4 51 34 Z', '#7ED687', 1.5), ...blossom(51, 24.4, '#FF8FA3', 1.7),
-        P('M44 40.5 H58 L56 52 Q51 53.6 46 52 Z', '#E0805A', 2.1), P('M42.8 38.2 H59.2 V42.4 H42.8 Z', '#F09A74', 2),
-        ...limb('M38.5 37 Q41 45.5 46 46.6', '#B39DDB', 3.6), E(47.4, 46.8, 2.8, 2.8, '#DDA877', 1.8),
-        E(18.8, 21.5, 4, 5, '#F4F1EA', 1.9), E(40.2, 21.5, 4, 5, '#F4F1EA', 1.9), E(29.5, 20.6, 11, 11, '#DDA877', 2.2),
-        E(29.5, 11.6, 18, 4.6, '#F4D58D', 2.1), P('M19.8 11 Q19.6 2.4 29.5 2.4 Q39.4 2.4 39.2 11 Q29.5 14.2 19.8 11 Z', '#F4D58D', 2.1), L('M20.4 9.4 Q29.5 12.4 38.6 9.4', '#E8718A', 2.4),
-        ...eyes(25, 34, 20.8, 1.8, '#241A14'), { e: [25, 20.8, 3.7, 3.5, 0], stroke: INK, w: 1.3 }, { e: [34, 20.8, 3.7, 3.5, 0], stroke: INK, w: 1.3 }, L('M28.7 20.4 Q29.5 19.8 30.3 20.4', INK, 1.3),
-        ...cheeks(22, 37, 25.6, '#E98A78'), smile(29.5, 25.8, 3.6, 4.4)
-      ])
-    ];
-  })();
-
-  function partsToSvg(parts) {
-    return SVG_OPEN + '<g stroke-linecap="round" stroke-linejoin="round">' + parts.map((p) => {
-      const look = `fill="${p.fill || 'none'}"` + (p.stroke ? ` stroke="${p.stroke}" stroke-width="${p.w}"` : '');
-      if (p.d) return `<path d="${p.d}" ${look}/>`;
-      const [x, y, rx, ry, deg] = p.e;
-      return `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}"${deg ? ` transform="rotate(${deg} ${x} ${y})"` : ''} ${look}/>`;
-    }).join('') + '</g>' + SVG_CLOSE;
-  }
-
-  function drawParts(ctx, parts) {
-    for (const p of parts) {
-      if (!p.path) {                       // built on first use, then kept
-        p.path = new Path2D(p.d);
-        if (p.e) p.path.ellipse(p.e[0], p.e[1], p.e[2], p.e[3], p.e[4] * Math.PI / 180, 0, Math.PI * 2);
-      }
-      if (p.fill) { ctx.fillStyle = p.fill; ctx.fill(p.path); }
-      if (p.stroke) { ctx.strokeStyle = p.stroke; ctx.lineWidth = p.w; ctx.stroke(p.path); }
-    }
-  }
-
+  // picture: the piece on the page's tab
+  const page = (label, picture, items) => ({ label, picture: items.find((item) => item.svgId === picture).svg, items });
   const categories = {
-    originals: {
-      label: '✨ Originals',
-      items: ORIGINAL_ITEMS
-    },
-    garden: {
-      label: '🌻 Garden',
-      items: GARDEN_ITEMS
-    },
-    animals: {
-      label: '🐾 Animals',
-      items: [
-        { emoji: '🐱', name: 'Cat' },
-        { emoji: '🐶', name: 'Dog' },
-        { emoji: '🐰', name: 'Bunny' },
-        { emoji: '🦋', name: 'Butterfly' },
-        { emoji: '🦄', name: 'Unicorn' },
-        { emoji: '🦕', name: 'Dinosaur' },
-        { emoji: '🐸', name: 'Frog' },
-        { emoji: '🐥', name: 'Chick' }
-      ]
-    },
-    nature: {
-      label: '🌿 Nature',
-      items: [
-        { emoji: '☀️', name: 'Sun' },
-        { emoji: '🌙', name: 'Moon' },
-        { emoji: '⭐', name: 'Star' },
-        { emoji: '☁️', name: 'Cloud' },
-        { emoji: '🌸', name: 'Flower' },
-        { emoji: '🌲', name: 'Tree' },
-        { emoji: '🌈', name: 'Rainbow' },
-        { emoji: '🍃', name: 'Leaf' }
-      ]
-    },
-    shapes: {
-      label: '💎 Shapes',
-      items: [
-        { emoji: '❤️', name: 'Heart' },
-        { emoji: '⭐', name: 'Star' },
-        { emoji: '⚡', name: 'Lightning' },
-        { emoji: '👑', name: 'Crown' },
-        { emoji: '💎', name: 'Gem' },
-        { emoji: '🔥', name: 'Fire' },
-        { emoji: '💫', name: 'Sparkle' }
-      ]
-    },
-    emojis: {
-      label: '😊 Emojis',
-      items: [
-        { emoji: '😊', name: 'Smile' },
-        { emoji: '😂', name: 'Laugh' },
-        { emoji: '🤪', name: 'Silly' },
-        { emoji: '😍', name: 'Love' },
-        { emoji: '🤩', name: 'Star Eyes' },
-        { emoji: '😎', name: 'Cool' },
-        { emoji: '🥳', name: 'Party' }
-      ]
-    },
-    fantasy: {
-      label: '🧚 Fantasy',
-      items: [
-        { emoji: '🏰', name: 'Castle' },
-        { emoji: '🐉', name: 'Dragon' },
-        { emoji: '🧙', name: 'Wizard' },
-        { emoji: '🧚', name: 'Fairy' },
-        { emoji: '🗡️', name: 'Sword' },
-        { emoji: '🔮', name: 'Crystal Ball' },
-        { emoji: '🪄', name: 'Magic Wand' }
-      ]
-    },
-    space: {
-      label: '🚀 Space',
-      items: [
-        { emoji: '🚀', name: 'Rocket' },
-        { emoji: '🪐', name: 'Planet' },
-        { emoji: '👽', name: 'Alien' },
-        { emoji: '👩‍🚀', name: 'Astronaut' },
-        { emoji: '🌍', name: 'Earth' },
-        { emoji: '🛸', name: 'UFO' },
-        { emoji: '☄️', name: 'Comet' }
-      ]
-    },
-    food: {
-      label: '🍕 Food',
-      items: [
-        { emoji: '🍦', name: 'Ice Cream' },
-        { emoji: '🍕', name: 'Pizza' },
-        { emoji: '🧁', name: 'Cupcake' },
-        { emoji: '🍎', name: 'Apple' },
-        { emoji: '🍓', name: 'Strawberry' },
-        { emoji: '🍩', name: 'Donut' },
-        { emoji: '🍪', name: 'Cookie' }
-      ]
-    }
+    originals: page('Originals', 'smiling-sun', originals),
+    garden: page('Garden', 'garden-sunflower', pages.garden),
+    animals: page('Animals', 'animal-dog', pages.animals),
+    nature: page('Nature', 'nature-tree', pages.nature),
+    shapes: page('Shapes', 'shape-heart', pages.shapes),
+    emojis: page('Feelings', 'face-smile', pages.emojis),
+    fantasy: page('Fantasy', 'fantasy-dragon', pages.fantasy),
+    space: page('Space', 'space-planet', pages.space),
+    food: page('Food', 'food-ice-cream', pages.food)
   };
 
   // --- Synchronous Canvas 2D Helpers ---
@@ -1200,21 +931,16 @@ window.Stickers = (function () {
 
   function getOriginal(svgId) {
     if (typeof svgId !== 'string') return null;
-    for (let i = 0; i < ORIGINAL_ITEMS.length; i++) {
-      if (ORIGINAL_ITEMS[i].svgId === svgId) {
-        return ORIGINAL_ITEMS[i];
-      }
-    }
-    return null;
+    return originals.find((item) => item.svgId === svgId) || null;
   }
 
   function drawOriginal(ctx, svgId, cx, cy, size) {
     if (!ctx || typeof svgId !== 'string') return false;
-    const piece = GARDEN_ITEMS.find((item) => item.svgId === svgId);
+    const piece = find(svgId);
     if (!piece && !Object.prototype.hasOwnProperty.call(ORIGINAL_RENDERERS, svgId)) {
       return false;
     }
-    const renderer = piece ? () => drawParts(ctx, piece.parts) : ORIGINAL_RENDERERS[svgId];
+    const renderer = piece ? () => draw(ctx, piece.parts) : ORIGINAL_RENDERERS[svgId];
     const s = Number.isFinite(size) && size > 0 ? size : 64;
     const x = Number.isFinite(cx) ? cx : 0;
     const y = Number.isFinite(cy) ? cy : 0;

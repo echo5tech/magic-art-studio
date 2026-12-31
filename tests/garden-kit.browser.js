@@ -30,11 +30,12 @@
   // ── The kit ──────────────────────────────────────────────
   // Released pictures name these pieces, so this list may grow but never change.
   const released = ['sunflower', 'tulips', 'berry-bush', 'apple-tree', 'bee', 'ladybug', 'snail', 'caterpillar', 'robin', 'bunny',
-    'hill', 'pond', 'fence', 'watering-child', 'wheelchair-child', 'grandparent'].map(name => 'garden-' + name);
+    'hill', 'pond', 'fence', 'watering-child', 'wheelchair-child', 'grandparent',
+    'mushrooms', 'hedgehog', 'butterfly', 'birdhouse', 'pumpkin', 'carrots', 'watering-can', 'daisies'].map(name => 'garden-' + name);
   const items = Stickers.getCategory('garden').items;
   assert(released.every(id => items.some(item => item.svgId === id)), 'Every garden piece keeps its saved name');
-  assert(items.length === 16 && ['svgId', 'name'].every(key => new Set(items.map(item => item[key])).size === 16),
-    'The kit has 16 pieces with their own ids and names');
+  assert(items.length === 24 && ['svgId', 'name'].every(key => new Set(items.map(item => item[key])).size === 24),
+    'The kit has 24 pieces with their own ids and names');
   assert(items.every(item => item.svgId.length <= 40 && item.emoji && item.emoji.length <= 32 && item.scale > 0 && item.scale * 72 <= 400),
     'Every piece has a stand-in emoji and a starting size that can be saved');
   const board = Object.assign(document.createElement('canvas'), { width: 192, height: 192 });
@@ -65,12 +66,12 @@
   $('.starter-card--garden').click();
   await wait(400);
   const tray = () => $$('#stickerGrid .sticker-item');
-  assert($('#stickerTabs [data-category="garden"]').getAttribute('aria-pressed') === 'true' && tray().length === 16, 'The Garden card opens the garden stickers');
+  assert($('#stickerTabs [data-category="garden"]').getAttribute('aria-pressed') === 'true' && tray().length === 24, 'The Garden card opens the garden stickers');
   assert(tray().includes(document.activeElement), 'Keyboard focus continues in the tray');
   assert($('#paperInvitation').hidden && !cm.isDirty() && !stickers().length && !cm.canUndo(), 'The paper stays blank and unsaved');
   assert($$('#stickerTabs .sticker-tab')[1].dataset.category === 'garden', 'Garden is the second sticker tab');
   assert(tray().every((button, i) => button.offsetWidth >= 44 && button.offsetHeight >= 44 && button.getAttribute('aria-label').includes(items[i].name) && button.querySelector('svg')),
-    'Sixteen named picture buttons are at least 44 × 44 px');
+    'All named picture buttons are at least 44 × 44 px');
   assert(['#panelContent', '#stickerGrid', '#stickerTabs'].every(selector => $(selector).scrollWidth <= $(selector).clientWidth) &&
     document.documentElement.scrollWidth <= innerWidth, 'The tray does not scroll sideways');
 

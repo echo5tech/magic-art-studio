@@ -284,6 +284,16 @@ try {
     });
   }
 
+  // Beside the paper on tablets, in the tray on a phone
+  for (const [width, height, mode] of [[1180, 820, 'kids'], [820, 1180, 'studio'], [1133, 744, 'kids'], [1376, 1032, 'studio'], [960, 696, 'kids'], [393, 852, 'kids']]) {
+    job('sticker-art ' + width + ' ' + mode, async () => {
+      const { context, page, errors } = await session(width, height, mode, false);
+      await run(page, 'sticker-art');
+      assert.deepEqual(errors, []);
+      await context.close();
+    });
+  }
+
   for (const mode of ['kids', 'studio']) {
     job('sticker-tray ' + mode, async () => {
       const { context, page, errors } = await session(466, 678, mode, false);
