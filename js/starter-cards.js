@@ -1,5 +1,5 @@
 /**
- * Starter Cards — Blank-paper invitation cards (Free draw, Color, Idea + Tap-to-Hear)
+ * Starter Cards — Blank-paper invitation cards (Free draw, Color, Idea + Tap-to-Hear, Garden)
  * Enhances #paperInvitation with accessible one-tap starting paths and offline speech.
  */
 window.StarterCards = (function () {
@@ -257,6 +257,23 @@ window.StarterCards = (function () {
         '<path d="M48.5 42c0-5 3.5-8 7.5-8s7.5 3 7.5 8Z" fill="#F0C2D9"/>' +
         '<circle cx="56" cy="33" r="2.3" fill="#E98283"/>' +
         '</svg>'
+    },
+    {
+      id: 'garden-life',
+      emoji: '🌻',
+      text: 'What lives in this garden?',
+      svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 64" class="starter-svg" aria-hidden="true" focusable="false">' +
+        '<circle cx="40" cy="26" r="22" fill="#E6F1F8"/>' +
+        '<path d="M4 54q36-9 72 0v8H4Z" fill="#AAC6B0"/>' +
+        '<path d="M22 54V30M40 54V22M58 54V32" fill="none" stroke="#88B6A0" stroke-width="3.4" stroke-linecap="round"/>' +
+        '<path d="M40 44c-8-5-12 0-11 4 4 2 8 1 11-4Zm0-4c8-5 12 0 11 4-4 2-8 1-11-4Z" fill="#88B6A0"/>' +
+        '<g fill="#F4D679"><circle cx="40" cy="8.5" r="5"/><circle cx="48.5" cy="14.5" r="5"/><circle cx="45.5" cy="24.5" r="5"/><circle cx="34.5" cy="24.5" r="5"/><circle cx="31.5" cy="14.5" r="5"/></g>' +
+        '<circle cx="40" cy="17" r="6" fill="#C29A76"/>' +
+        '<path d="M15 20l3.5 4L22 19l3.5 5 3.5-4v7a7 7 0 0 1-14 0Z" fill="#EFA59A"/>' +
+        '<path d="M51 22l3.5 4L58 21l3.5 5 3.5-4v7a7 7 0 0 1-14 0Z" fill="#9D95CF"/>' +
+        '<ellipse cx="68" cy="11" rx="3" ry="4.4" fill="#FFFFFF" transform="rotate(20 68 11)"/><ellipse cx="68" cy="15.5" rx="5.6" ry="4" fill="#F4D679"/>' +
+        '<path d="M67 12v7m3.4-6.4v5.8" stroke="#6E6249" stroke-width="1.6"/>' +
+        '</svg>'
     }
   ];
   /* === SVG_ILLUSTRATIONS_END === */
@@ -269,7 +286,7 @@ window.StarterCards = (function () {
 }
 :where(.starter-cards) {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
   width: min(560px, 100%);
   max-width: 100%;
@@ -917,6 +934,16 @@ window.StarterCards = (function () {
     group.appendChild(drawBtn);
     group.appendChild(templateBtn);
     group.appendChild(ideaWrap);
+
+    // Card 4: Garden stickers. js/app.js opens the sticker tray for it.
+    const gardenBtn = document.createElement('button');
+    gardenBtn.type = 'button';
+    gardenBtn.className = 'starter-card starter-card--garden';
+    gardenBtn.setAttribute('data-starter', 'garden');
+    gardenBtn.setAttribute('aria-label', 'Make a garden with stickers');
+    gardenBtn.innerHTML = '<span class="starter-card__preview" aria-hidden="true"></span><span class="starter-card__label">Garden</span>';
+    gardenBtn.firstChild.innerHTML = IDEA_SCENES.find((scene) => scene.id === 'garden-life').svg;
+    group.appendChild(gardenBtn);
 
     return group;
   }
